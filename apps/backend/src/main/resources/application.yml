@@ -1,0 +1,22 @@
+spring:
+  application:
+    name: relayops-backend
+  datasource:
+    url: ${RELAYOPS_DB_URL:jdbc:postgresql://localhost:54329/relayops}
+    username: ${RELAYOPS_DB_USERNAME:relayops}
+    password: ${RELAYOPS_DB_PASSWORD:relayops-local}
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+  jackson:
+    default-property-inclusion: non_null
+
+server:
+  port: ${RELAYOPS_BACKEND_PORT:8080}
+
+relayops:
+  ai:
+    enabled: ${RELAYOPS_AI_ENABLED:false}
+    base-url: ${RELAYOPS_AI_BASE_URL:http://localhost:8000}
+
+spring.web.error.include-message: never

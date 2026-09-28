@@ -1,0 +1,22 @@
+[project]
+name = "relayops-ai"
+version = "0.1.0"
+requires-python = ">=3.11"
+dependencies = [
+    "fastapi>=0.116,<1",
+    "langchain-core>=1.0,<2",
+    "langchain-google-genai>=3.0,<5",
+    "langgraph>=1.0,<2",
+    "pydantic>=2.11,<3",
+    "uvicorn>=0.35,<1",
+]
+
+[dependency-groups]
+dev = [
+    "httpx>=0.28,<1",
+    "pytest>=8.4,<10",
+]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]

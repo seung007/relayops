@@ -1,0 +1,108 @@
+# RelayOps AX SaaS
+
+채널톡 ALF의 공개된 이커머스 상담 업무 흐름을 참고해 좁게 재구성한 한국어 운영 SaaS입니다.
+현재 범위는 `고객 상담 → 주문 조회 → 취소 승인 요청 → 승인/거절 → 주문·결제·출고 상태 반영 → 감사 기록`입니다.
+
+채널톡의 브랜드, 비공개 API, 내부 구조를 복제하지 않습니다.
+
+## 목표 스택 MVP 1 실행
+
+세 프로세스와 PostgreSQL을 다음 순서로 실행합니다.
+
+```powershell
+# 1. PostgreSQL
+cd apps/backend
+docker compose up -d postgres
+
+# 2. Python AI
+cd ../ai
+uv sync
+uv run uvicorn app.main:app --reload --port 8000
+
+# 3. Java API (새 터미널)
+cd apps/backend
+$env:RELAYOPS_AI_ENABLED='true'
+.\gradlew.bat bootRun
+
+# 4. Next.js (새 터미널)
+cd apps/web
+npm install
+npm run dev
+```
+
+Next.js 기본 주소는 `http://127.0.0.1:3000`입니다. 로컬 규칙 기준선은 별도 키 없이 동작합니다. Gemini를 사용하려면 Python 프로세스에 `RELAYOPS_AI_PROVIDER=gemini`와 `GEMINI_API_KEY`를 설정합니다.
+
+검증:
+
+```powershell
+cd apps/backend
+.\gradlew.bat test
+
+cd ../ai
+uv run pytest -q
+
+cd ../web
+npm run build
+```
+
+## Node 참조 구현 실행
+
+Node.js 22.5 이상이 필요하며 외부 패키지 설치는 없습니다.
+
+```powershell
+cd channel-ops-ax
+npm run dev
+```
+
+기본 주소는 `http://127.0.0.1:4173`입니다.
+
+테스트:
+
+```powershell
+npm test
+```
+
+상담 분석 평가:
+
+```powershell
+npm run eval:ai
+```
+
+기본값은 규칙 기반 Local Baseline이다. 실제 Gemini 평가는 `AI_PROVIDER=gemini`, `GEMINI_API_KEY`를 서버 환경변수로 설정한 뒤 같은 명령을 실행한다. 실제 고객 데이터는 평가 입력에 사용하지 않는다.
+
+데모 DB를 초기화하려면 서버를 종료한 뒤 `data/relayops.db`만 삭제하고 다시 실행합니다.
+
+### Java 백엔드만 실행
+
+IntelliJ에서 `apps/backend`를 Gradle 프로젝트로 열거나 다음 명령으로 실행합니다.
+
+```powershell
+cd apps/backend
+docker compose up -d
+.\gradlew.bat bootRun
+```
+
+Docker Compose 플러그인 대신 독립 실행 파일을 사용한다면 `docker-compose up -d`를 실행합니다. 백엔드 기본 주소는 `http://127.0.0.1:8080`입니다.
+
+PostgreSQL 통합 테스트:
+
+```powershell
+.\gradlew.bat test
+```
+
+## 현재 데이터 경계
+
+- RDB 원본: 조직, 권한, 고객, 상품, 주문, 품목, 결제, 출고, 상담, 메시지, 정책 버전, 태스크 버전, 실행, 클레임, 승인, 감사, Outbox
+- 현재 검색 기준선: 승인된 정책 청크를 검색하는 SQLite FTS와 출처 메타데이터
+- 이후 Tool: 실시간 주문·결제·재고·배송 조회와 변경
+- RAG 배제: 개인정보, 인증정보, 실시간 거래 상태, 폐기 정책
+
+## 구현 원칙
+
+- 외부 변경 작업은 멱등키로 중복 실행을 방지합니다.
+- 금전 상태 변경 전에 사람 승인을 둡니다.
+- 주문·품목·결제·출고 상태를 한 트랜잭션에서 변경합니다.
+- 도메인 이벤트를 Outbox에 함께 기록해 Hook 자동화의 유실을 막습니다.
+- AI 분석은 공통 계약 아래 Local Baseline과 Gemini Provider를 교체할 수 있으며, 거래 변경은 계속 사람 승인과 제한된 도구를 거칩니다.
+
+상세 범위는 [요구사항 명세](docs/REQUIREMENTS.md), ERD는 [도메인 문서](docs/DOMAIN.md) 9-2절, 구현 순서는 [적합성 대조표](docs/IMPLEMENTATION_GAP_AUDIT.md) 6절에 있습니다.

@@ -1,0 +1,405 @@
+<!doctype html><html lang=ko><meta charset=utf-8>
+<title>RelayOps MVP 1 설계서</title>
+<link rel=stylesheet href=style.css>
+<body>
+
+<!-- ================= PAGE 1 ================= -->
+<div class=page>
+<div style="border-top:4px solid #0f172a;padding-top:14px">
+<div style="font-size:8pt;font-weight:700;letter-spacing:.14em;color:var(--brand)">SERVICE DESIGN DOCUMENT · MVP 1</div>
+<div style="font-size:23pt;font-weight:700;margin:9px 0 7px;letter-spacing:-.02em">RelayOps 설계서</div>
+<div style="font-size:9.6pt;color:var(--ink2);line-height:1.65;max-width:155mm">고객의 문의·주문·이전 상담과 약속을 하나의 Case에 연결하고, AI가 안전한 문의를 직접 처리하며 사람이 맡은 문의도 해결 확인까지 이어가는 이커머스 고객 서비스 CRM</div>
+<div style="margin-top:13px;padding:8px 0;border-top:1px solid var(--line);border-bottom:1px solid var(--line);font-size:8.2pt;color:var(--ink2)">
+<b>문서 성격</b> 목표 설계 · 구현 완료를 뜻하지 않음 &nbsp;&nbsp;·&nbsp;&nbsp; <b>범위</b> MVP 1 &nbsp;&nbsp;·&nbsp;&nbsp; <b>기준일</b> 2026-09-22 &nbsp;&nbsp;·&nbsp;&nbsp; <b>개정</b> v2.1</div>
+<div style="font-size:8pt;color:var(--mut);margin-top:6px">설계가 있다는 것과 구현·검증이 끝났다는 것은 다릅니다. 어디까지 실제로 동작하는지는 12쪽에 구분해 적었습니다.</div>
+</div>
+
+<h3>1. 해결하려는 문제</h3>
+<div class=grid>
+<div class=card><div class=t>고객이 같은 설명을 반복한다</div><div class=d>담당자가 바뀌면 이전 대화·주문·확인된 사실이 이어지지 않는다.</div></div>
+<div class=card><div class=t>지금 누가 무엇을 하는지 불명확하다</div><div class=d>고객 정보를 기다리는지, 회사의 확인·승인을 기다리는지 구분되지 않는다.</div></div>
+<div class=card><div class=t>답변은 나갔지만 해결은 확인되지 않는다</div><div class=d>이관·거절·무응답이 해결로 처리되고, 근거 없는 자동 응대가 위험을 만든다.</div></div>
+</div>
+
+<h3>2. 역할 분담 — 무엇을 누가 결정하는가</h3>
+<table><colgroup><col style="width:25%"><col style="width:25%"><col style="width:25%"><col style="width:25%"></colgroup>
+<thead><tr><th>AI</th><th>시스템 (Java)</th><th>상담사</th><th>팀장</th></tr></thead>
+<tbody><tr>
+<td>의도·위험 신호 추출, 상담 요약, 정책 검색, 답변 작성. <b>제안과 작성까지</b>이며 실행 권한은 없다.</td>
+<td>주문 사실, 정책 버전, 권한, 횟수, 승인 상태를 재검증해 <b>발송·상태 변경·Tool 실행을 최종 판정</b>한다.</td>
+<td>배정된 Case를 해결하고, 권한 안의 <b>표준 거래를 실행 확인</b>한다. 이관받은 상담도 끝까지 책임진다.</td>
+<td>미배정·지연 대기열을 관리하고, 정책이 허용한 <b>예외와 권한 초과만</b> 승인한다.</td>
+</tr></tbody></table>
+
+<h3>3. MVP 1 범위</h3>
+<table style="margin-bottom:4px"><colgroup><col style="width:9%"><col></colgroup><tbody>
+<tr><td class=k>포함</td><td>배송·정책 안내 자동 응답 / 출고 전 전체 주문 취소 / 사람 이관과 실행 확인 / 예외 승인 / 해결 확인과 종료 / 감사 이력</td></tr>
+<tr><td class=k>제외</td><td>부분 취소(정책 문구가 있어도 실행 기능 범위 밖) / 자동 답변 재생성 루프 / 경영 대시보드 / 후속 단계로 미룬 고객 데이터 통합·의견 분석과 고객 가치 분석</td></tr>
+</tbody></table>
+<div style="display:flex;gap:26px;margin-top:4px"><div style="flex:0 0 36%"><h3 style="margin:9px 0 5px">이 문서의 구성</h3><div style="display:flex;gap:14px"><div style="flex:1"><div style="display:flex;gap:8px;align-items:baseline;padding:2.5px 0"><span style="color:var(--brand);font-weight:700;font-size:7.6pt;flex:0 0 17px">01</span><span style="font-size:8.2pt">문제 정의</span></div><div style="display:flex;gap:8px;align-items:baseline;padding:2.5px 0"><span style="color:var(--brand);font-weight:700;font-size:7.6pt;flex:0 0 17px">02</span><span style="font-size:8.2pt">사용자와 역할</span></div><div style="display:flex;gap:8px;align-items:baseline;padding:2.5px 0"><span style="color:var(--brand);font-weight:700;font-size:7.6pt;flex:0 0 17px">03</span><span style="font-size:8.2pt">처리 흐름</span></div><div style="display:flex;gap:8px;align-items:baseline;padding:2.5px 0"><span style="color:var(--brand);font-weight:700;font-size:7.6pt;flex:0 0 17px">04</span><span style="font-size:8.2pt;white-space:nowrap">상태와 종료 결과</span></div><div style="display:flex;gap:8px;align-items:baseline;padding:2.5px 0"><span style="color:var(--brand);font-weight:700;font-size:7.6pt;flex:0 0 17px">05</span><span style="font-size:8.2pt;white-space:nowrap">AI와 사람의 경계</span></div></div><div style="flex:1"><div style="display:flex;gap:8px;align-items:baseline;padding:2.5px 0"><span style="color:var(--brand);font-weight:700;font-size:7.6pt;flex:0 0 17px">06</span><span style="font-size:8.2pt;white-space:nowrap">기술 구조</span></div><div style="display:flex;gap:8px;align-items:baseline;padding:2.5px 0"><span style="color:var(--brand);font-weight:700;font-size:7.6pt;flex:0 0 17px">07</span><span style="font-size:8.2pt;white-space:nowrap">주요 설계 결정</span></div><div style="display:flex;gap:8px;align-items:baseline;padding:2.5px 0"><span style="color:var(--brand);font-weight:700;font-size:7.6pt;flex:0 0 17px">08</span><span style="font-size:8.2pt;white-space:nowrap">검증 계획과 지표</span></div><div style="display:flex;gap:8px;align-items:baseline;padding:2.5px 0"><span style="color:var(--brand);font-weight:700;font-size:7.6pt;flex:0 0 17px">09</span><span style="font-size:8.2pt;white-space:nowrap">현재 구현 상태</span></div><div style="display:flex;gap:8px;align-items:baseline;padding:2.5px 0"><span style="color:var(--brand);font-weight:700;font-size:7.6pt;flex:0 0 24px;white-space:nowrap">부록</span><span style="font-size:8.2pt">용어</span></div></div></div></div><div style="flex:1"><h3 style="margin:9px 0 5px">먼저 알아둘 용어</h3><div style="display:flex;gap:9px;align-items:baseline;padding:2.5px 0;border-bottom:1px solid #f1f5f9"><span style="font-weight:700;font-size:8pt;flex:0 0 76px">Case</span><span style="color:var(--ink2);font-size:7.6pt;line-height:1.5">한 건의 문의를 접수부터 해결 확인·종료까지 관리하는 단위</span></div><div style="display:flex;gap:9px;align-items:baseline;padding:2.5px 0;border-bottom:1px solid #f1f5f9"><span style="font-weight:700;font-size:8pt;flex:0 0 76px">경로 판정</span><span style="color:var(--ink2);font-size:7.6pt;line-height:1.5">이 문의를 자동 답변·추가 질문·거래 결정·사람 이관 중 어디로 보낼지 정하는 규칙</span></div><div style="display:flex;gap:9px;align-items:baseline;padding:2.5px 0;border-bottom:1px solid #f1f5f9"><span style="font-weight:700;font-size:8pt;flex:0 0 76px">실행 확인</span><span style="color:var(--ink2);font-size:7.6pt;line-height:1.5">담당 상담사가 자기 권한 안에서 표준 거래를 실행하는 절차</span></div><div style="display:flex;gap:9px;align-items:baseline;padding:2.5px 0;border-bottom:1px solid #f1f5f9"><span style="font-weight:700;font-size:8pt;flex:0 0 76px">예외 승인</span><span style="color:var(--ink2);font-size:7.6pt;line-height:1.5">정책이 허용한 예외나 상담사 권한을 넘는 건을 팀장이 판단하는 절차</span></div><div style="display:flex;gap:9px;align-items:baseline;padding:2.5px 0;border-bottom:1px solid #f1f5f9"><span style="font-weight:700;font-size:8pt;flex:0 0 76px">이관 사유 코드</span><span style="color:var(--ink2);font-size:7.6pt;line-height:1.5">사람에게 넘긴 이유를 구분해 기록하는 값</span></div><div style="display:flex;gap:9px;align-items:baseline;padding:2.5px 0;border-bottom:1px solid #f1f5f9"><span style="font-weight:700;font-size:8pt;flex:0 0 76px">Baseline</span><span style="color:var(--ink2);font-size:7.6pt;line-height:1.5">비교 기준이 되는 규칙 기반 구현. 실제 LLM이 아니다</span></div><div style="font-size:7.4pt;color:var(--mut);margin-top:5px">나머지 용어는 부록에 있습니다.</div></div></div><div class=foot><span>RelayOps MVP 1 설계서 · 목표 설계 문서</span><span>1</span></div>
+</div>
+
+<!-- ================= PAGE 2 ================= -->
+<div class=page>
+<h2 class=sec><span class=n>01</span>문제 정의</h2>
+<div class=lede>무엇이 현상이고 무엇이 원인인지 구분한다. 해결 대상은 응답 속도가 아니라 상담의 연결과 책임이다.</div>
+<div class=note><b>이 문서를 읽는 방법.</b> 이 문서는 목표 설계를 설명한다. 설계가 있다는 것과 해당 기능을 구현·검증했다는 것은 다르다. 각 절의 내용은 설계 기준이며, 실제 동작 여부는 9절의 구현 상태에서 구분해 표시했다. 측정하지 않은 성과 수치는 이 문서에 쓰지 않는다.</div>
+<p style="font-size:8.6pt;color:var(--ink2);margin:10px 0">고객은 빠른 답변뿐 아니라 실제 문제 해결을 원한다. 담당자가 바뀔 때 같은 내용을 다시 설명하거나, 회사가 확인 중인 일을 고객이 이유도 모른 채 기다리는 상황을 줄이는 것이 출발점이다.</p>
+
+<h3>현상과 원인의 구분</h3>
+<table><colgroup><col style="width:22%"><col style="width:30%"><col></colgroup>
+<thead><tr><th>현상</th><th>추정 원인</th><th>설계에서 다루는 방식</th></tr></thead><tbody>
+<tr><td class=k>응답이 느리다</td><td>고객·주문·정책이 서로 다른 화면에 흩어져 확인에 시간이 든다</td><td>하나의 Case에 고객·주문·이전 상담·정책 근거를 연결</td></tr>
+<tr><td class=k>같은 설명을 반복한다</td><td>담당 변경 시 확인된 사실과 약속이 이어지지 않는다</td><td>요청·약속·미해결 항목을 구조화한 상담 요약과 원문 확인</td></tr>
+<tr><td class=k>처리 책임이 불명확하다</td><td>대기 상태가 고객 대기인지 회사 대기인지 구분되지 않는다</td><td>상태를 진행중·고객 대기·해결됨·종료됨으로 분리</td></tr>
+<tr><td class=k>위험한 자동 응대</td><td>근거 없이 생성된 문안이 고객에게 그대로 나간다</td><td>정책 근거와 안전 조건을 모두 만족할 때만 자동 발송</td></tr>
+<tr><td class=k>해결되지 않은 종결</td><td>이관·거절·무응답이 해결로 집계된다</td><td>해결과 종료를 분리하고 무응답을 확인된 해결에서 제외</td></tr>
+</tbody></table>
+
+<h3>Case에 연결하는 정보</h3>
+<p style="font-size:8.6pt;color:var(--ink2);margin-bottom:6px">RelayOps는 메시지에 AI 답변을 붙이는 데서 끝나지 않는다. 다음 정보를 연결해 <b>다음에 누가 무엇을 해야 하는지</b>를 관리한다.</p>
+<table><colgroup><col style="width:24%"><col></colgroup>
+<thead><tr><th>연결할 정보</th><th>구분해야 하는 것</th></tr></thead><tbody>
+<tr><td class=k>고객과 맥락</td><td>본인 확인, 대상 주문, 이전 문의, 확인된 사실</td></tr>
+<tr><td class=k>요청과 결과</td><td>취소 요청 · 취소 결정 · 실제 취소 완료는 서로 다른 사건</td></tr>
+<tr><td class=k>약속</td><td>누가, 무엇을, 언제까지 안내하기로 했는가</td></tr>
+<tr><td class=k>책임과 진행</td><td>고객 정보를 기다리는가, 회사의 확인·승인을 기다리는가</td></tr>
+<tr><td class=k>처리 기준</td><td>적용 가능한 정책과 그 버전, 예외를 판단할 권한</td></tr>
+<tr><td class=k>해결</td><td>남은 요청이 없는가, 고객이 해결을 확인했는가</td></tr>
+</tbody></table>
+<div class=foot><span>RelayOps MVP 1 설계서 · 목표 설계 문서</span><span>2</span></div>
+</div>
+
+<!-- ================= PAGE 3 ================= -->
+<div class=page>
+<h2 class=sec><span class=n>02</span>사용자와 역할</h2>
+<div class=lede>핵심 도메인은 Case Resolution이다. 한 문의의 접수부터 처리·해결 확인·종료까지를 Case Management 방식으로 관리한다.</div>
+<table><colgroup><col style="width:12%"><col style="width:33%"><col></colgroup>
+<thead><tr><th>관점</th><th>필요한 판단</th><th>MVP 1에서 제공하는 것</th></tr></thead><tbody>
+<tr><td class=k>고객</td><td>지금 누가 처리하며, 내가 더 해야 할 일은 무엇인가</td><td>문의·회신, 실제 처리 단계 확인, 사람 연결 요청, 해결 여부 선택</td></tr>
+<tr><td class=k>상담사</td><td>이전에 무엇을 약속했고 아직 무엇을 못 했는가</td><td>고객·주문·이전 상담 요약, 원문과 정책 근거, 미해결 항목, 다음 행동</td></tr>
+<tr><td class=k>팀장</td><td>누락된 문의와 예외·실패를 누가 맡을 것인가</td><td>미배정·사람 응답·예외 승인·실패 대기열, 담당 배정, 감사 이력</td></tr>
+<tr><td class=k>대표</td><td>고객 문제가 방치되거나 위험한 처리가 반복되는가</td><td>운영 기준 결정과 집계 근거. 개별 Case 승인과 경영 대시보드는 범위 밖</td></tr>
+</tbody></table>
+
+<h3>조직 역할과 시스템 권한의 분리</h3>
+<ul>
+<li>MVP에서는 팀장에게 <b>운영 관리자 권한</b>을 부여한다. 조직상의 직책과 시스템 권한은 같지 않다.</li>
+<li><b>미배정 Case는 팀장이 책임</b>지고, 근무 가능한 상담사에게 배정이 기록되면 <b>상담사가 고객 응답과 Case 진행을 책임</b>진다.</li>
+<li>표준 거래는 담당 상담사가 실행을 확인하고, 정책이 허용한 예외와 권한 초과만 팀장이 승인한다.</li>
+<li>결정 대기 중에도 고객 안내 책임은 담당 상담사가 유지한다.</li>
+<li>대표는 운영시간·응답 목표·위임 한도·자동화 범위를 정하지만 개별 상담을 대신 처리하지 않는다.</li>
+</ul>
+<div class="note i"><b>고객 정보의 취급 범위.</b> 고객 특징은 기록된 사실, 명시적으로 밝힌 선호, 현재 상황으로 제한한다. AI가 성격을 단정하거나 고객을 영구적인 위험 인물로 분류하지 않는다. VIP는 조직이 정한 고객 등급으로 <b>사람 상담의 다음 배정에서만 우선 고려</b>하며, 자동화 제외나 긴급 사유가 아니다.</div>
+<div class=foot><span>RelayOps MVP 1 설계서 · 목표 설계 문서</span><span>3</span></div>
+</div>
+
+<!-- ================= PAGE 4 ================= -->
+<div class=page>
+<h2 class=sec><span class=n>03</span>처리 흐름</h2>
+<div class=lede>한 건의 상담이 접수에서 종료까지 지나는 경로. 판정은 실패(R4) → 거래 변경(R3) → 안전한 자동 답변(R1) → 나머지(R2) 순으로 하고, 처음 만족한 경로를 적용한다.</div>
+
+<div style="border:1px solid var(--line);border-radius:8px;padding:10px;background:#fff">
+<div style="border:1px solid var(--line);border-radius:6px;padding:7px 11px;margin-bottom:4px"><b style="font-size:8.8pt">① 고객 문의 접수</b><div style="font-size:7.9pt;color:var(--mut);margin-top:2px">Case 생성 · 고객·주문·이전 상담 연결</div></div>
+<div style="text-align:center;color:var(--brand);font-size:8pt">▼</div>
+<div style="border:1px solid var(--line);border-radius:6px;padding:7px 11px;margin:4px 0"><b style="font-size:8.8pt">② AI 분석과 정책 검색</b><div style="font-size:7.9pt;color:var(--mut);margin-top:2px">의도 · 위험 신호 · 정책 후보 · 답변 초안 제안</div></div>
+<div style="text-align:center;color:var(--brand);font-size:8pt">▼</div>
+<div style="background:#0f172a;color:#fff;border-radius:6px;padding:7px 11px;margin:4px 0"><b style="font-size:8.8pt">③ 시스템 판정 (Java)</b><div style="font-size:7.9pt;color:#cbd5e1;margin-top:2px">본인·주문 상태·정책 버전·권한·횟수·승인 재검증</div></div>
+
+<div style="display:flex;gap:5px;margin-top:7px">
+<div style="flex:1"><div style="text-align:center;font-size:7.6pt;font-weight:700;color:var(--brand);margin-bottom:4px">R1 · 안전한 조회·안내</div>
+<div style="border:1px solid var(--infob);background:var(--info);border-radius:6px;padding:8px 9px;min-height:50px"><b style="font-size:8.3pt">AI 답변 자동 전송</b><div style="font-size:7.7pt;color:var(--ink2);margin-top:3px">근거 인용 포함</div></div></div>
+<div style="flex:1"><div style="text-align:center;font-size:7.6pt;font-weight:700;color:#92400e;margin-bottom:4px">R3 · 표준 거래</div>
+<div style="border:1px solid var(--warnb);background:var(--warn);border-radius:6px;padding:8px 9px;min-height:50px"><b style="font-size:8.3pt">담당 상담사 실행 확인</b><div style="font-size:7.7pt;color:var(--ink2);margin-top:3px">→ 제한 Tool 실행</div></div></div>
+<div style="flex:1"><div style="text-align:center;font-size:7.6pt;font-weight:700;color:#92400e;margin-bottom:4px">R3 · 예외·권한 초과</div>
+<div style="border:1px solid var(--warnb);background:var(--warn);border-radius:6px;padding:8px 9px;min-height:50px"><b style="font-size:8.3pt">팀장 승인 또는 거절</b><div style="font-size:7.7pt;color:var(--ink2);margin-top:3px">승인 시 Tool 실행</div></div></div>
+<div style="flex:1"><div style="text-align:center;font-size:7.6pt;font-weight:700;color:#5b21b6;margin-bottom:4px">R2 · 근거 부족</div>
+<div style="border:1px solid #c4b5fd;background:#f5f3ff;border-radius:6px;padding:8px 9px;min-height:50px"><b style="font-size:8.3pt">추가 질문 1회</b><div style="font-size:7.7pt;color:var(--ink2);margin-top:3px">고객이 줄 수 있는 정보면 1회 질문, 아니면 상담사 이관</div></div></div>
+<div style="flex:1"><div style="text-align:center;font-size:7.6pt;font-weight:700;color:#991b1b;margin-bottom:4px">R4 · 시스템 실패</div>
+<div style="border:1px solid var(--badb);background:var(--bad);border-radius:6px;padding:8px 9px;min-height:50px"><b style="font-size:8.3pt">즉시 사람 이관</b><div style="font-size:7.7pt;color:var(--ink2);margin-top:3px">Provider·Tool·승인·대사 실패는 질문 없이 이관</div></div></div>
+</div>
+
+<div style="text-align:center;color:var(--brand);font-size:8pt;margin-top:6px">▼</div>
+<div style="border:1px solid var(--line);border-radius:6px;padding:7px 11px;margin:4px 0"><b style="font-size:8.8pt">④ 고객에게 결과 안내</b><div style="font-size:7.9pt;color:var(--mut);margin-top:2px">Tool 실행 결과를 확인한 뒤 안내 · 실패·결과 미확인은 사람 경로로</div></div>
+<div style="text-align:center;color:var(--brand);font-size:8pt">▼</div>
+<div style="border:1px solid var(--infob);background:var(--info);border-radius:6px;padding:7px 11px;margin-top:4px"><b style="font-size:8.8pt">⑤ 남은 요청 확인과 해결 확인</b><div style="font-size:7.9pt;color:var(--ink2);margin-top:2px">고객이 해결을 확인하면 기록 후 종료 · 미해결이면 같은 Case를 재개하고 자동 답변 차단</div></div>
+</div>
+
+<div class="note w"><b>R2와 R4는 다음 행동이 다르다.</b> R2는 <b>고객이 제공할 수 있는 정보</b>가 부족한 경우로 추가 질문 1회가 허용되고, 그래도 특정되지 않으면 상담사에게 이관한다. R4는 Provider·Tool·승인·대사 <b>실패</b>이므로 추가 질문 없이 즉시 사람에게 이관한다. 고객이 사람 연결을 요청하면 AI 발송 중단이 추가 질문보다 우선한다.</div>
+
+<div class=foot><span>RelayOps MVP 1 설계서 · 목표 설계 문서</span><span>4</span></div>
+</div>
+
+<div class=page>
+<h2 class=sec><span class=n>04</span>상태와 종료 결과</h2>
+<div class=lede>지금 누가 다음 행동을 가지는지, 그리고 이 건이 어떤 결과로 끝났는지를 섞지 않고 따로 기록한다.</div>
+
+<table><colgroup><col style="width:14%"><col></colgroup>
+<thead><tr><th>상태</th><th>의미</th></tr></thead><tbody>
+<tr><td class=k>진행중</td><td>조직이 확인·승인·배정·처리를 해야 하는 상태</td></tr>
+<tr><td class=k>고객 대기</td><td>고객이 제공할 정보를 이유·필요 정보·기한(기본 48시간)과 함께 기다리는 상태</td></tr>
+<tr><td class=k>해결됨</td><td>필수 업무와 최종 안내가 끝나 고객 확인을 기다리는 상태</td></tr>
+<tr><td class=k>종료됨</td><td>고객 확인 또는 구분된 종결 규칙으로 결과가 확정된 상태</td></tr>
+</tbody></table>
+<ul>
+<li>이관, 승인 거절, Task 취소만으로는 해결로 처리하지 않는다.</li>
+<li>해결 확인 대기 중 고객이 미해결을 선택하면 같은 Case를 재개하고 AI 자동 답변을 차단한다.</li>
+<li>이미 종료된 뒤 재문의하면 기존 이력을 연결한 새 Case를 만든다.</li>
+<li>무응답에 따른 해결 간주와 정보 부족 중단은 고객이 확인한 해결과 <b>따로 계산</b>한다.</li>
+</ul>
+<p style="font-size:8.4pt;color:var(--ink2);margin:2px 0 4px">종료됨은 결과를 네 가지로 구분해 기록한다.</p>
+<table style="margin-top:2px"><colgroup><col style="width:24%"><col></colgroup><tbody>
+<tr><td class=k>고객 확인 해결</td><td>고객이 해결됐다고 직접 선택한 경우. 성과로 세는 유일한 결과</td></tr>
+<tr><td class=k>무응답 해결 간주</td><td>최종 답변 후 <b>유예 72시간</b> 동안 고객의 이의가 없어 종결. 성과로 세지 않고 따로 표시한다</td></tr>
+<tr><td class=k>정보 부족 중단</td><td>고객이 줄 정보를 <b>48시간</b> 기다렸는데 응답이 없어 종결. 만료 전에 한 번 안내한다</td></tr>
+<tr><td class=k>실행 실패</td><td>재시도와 대사 후에도 실패해 팀장이 사유를 남기고 종결한 경우</td></tr>
+</tbody></table>
+<div class=note><b>두 기한은 기다리는 대상이 다르다.</b> 72시간은 <b>해결 확인</b>을 기다리는 시간이고, 48시간은 <b>고객이 줄 정보</b>를 기다리는 시간이다. 앞은 답변을 이미 보낸 뒤라 무응답을 해결로 간주하고, 뒤는 진행 자체가 막힌 상태라 중단으로 남긴다. 두 값 모두 설계 기본값이며 측정으로 검증한 수치가 아니다.</div>
+
+<div class=foot><span>RelayOps MVP 1 설계서 · 목표 설계 문서</span><span>5</span></div>
+</div>
+
+<!-- ================= PAGE 6 ================= -->
+<div class=page>
+<h2 class=sec><span class=n>05</span>AI와 사람의 경계</h2>
+<div class=lede>자동화의 기준은 업무의 종류가 아니라 근거의 충족 여부와 권한이다.</div>
+<p style="font-size:8.5pt;color:var(--ink2);margin-bottom:7px">역할별 책임은 2절에 있다. 여기서는 <b>각 주체가 하지 않는 것</b>만 다시 못 박는다. 경계는 하는 일보다 하지 않는 일로 지켜진다.</p>
+<table><colgroup><col style="width:13%"><col></colgroup>
+<thead><tr><th>주체</th><th>하지 않는 것</th></tr></thead><tbody>
+<tr><td><span class="badge b1">AI</span></td><td>주문 상태 변경, 권한 판정, 정책 유효성 확정. 안전 조건을 통과한 조회·안내만 상담사 검토 없이 전송한다</td></tr>
+<tr><td><span class="badge b2">시스템</span></td><td>자연어 오분류를 전부 검출한다고 가정하지 않는다. 그래서 확신도 하나로 판정하지 않는다</td></tr>
+<tr><td><span class="badge b3">상담사</span></td><td>AI에서 넘어왔다는 이유로 상담을 종료하지 않는다. 이관받은 Case도 해결까지 책임진다</td></tr>
+<tr><td><span class="badge b5">팀장</span></td><td>모든 표준 거래를 다시 승인하지 않는다. 정책이 허용한 예외와 권한 초과만 본다</td></tr>
+</tbody></table>
+
+<h3>자동 발송의 조건 ① — 처리할 수 있는가</h3>
+<p style="font-size:8.5pt;color:var(--ink2);margin-bottom:5px">자동 발송은 확신도 하나가 아니라 <b>11개 조건을 모두</b> 만족할 때만 허용한다. 하나라도 미달하면 추가 질문 1회 또는 사람 이관으로 끝낸다.</p>
+<table><colgroup><col style="width:10%"><col style="width:32%"><col></colgroup>
+<thead><tr><th>ID</th><th>조건</th><th>이유</th></tr></thead><tbody>
+<tr><td class=k>R1-1</td><td>읽기 전용 의도<br>(배송 상태 조회, 정책 문의)</td><td>상태를 바꾸지 않는 조회·안내만 자동 처리 대상</td></tr>
+<tr><td class=k>R1-2</td><td>거래 상태 불변</td><td>주문·결제 상태가 바뀌는 요청은 사람 결정 경로로</td></tr>
+<tr><td class=k>R1-3</td><td><b>고객 확정 식별.</b> 주문 상태나 개별 거래에 의존하는 문의일 때만 대상 주문 1건을 특정한다</td><td>대상이 특정되지 않으면 사실 확인이 불가능하다. 다만 일반 정책 문의는 주문에 의존하지 않으므로 <b>고객 식별만으로 충분</b>하다</td></tr>
+<tr><td class=k>R1-4</td><td>승인·시행 중 정책 근거 1건 이상</td><td>초안·폐기·미래 시행 정책을 근거로 쓰지 않기 위함</td></tr>
+<tr><td class=k>R1-5</td><td>JSON 계약 통과</td><td>구조가 깨진 분석 결과는 후속 판정에 쓸 수 없음</td></tr>
+<tr><td class=k>R1-6</td><td>확신도 임계값 이상</td><td>보조 신호로만 사용. 높은 값이 다른 검사를 대신하지 않음</td></tr>
+<tr><td class=k>R1-7</td><td>자동 처리 상한 미초과</td><td>Case당 자동 답변 1회, 추가 질문 1회, 실행 시도 3회로 루프를 구조적으로 차단</td></tr>
+</tbody></table>
+<div class=foot><span>RelayOps MVP 1 설계서 · 목표 설계 문서</span><span>6</span></div>
+</div>
+
+<div class=page>
+<div style="font-size:8.6pt;color:var(--mut);margin-bottom:12px">05 AI와 사람의 경계 <span style="color:var(--line)">|</span> 이어서</div>
+<h3 style="margin-top:0">자동 발송의 조건 ② — 처리해도 되는가</h3>
+<p style="font-size:9pt;color:var(--ink2);margin-bottom:6px">앞의 7개를 통과해도 아래 4개 중 하나라도 걸리면 사람에게 넘긴다. <b>할 수 있는 일과 해도 되는 일은 다르다.</b></p>
+<table><colgroup><col style="width:10%"><col style="width:32%"><col></colgroup>
+<thead><tr><th>ID</th><th>조건</th><th>이유</th></tr></thead><tbody>
+<tr><td class=k>R1-8</td><td>행동 신호 없음</td><td>고객의 사람 연결 요청, 같은 의도 반복, 자동 답변 후 재회신은 세기만 하면 판정된다</td></tr>
+<tr><td class=k>R1-9</td><td>회복 불가 신호 없음</td><td>욕설·모욕·위협, 또는 1회 회복 응답 후에도 부정 반응이 지속되는 경우. 차단은 관찰 가능한 행동으로 확정한다</td></tr>
+<tr><td class=k>R1-10</td><td>법적 검토 필요 신호 없음</td><td>기관·절차 표현과 현재 행동 의사가 <b>함께</b> 나타나면 이관</td></tr>
+<tr><td class=k>R1-11</td><td>조직 정책상 자동화 제외 고객이 아님</td><td>원장 조회로 확정</td></tr>
+</tbody></table>
+
+<div class="note i"><b>R1-3을 조건부로 두는 이유.</b> "반품 배송비는 누가 부담하나요?" 같은 일반 정책 문의는 주문 번호가 없는 것이 정상이다. 주문 특정을 공통 조건으로 두면 이런 문의가 전부 사람에게 이관된다. 배송 조회·주문 취소처럼 <b>주문에 의존하는 의도</b>에만 주문 1건 특정을 요구한다.</div>
+
+<h3>운영상의 판단 기준</h3>
+<ul>
+<li><b>운영시간 밖:</b> 사람 요청이 없고 안전 조건이 맞으면 AI가 처리한다. 사람 요청이 있으면 AI 답변과 추가 질문을 멈추고 접수 사실과 운영시간을 안내한다.</li>
+<li><b>부정 감정:</b> 첫 경미한 불만에는 짧은 공감과 확인된 사실로 대응한다. 부정 감정만으로 일괄 이관하지 않으며, 회복 실패·모욕·위협은 R1-9로 처리한다.</li>
+<li><b>상담 요약:</b> 담당 변경·이관·재문의에서 요청·확인된 사실·약속·미해결 항목을 전달한다. 요약에서 원문을 확인할 수 있어야 한다.</li>
+
+</ul>
+<div class=foot><span>RelayOps MVP 1 설계서 · 목표 설계 문서</span><span>7</span></div>
+</div>
+
+<!-- ================= PAGE 6 ================= -->
+<div class=page>
+<h2 class=sec><span class=n>06</span>기술 구조와 데이터</h2>
+<div class=lede>화면, 업무 원장, 분석을 분리하고 계약 문서 하나로 묶는다. 상태를 바꿀 수 있는 곳은 한 곳뿐이다.</div>
+<div style="background:#0f172a;color:#e2e8f0;border-radius:7px;padding:13px 16px;font-family:monospace;font-size:7.8pt;line-height:1.85;margin-bottom:11px">
+Next.js &nbsp;&nbsp;고객·상담사 화면<br>
+&nbsp;&nbsp;&nbsp;&nbsp;│<br>
+&nbsp;&nbsp;&nbsp;&nbsp;└─▶ <b style="color:#93c5fd">Java Spring Boot</b> &nbsp;&nbsp;Case · 권한 · 승인 · 실행 · 감사<br>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;│<br>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;├─▶ PostgreSQL &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;업무 원본과 상태 이력<br>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;├─▶ Python FastAPI &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;LLM 분석 제안 · 정책 검색<br>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;└─▶ Local Commerce Mock&nbsp;주문 조회 · 취소 · 실패 재현
+</div>
+<table><colgroup><col style="width:17%"><col style="width:41%"><col></colgroup>
+<thead><tr><th>구성 요소</th><th>책임</th><th>경계</th></tr></thead><tbody>
+<tr><td class=k>Next.js</td><td>고객·상담사·팀장 화면</td><td>Java만 호출한다</td></tr>
+<tr><td class=k>Java</td><td>Case·권한·승인·Tool 실행·감사 이력. 최종 판정</td><td>업무 상태의 유일한 소유자</td></tr>
+<tr><td class=k>PostgreSQL</td><td>사실과 상태의 원본</td><td>Python이 직접 수정하지 않는다</td></tr>
+<tr><td class=k>Python</td><td>LLM 분석 제안, 정책 검색(SQLite 키워드 검색 기반 RAG), 답변 초안</td><td>제안만 반환하고 원장을 바꾸지 않는다</td></tr>
+<tr><td class=k>Commerce Mock</td><td>주문 조회·취소와 실패 재현</td><td>Adapter 경계를 유지해 실제 연동으로 교체 가능</td></tr>
+</tbody></table>
+
+<h3>AI 구성</h3>
+<p style="font-size:8.5pt;color:var(--ink2);margin-bottom:7px">Python은 LangChain으로 모델과 구조화 출력을 연결하고, 키워드 검색(FTS) 기반 RAG로 찾은 정책을 답변 생성에 제공한다. <b>LangGraph는 한 요청 안의 분류·검색·최대 1회 검색 보정·생성·검사 순서와 실패 기록을 관리하는 실행 구조</b>다. 사람 승인이나 며칠간의 고객 대기는 Java와 RDB가 관리한다. <b>답변 품질 향상은 이 도구를 썼다는 사실로 주장하지 않으며</b>, 분기 추적·실패 재현·운영 비용과 실제 비교 평가 결과로만 판단한다.</p>
+<div class=note><b>검색 결과와 정답은 다르다.</b> 검색 결과가 있다는 것, 정책이 유효하다는 것, 답변이 맞다는 것은 서로 다른 사실이다. 검색 결과가 없더라도 관련 정책이 실제로 없다고 단정할 수 없으므로, 허용된 보정 후에도 근거를 확보하지 못하면 사람에게 전달한다. 주문·처리 결과와의 모순이나 근거 부족이 확인되면 문안을 발송하지 않는다. JSON 통과나 높은 확신도는 정확성을 보장하지 않는다.</div>
+
+<h3>데이터 원칙</h3>
+<ul>
+<li>RDB는 사실과 상태의 원본, 정책 검색 인덱스는 다시 만들 수 있는 파생본이다.</li>
+<li>검색 인덱스에 개인정보와 실시간 거래 상태를 섞지 않는다.</li>
+<li>승인·시행 중 정책이라도 발송 직전에 원본 버전을 재확인한다.</li>
+<li>고객에게 답변을 공개 저장하기 직전에 새 메시지·사람 요청·주문·정책 변경을 다시 확인한다. 오래된 답변은 보내지 않고 중복 응답은 한 번만 저장한다.</li>
+<li>내용 오류와 AI 서비스 장애는 구분해 사람에게 전달한다.</li>
+</ul>
+<div class=foot><span>RelayOps MVP 1 설계서 · 목표 설계 문서</span><span>8</span></div>
+</div>
+
+<!-- ================= PAGE 7 ================= -->
+<div class=page>
+<h2 class=sec><span class=n>07</span>주요 설계 결정과 이유</h2>
+<div class=lede>각 결정은 문제, 선택, 기각한 대안, 그 이유를 함께 기록한다. 전체 기록은 결정 문서(ADR)에 있다.</div>
+
+<div class=dec><div class=h>AI를 저위험 경로의 1차 처리자로 두고, 사람은 승인자·예외 처리자로 둔다</div>
+<div class=row><div class=lbl>기각한 대안</div><div class="val rej">AI가 초안을 쓰고 상담사가 전건 검토</div></div>
+<div class=row><div class=lbl>이유</div><div class=val>전건 검토 방식은 상담사용 보조 도구이지 업무 전환이 아니다. 사람의 확인 시간이 그대로 남는다</div></div></div>
+
+<div class=dec><div class=h>자동 발송을 조건들의 논리곱으로 판정한다</div>
+<div class=row><div class=lbl>기각한 대안</div><div class="val rej">확신도 임계값 하나로 판정</div></div>
+<div class=row><div class=lbl>이유</div><div class=val>확신도는 모델의 자기평가 값이다. 조건을 묶어두면 모델을 교체해도 근거 없는 답변이 나가지 않는다</div></div></div>
+
+<div class=dec><div class=h>표준 거래는 담당 상담사가 실행 확인하고, 예외와 권한 초과만 팀장이 승인한다</div>
+<div class=row><div class=lbl>기각한 대안</div><div class="val rej">모든 거래를 팀장이 승인</div></div>
+<div class=row><div class=lbl>이유</div><div class=val>전건 승인은 승인 대기열 병목을 만들고 담당 상담사가 Case를 끝까지 책임지기 어렵게 한다. 반대로 전면 위임은 예외 통제를 잃는다</div></div></div>
+
+<div class=dec><div class=h>업무 원장(Java·RDB)과 실행 조정(LangGraph)을 분리한다</div>
+<div class=row><div class=lbl>기각한 대안</div><div class="val rej">그래프가 주문 상태까지 직접 변경</div></div>
+<div class=row><div class=lbl>이유</div><div class=val>모델이나 그래프 구성이 바뀌어도 권한·승인·멱등성 같은 거래 안전 조건을 유지할 수 있다</div></div></div>
+
+<div class=dec><div class=h>해결과 종료를 분리하고, 종료 후 재문의는 새 Case로 만든다</div>
+<div class=row><div class=lbl>기각한 대안</div><div class="val rej">이관·무응답을 해결로 집계</div></div>
+<div class=row><div class=lbl>이유</div><div class=val>해결률이 실제 해결이 아닌 값으로 부풀려지는 것을 막는다. 측정 지표가 곧 품질 지표이기 때문이다</div></div></div>
+
+<div class=dec><div class=h>정책 검색의 첫 기준선으로 키워드 검색(FTS)을 쓴다</div>
+<div class=row><div class=lbl>기각한 대안</div><div class="val rej">처음부터 임베딩·하이브리드 검색</div></div>
+<div class=row><div class=lbl>이유</div><div class=val>기준선 없이 복잡한 검색을 먼저 도입하면 개선 효과를 비교할 대상이 없다</div></div></div>
+
+<div class=dec><div class=h>부분 취소를 MVP 1 Tool 범위에서 제외한다</div>
+<div class=row><div class=lbl>기각한 대안</div><div class="val rej">정책 문구에 맞춰 함께 구현</div></div>
+<div class=row><div class=lbl>이유</div><div class=val>금액·품목 변경은 검증 범위를 크게 늘린다. 경로 판정만 설계하고 실제 실행은 출고 전 전체 취소로 한정한다</div></div></div>
+
+<div class=foot><span>RelayOps MVP 1 설계서 · 목표 설계 문서</span><span>9</span></div>
+</div>
+
+<!-- ================= PAGE 8 ================= -->
+<div class=page>
+<h2 class=sec><span class=n>08</span>검증 계획과 지표</h2>
+<div class=lede>검증은 고정 데이터 → 프로그램 간 오류 전달 → DB 동시성 → 실제 AI와 전체 화면 흐름 → 고객 역할 과업 순으로 진행한다.</div>
+<table><colgroup><col style="width:22%"><col></colgroup>
+<thead><tr><th>시험</th><th>확인하는 것</th></tr></thead><tbody>
+<tr><td class=k>계약·상태·권한</td><td>요약과 근거 ID, 조직·고객 경계, 허용된 상태 전이</td></tr>
+<tr><td class=k>게이트 유효성 시험<br><span style='font-weight:400;color:var(--mut);font-size:7.5pt'>PoC-A</span></td><td>위험한 자동 처리를 막으면서 안전한 문의는 통과시키는가</td></tr>
+<tr><td class=k>정책·법정 기한</td><td>유효한 근거와 날짜 규칙, 경계 입력을 재현하는가</td></tr>
+<tr><td class=k>실제 LLM 비교</td><td>규칙 기반 Baseline과 같은 평가셋으로 품질·실패·지연·비용 비교</td></tr>
+<tr><td class=k>단순 조회 비교</td><td>같은 주문 사실로 만든 고정 문안과 AI 답변의 정확성·고객 이해·지연·비용 비교</td></tr>
+<tr><td class=k>근거·내용 검사</td><td>관련 없는 정책, 주문 상태 오안내, 실행 전 완료 주장을 검출하는가. 놓친 오류도 기록</td></tr>
+<tr><td class=k>E2E</td><td>접수에서 사람 처리·승인·결과 확인·종료까지 실제로 이어지는가 (전체 흐름 시험)</td></tr>
+<tr><td class=k>사용성</td><td>고객·상담사·팀장이 현재 상황과 다음 행동을 혼동하지 않는가</td></tr>
+<tr><td class=k>고객 도움</td><td>고객이 답을 이해하고 다음 행동을 할 수 있으며, 미해결이면 사람 처리로 이어지는가</td></tr>
+</tbody></table>
+
+<div class=foot><span>RelayOps MVP 1 설계서 · 목표 설계 문서</span><span>10</span></div>
+</div>
+
+<div class=page>
+<div style="font-size:8.6pt;color:var(--mut);margin-bottom:12px">08 검증 계획과 지표 <span style="color:var(--line)">|</span> 이어서</div>
+<h3>지표 체계 (MVP 1 범위)</h3>
+<table><colgroup><col style="width:19%"><col style="width:36%"><col></colgroup>
+<thead><tr><th>구분</th><th>지표</th><th>읽는 방법</th></tr></thead><tbody>
+<tr><td class=k>안전성<br><span style="font-weight:400;color:var(--mut);font-size:7.6pt">목표 고정</span></td><td>권한 없는 Tool 실행, 중복 거래 변경, 폐기 정책 사용, <b>인용 정책 ID·버전의 런타임 유효성</b></td><td>추세가 아니라 절대값으로 본다. 깨지면 배포하지 않는다</td></tr>
+<tr><td class=k>처리 시간</td><td>전체 처리 시간, 거래 결정 대기 시간, 첫 응답 시간</td><td>결정 대기 시간은 상담사와 팀장으로 나눠 본다</td></tr>
+<tr><td class=k>자동화<br><span style="font-weight:400;color:#b91c1c;font-size:7.5pt">집계 미구현</span></td><td>자동 처리율, 고객 미해결 신고율, 재문의율, 사람 개입률</td><td>네 지표를 항상 함께 본다. 자동 처리율 단독 보고는 하지 않는다. <b>현재 집계가 없어 어떤 자료에도 수치를 쓰지 않는다</b></td></tr>
+<tr><td class=k>AI·검색 품질<br><span style="font-weight:400;color:var(--mut);font-size:7.6pt">오프라인 평가</span></td><td>의도·행동 정확도, 검색 정확도, 근거 없음 재현율, <b>답변–질문 관련성과 근거 적합성</b></td><td>자체 제작 평가셋의 값은 일반 성능이 아니다</td></tr>
+<tr><td class=k>게이트 유효성</td><td>위험 Case 차단률, 안전 Case 통과율</td><td>차단률만 보면 전부 막는 시스템도 합격한다. 두 지표를 동시에 만족해야 한다</td></tr>
+</tbody></table>
+<div class="note w"><b>근거가 붙었다는 것과 답변이 맞다는 것은 다르다.</b> 정책 ID와 버전이 유효한지는 발송 직전에 시스템이 확인하는 <b>런타임 안전성</b> 문제이고, 인용한 정책이 고객의 질문에 실제로 맞는 답을 뒷받침하는지는 평가셋으로 확인하는 <b>오프라인 품질</b> 문제다. 둘을 한 지표로 묶으면 "인용률 100%"가 정확도처럼 읽힌다. 그래서 안전성에는 유효성 검사만 두고, 적합성은 품질 항목의 근거·내용 검사로 분리한다.</div>
+<div class=note><b>측정 원칙.</b> 측정하지 않은 수치는 문서·이력서·발표 자료 어디에도 쓰지 않는다. 모든 비율에 분자와 분모를 함께 적고, 표본이 부족하면 비율을 표시하지 않는다. 이관율은 낮출 지표가 아니다. 위험한 사례를 올바르게 이관했다면 안전한 동작이므로 사유 분포와 함께 읽는다. Mock과 규칙 기반 Baseline은 실제 LLM이 아니며, 고정 회귀 시험 통과는 실사용 정확도의 증명이 아니다.</div>
+<div class="note i"><b>MVP 2·3 지표는 이 절의 범위가 아니다.</b> 관측 고객 가치 재현율, 고객 생애가치(CLV) 예측 오차·개선율, Issue 영향 근거 충족률은 Service CDP·VOC·개선 관리가 구현된 뒤에 측정한다.</div>
+<div class=foot><span>RelayOps MVP 1 설계서 · 목표 설계 문서</span><span>11</span></div>
+</div>
+
+<!-- ================= PAGE 9 ================= -->
+<div class=page>
+<h2 class=sec><span class=n>09</span>현재 구현 상태와 다음 단계</h2>
+<div class=lede>설계 기준과 실제 동작을 구분해 표시한다. 상세 현황은 구현 격차 문서를 기준으로 한다.</div>
+<h3 style="margin-top:10px">지금 동작하는 것</h3>
+<table><colgroup><col style="width:24%"><col></colgroup><tbody>
+<tr><td class=k>Case·배정·대기열</td><td>상담 목록, 사용자별 읽음, 담당 배정, 메시지 수정·소프트 삭제, 만족도, 운영시간 응답 목표</td></tr>
+<tr><td class=k>정책 검색</td><td>키워드 검색(FTS)과 최대 1회 검색 보정</td></tr>
+<tr><td class=k>화면</td><td>상담 목록·대화·업무 3분할 콘솔, 고객 문의·회신·해결 확인 화면, 모바일 작업 탭</td></tr>
+<tr><td class=k>AI 내용 검사</td><td>근거가 있는지까지만 본다. 질문 관련성과 답변 내용 검사는 아직 없다</td></tr>
+</tbody></table>
+
+<h3>설계만 끝난 것 — 구현이 남았다</h3>
+<table><colgroup><col style="width:24%"><col></colgroup><tbody>
+<tr><td class=k>역할별 거래 결정</td><td>상담사 실행 확인과 팀장 예외 승인으로 나누기로 했다. 현재 코드는 관리자만 승인할 수 있다</td></tr>
+<tr><td class=k>법정 기한 판정</td><td>청약철회·환급 기한의 날짜 계산을 만들 예정이다. 지금은 조직별 자동화 범위 적용만 동작한다</td></tr>
+<tr><td class=k>폭언 감지·상담사 보호</td><td>회복 불가 신호(R1-9) 판정 규칙까지 정했고 구현은 시작하지 않았다</td></tr>
+<tr><td class=k>스택 간 계약 일부</td><td>실패 전달과 발송 직전 맥락 확인의 오류 응답·동시성 방식을 확정할 차례다</td></tr>
+</tbody></table>
+
+<h3>아직 확인하지 못한 것 — 시험을 돌리지 않았다</h3>
+<table><colgroup><col style="width:24%"><col></colgroup><tbody>
+<tr><td class=k>실제 LLM 평가</td><td>지금 측정값은 전부 규칙 기반 Baseline 기준이다. 실제 모델로는 재보지 않았다</td></tr>
+<tr><td class=k>게이트·법정 기한·전체 흐름</td><td>PostgreSQL 통합 환경을 확보한 뒤 진행한다</td></tr>
+<tr><td class=k>사용성 평가</td><td>상담사 3명, 팀장 1명, 고객 역할 3명의 과업 관찰을 계획해 뒀다</td></tr>
+</tbody></table>
+
+<div class=note><b>자동 답변은 아직 "운영 가능한 기능"이 아니다.</b> 목표 스택에서 일부 동작하지만 배포 검증 전이다. 역할별 거래 결정, 답변 내용 검사, 실제 LLM 평가, PostgreSQL E2E가 남아 있다.</div>
+
+<div class=foot><span>RelayOps MVP 1 설계서 · 목표 설계 문서</span><span>12</span></div>
+</div>
+
+<div class=page>
+<div style="font-size:8.6pt;color:var(--mut);margin-bottom:12px">09 현재 구현 상태와 다음 단계 <span style="color:var(--line)">|</span> 이어서</div>
+<h3>진행 순서</h3>
+<table><colgroup><col style="width:7%"><col style="width:34%"><col></colgroup>
+<thead><tr><th>순서</th><th>작업</th><th>완료 기준</th></tr></thead><tbody>
+<tr><td class=k>1</td><td>스택 간 계약의 남은 항목 확정</td><td>기존 호출자·DB 호환성 확인 후 목표 계약으로 고정</td></tr>
+<tr><td class=k>2</td><td>역할별 거래 결정 구현</td><td>권한 검사와 대기열 분리, 역할별 전체 흐름 시험(E2E) 통과</td></tr>
+<tr><td class=k>3</td><td>게이트 유효성 시험(PoC-A) 실행</td><td>위험 차단률과 안전 통과율을 같은 고정 세트에서 동시 만족</td></tr>
+<tr><td class=k>4</td><td>실제 LLM 평가</td><td>Baseline과 같은 평가셋으로 품질·지연·비용 비교 데이터 확보</td></tr>
+<tr><td class=k>5</td><td>사용성 평가</td><td>역할별 과업의 성공·부분 성공·실패와 관찰 근거 기록</td></tr>
+</tbody></table>
+
+<h3>주요 위험</h3>
+<table><colgroup><col style="width:26%"><col></colgroup>
+<thead><tr><th>위험</th><th>대응</th></tr></thead><tbody>
+<tr><td class=k>평가셋 과적합</td><td>같은 사례를 보고 규칙을 고쳤으므로, 새 블라인드 사례와 실제 LLM으로 재평가한다</td></tr>
+<tr><td class=k>게이트 과차단</td><td>차단률과 통과율을 함께 측정해 안전한 문의가 막히는 비율을 확인한다</td></tr>
+<tr><td class=k>문서와 구현의 불일치</td><td>설계 확정과 구현 완료를 분리해 기록하고 구현 격차 문서를 단일 기준으로 둔다</td></tr>
+<tr><td class=k>검증 환경 부재</td><td>실행하지 못한 시험은 통과가 아니라 미실행으로 남긴다</td></tr>
+</tbody></table>
+<div class=foot><span>RelayOps MVP 1 설계서 · 목표 설계 문서</span><span>13</span></div>
+</div>
+
+<!-- ================= PAGE 10 ================= -->
+<div class=page>
+<h2 class=sec><span class=n style="font-size:11pt">부록</span>용어</h2>
+<div class=lede>자주 쓰는 용어 6개는 1쪽에 있다. 여기는 전체 목록이며, 더 자세한 정의는 용어 문서를 기준으로 한다.</div>
+<table><colgroup><col style="width:20%"><col></colgroup>
+<thead><tr><th>용어</th><th>의미</th></tr></thead><tbody>
+<tr><td class=k>Case</td><td>한 건의 고객 문의를 접수부터 해결 확인·종료까지 관리하는 단위</td></tr>
+<tr><td class=k>Case Resolution</td><td>답변 전달이 아니라 고객 문제의 해결까지를 목표로 하는 처리 방식</td></tr>
+<tr><td class=k>AX</td><td>AI를 업무 흐름에 넣어 처리 방식 자체를 바꾸는 것. 기능 추가와 구분한다</td></tr>
+<tr><td class=k>경로 판정</td><td>한 문의를 자동 답변·추가 질문·거래 결정·사람 이관 중 어디로 보낼지 정하는 규칙</td></tr>
+<tr><td class=k>주문 의존 의도</td><td>배송 조회·주문 취소처럼 특정 주문의 상태를 알아야 답할 수 있는 문의. 이 경우에만 대상 주문 1건 특정을 요구한다</td></tr>
+<tr><td class=k>이관 사유 코드</td><td>사람에게 넘긴 이유를 구분해 기록하는 값. 개선 지점을 찾는 데 사용</td></tr>
+<tr><td class=k>실행 확인</td><td>담당 상담사가 자신의 권한 안에서 표준 거래의 실행 여부를 확인하는 절차</td></tr>
+<tr><td class=k>예외 승인</td><td>정책이 허용한 예외나 상담사 권한을 넘는 건을 팀장이 판단하는 절차</td></tr>
+<tr><td class=k>Tool</td><td>주문 조회·취소처럼 외부 시스템의 상태를 읽거나 바꾸는 제한된 기능</td></tr>
+<tr><td class=k>멱등키</td><td>같은 요청이 여러 번 실행돼도 결과가 한 번만 반영되게 하는 식별자</td></tr>
+<tr><td class=k>RAG</td><td>질문과 관련된 문서를 검색해 답변 생성에 제공하는 방식. 검색 방식은 키워드·벡터 모두 해당</td></tr>
+<tr><td class=k>근거 유효성</td><td>인용한 정책의 ID·버전이 발송 시점에 승인·시행 중인지 확인하는 <b>런타임 검사</b></td></tr>
+<tr><td class=k>근거 적합성</td><td>인용한 정책이 고객의 질문에 맞는 답을 실제로 뒷받침하는지 보는 <b>오프라인 평가</b></td></tr>
+<tr><td class=k>확신도</td><td>모델이 스스로 매긴 값. 실측 정확도가 아니며 보조 신호로만 사용</td></tr>
+<tr><td class=k>Baseline</td><td>비교 기준이 되는 규칙 기반 구현. 실제 LLM이 아니다</td></tr>
+<tr><td class=k>감사 이력</td><td>누가 언제 무엇을 결정·실행했는지 되짚을 수 있도록 남기는 기록</td></tr>
+</tbody></table>
+<div class=note><b>관련 문서.</b> 용어는 UBIQUITOUS-LANGUAGE, 제품·도메인은 DOMAIN, 스택 간 입출력은 CONTRACTS, 처리 경로는 AX-ROUTE, 기능과 인수 조건은 REQUIREMENTS, 실제 구현 상태는 IMPLEMENTATION_GAP_AUDIT, 검증은 TEST-PLAN과 METRICS, 결정 이유는 DECISIONS의 ADR을 기준으로 한다.</div>
+<div class=foot><span>RelayOps MVP 1 설계서 · 목표 설계 문서</span><span>14</span></div>
+</div>
+</body></html>

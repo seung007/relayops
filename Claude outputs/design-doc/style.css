@@ -1,0 +1,60 @@
+@page{size:A4;margin:17mm 16mm 15mm}
+*{box-sizing:border-box;margin:0;padding:0}
+:root{--ink:#0f172a;--ink2:#334155;--mut:#64748b;--line:#e2e8f0;--brand:#1d4ed8;
+ --bg:#f8fafc;--warn:#fff7ed;--warnb:#fdba74;--info:#eff6ff;--infob:#93c5fd;
+ --ok:#f0fdf4;--okb:#86efac;--bad:#fef2f2;--badb:#fca5a5}
+body{font-family:'Noto Sans CJK KR','Noto Sans KR',sans-serif;font-size:9.6pt;
+ line-height:1.75;color:var(--ink);-webkit-print-color-adjust:exact;print-color-adjust:exact;
+ word-break:keep-all}
+.page{page-break-after:always;position:relative;min-height:254mm;padding-bottom:13mm}
+.page:last-child{page-break-after:auto}
+.foot{position:absolute;bottom:0;left:0;right:0;border-top:1px solid var(--line);
+ padding-top:6px;font-size:7.8pt;color:var(--mut);display:flex;justify-content:space-between}
+
+/* 제목 위계 */
+h2.sec{font-size:15pt;font-weight:700;letter-spacing:-.015em;margin-bottom:4px;
+ padding-bottom:9px;border-bottom:2px solid var(--ink)}
+h2.sec .n{color:var(--brand);margin-right:9px}
+.lede{font-size:9pt;color:var(--mut);margin:9px 0 15px;line-height:1.7}
+h3{font-size:10.8pt;font-weight:700;margin:19px 0 9px;padding-left:9px;
+ border-left:3px solid var(--brand);line-height:1.4}
+h3:first-of-type{margin-top:14px}
+
+/* 표 */
+table{width:100%;border-collapse:collapse;margin:6px 0 13px;font-size:8.7pt;table-layout:fixed}
+th{background:#0f172a;color:#fff;text-align:left;padding:8px 11px;font-weight:700;font-size:8.4pt;
+ letter-spacing:.01em}
+td{padding:8px 11px;border-bottom:1px solid var(--line);vertical-align:top;
+ line-height:1.68;word-break:keep-all;overflow-wrap:anywhere}
+tr:nth-child(even) td{background:#fbfcfe}
+td.k{font-weight:700;color:var(--ink)}
+
+/* 강조 박스 */
+.note{background:var(--bg);border-left:3px solid var(--mut);padding:11px 14px;
+ font-size:8.6pt;color:var(--ink2);margin:11px 0;line-height:1.72}
+.note b{color:var(--ink)}
+.note.w{background:var(--warn);border-left-color:#ea580c}
+.note.i{background:var(--info);border-left-color:var(--brand)}
+
+/* 목록 */
+ul{margin:7px 0 13px 17px;font-size:9pt}
+li{margin-bottom:6px;line-height:1.72}
+
+/* 카드 */
+.grid{display:flex;gap:10px;margin:8px 0 12px}
+.card{flex:1;border:1px solid var(--line);border-radius:8px;padding:12px 14px;background:#fff}
+.card .t{font-weight:700;font-size:9.4pt;margin-bottom:6px;line-height:1.45}
+.card .d{font-size:8.5pt;color:var(--ink2);line-height:1.68}
+
+/* 결정 카드 */
+.dec{border:1px solid var(--line);border-radius:8px;padding:10px 14px;margin-bottom:7px;background:#fff}
+.dec .h{font-weight:700;font-size:9.6pt;color:var(--ink);margin-bottom:6px;line-height:1.5}
+.dec .row{display:flex;gap:11px;font-size:8.5pt;line-height:1.7}
+.dec .lbl{flex:0 0 78px;color:var(--mut);font-weight:700}
+.dec .val{flex:1;color:var(--ink2)}
+.dec .val.rej{color:#b91c1c}
+
+.badge{display:inline-block;padding:2px 8px;border-radius:9px;font-size:7.7pt;font-weight:700}
+.b1{background:#dbeafe;color:#1e40af}.b2{background:#dcfce7;color:#166534}
+.b3{background:#fef3c7;color:#92400e}.b4{background:#fee2e2;color:#991b1b}
+.b5{background:#ede9fe;color:#5b21b6}.b6{background:#f1f5f9;color:#475569}

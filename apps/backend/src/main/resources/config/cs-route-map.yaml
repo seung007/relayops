@@ -1,0 +1,46 @@
+# CS 유형 → 처리 경로 표 (계약 변경 CC-03, 승인 2026-09-21)
+# AI는 csType만 제안하고 경로는 서버가 이 표로 정한다.
+# 이 표는 자동화를 좁힐 수만 있다: 거래 변경(R3)은 표를 보기 전에 사람 결정으로 가고,
+# AUTO_ANSWER·GUIDE_ONLY도 자동 발송 조건 R1-1~R1-11을 모두 통과해야 나간다.
+# 서버는 기동 시 27유형 누락, 알 수 없는 경로 값, 자동 경로를 가진 기본값을 검사해 실패시킨다.
+version: 1
+default_route: HUMAN_HANDOFF      # 표에 없는 값·UNKNOWN은 사람에게
+unknown_route: ASK_ONCE_THEN_HUMAN
+
+types:
+  # ── A. 주문·결제·거래 (78건)
+  A1: { name: "표시·광고와 다른 상품",        route: HUMAN_HANDOFF,  priority: NORMAL, kca: 30 }
+  A2: { name: "가격 표시·차액",              route: HUMAN_HANDOFF,  priority: NORMAL, kca: 21 }
+  A3: { name: "판매채널별 특수 거래",         route: HUMAN_HANDOFF,  priority: NORMAL, kca: 27 }
+
+  # ── B. 배송 (62건)
+  B1: { name: "배송 지연",                   route: AUTO_ANSWER,    priority: NORMAL, kca: 21 }
+  B2: { name: "배송 분실",                   route: HUMAN_HANDOFF,  priority: NORMAL, kca: 10 }
+  B3: { name: "배송 중 파손·훼손",            route: HUMAN_HANDOFF,  priority: NORMAL, kca: 10 }
+  B4: { name: "구성품 누락·다른 상품 수령",    route: HUMAN_HANDOFF,  priority: NORMAL, kca: 17 }
+  B5: { name: "배송 요금 분쟁",               route: GUIDE_ONLY,     priority: NORMAL, kca: 4 }
+
+  # ── C. 반품·환불 (205건)
+  C1: { name: "단순변심·사이즈 반품",          route: GUIDE_ONLY,     priority: NORMAL, kca: 28 }
+  C2: { name: "반품 거부 사유 다툼",           route: HUMAN_HANDOFF,  priority: URGENT, kca: 71 }
+  C3: { name: "반품비·추가비용",              route: GUIDE_ONLY,     priority: NORMAL, kca: 60 }
+  C4: { name: "환급 지연·환급 방식",           route: GUIDE_ONLY,     priority: NORMAL, kca: 41 }
+  C5: { name: "사은품 반환",                  route: HUMAN_HANDOFF,  priority: NORMAL, kca: 2 }
+  C6: { name: "판매자 연락 불가",              route: HUMAN_HANDOFF,  priority: NORMAL, kca: 3 }
+
+  # ── D. 상품 하자·품질 (231건)
+  D1: { name: "초기 불량·제조 하자",           route: HUMAN_HANDOFF,  priority: NORMAL, kca: 30 }
+  D2: { name: "사용·세탁 중 하자 책임 판정",    route: HUMAN_HANDOFF,  priority: URGENT, kca: 86 }
+  D3: { name: "수리·교환·환급 기준",           route: HUMAN_HANDOFF,  priority: NORMAL, kca: 63 }
+  D4: { name: "설치 중 파손",                 route: HUMAN_HANDOFF,  priority: NORMAL, kca: 3 }
+  D5: { name: "화장품·식품 안전·부작용",        route: HUMAN_HANDOFF,  priority: URGENT, kca: 30 }
+  D6: { name: "사은품 하자",                  route: HUMAN_HANDOFF,  priority: NORMAL, kca: 5 }
+  D7: { name: "세탁업체 연계 하자",            route: HUMAN_HANDOFF,  priority: NORMAL, kca: 14 }
+
+  # ── E. 표시·광고·기타 (54건)
+  E1: { name: "정품(가품) 의심",               route: HUMAN_HANDOFF,  priority: URGENT, kca: 10 }
+  E2: { name: "주문 해제 위약금",              route: HUMAN_HANDOFF,  priority: NORMAL, kca: 6 }
+  E3: { name: "상품권 사용·환급",              route: HUMAN_HANDOFF,  priority: NORMAL, kca: 30 }
+  E4: { name: "부당 대금 청구",                route: HUMAN_HANDOFF,  priority: URGENT, kca: 4 }
+  E5: { name: "미성년자 계약",                 route: HUMAN_HANDOFF,  priority: URGENT, kca: 3 }
+  E6: { name: "약관·면책 조항",                route: HUMAN_HANDOFF,  priority: NORMAL, kca: 1 }

@@ -1,0 +1,45 @@
+<!doctype html><html lang=ko><meta charset=utf-8><style>:root{
+ --surface:#fcfcfb; --page:#f9f9f7;
+ --ink:#0b0b0b; --ink2:#52514e; --muted:#898781;
+ --grid:#e1e0d9; --base:#c3c2b7; --ring:rgba(11,11,11,.10);
+ --ai-s:#1c5cab; --ai:#2a78d6; --ai-l:#86b6ef;
+ --hum:#eb6834; --hum-l:#f59e6b; --rest:#c3c2b7;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:var(--page);font-family:'Noto Sans CJK KR','Noto Sans KR',sans-serif;
+ -webkit-font-smoothing:antialiased;padding:24px}
+.card{width:1040px;background:var(--surface);border:1px solid var(--ring);
+ border-radius:16px;padding:52px 64px 44px;margin-bottom:24px}
+.eyebrow{font-size:12px;font-weight:500;color:var(--muted);letter-spacing:.04em;margin-bottom:10px}
+h1{font-size:26px;font-weight:700;color:var(--ink);line-height:1.4;letter-spacing:-.01em}
+h2{font-size:20px;font-weight:700;color:var(--ink);line-height:1.4;letter-spacing:-.01em}
+.sub{font-size:13.5px;color:var(--ink2);line-height:1.6;margin-top:8px}
+.panel-h{font-size:12.5px;font-weight:500;color:var(--ink2);margin-bottom:18px}
+.cap{font-size:11.5px;color:var(--muted);line-height:1.6}
+.rule{height:1px;background:var(--base);margin:20px 0}
+.legend{display:flex;gap:28px;align-items:center;font-size:11.5px;color:var(--ink2)}
+.legend i{width:10px;height:10px;border-radius:50%;display:inline-block;margin-right:7px;vertical-align:-1px}
+/* horizontal bars */
+.hrow{display:grid;grid-template-columns:230px 1fr;align-items:center;gap:20px;margin-bottom:20px}
+.hlab{font-size:12.5px;font-weight:500;color:var(--ink2);text-align:right}
+.htrack{display:flex;align-items:center;gap:12px}
+.hbar{height:24px;border-radius:0 4px 4px 0}
+.hval{font-size:13px;font-weight:700;color:var(--ink);white-space:nowrap}
+/* vertical bars */
+.vwrap{display:flex;align-items:flex-end;gap:80px;height:230px;
+ border-bottom:1px solid var(--base);padding-left:24px}
+.vcol{display:flex;flex-direction:column;align-items:center;justify-content:flex-end;height:100%}
+.vval{font-size:13px;font-weight:700;color:var(--ink);margin-bottom:8px}
+.vbar{width:24px;border-radius:4px 4px 0 0}
+.vlab{font-size:11.5px;color:var(--muted);margin-top:10px;text-align:center;width:120px}
+
+</style><body><div class=card>
+<div class=eyebrow>전환</div><h2>27개 유형을 4개 처리 경로로 나눈 결과</h2>
+<div class=sub>총 630건 · 파랑은 AI가 처리, 주황은 사람이 처리합니다</div>
+<div style="margin-top:38px;display:flex;gap:2px">
+ <div style="width:222.9px"><div style="font-size:12.5px;font-weight:500;color:var(--ink2);margin-bottom:8px">AI가 처리 24%</div><div style="height:2px;background:var(--ai)"></div></div>
+ <div style="width:689.1px"><div style="font-size:12.5px;font-weight:500;color:var(--ink2);margin-bottom:8px">사람이 처리 75%</div><div style="height:2px;background:var(--hum)"></div></div></div>
+<div style="display:flex;gap:2px;margin-top:14px"><div style="width:30.4px;height:40px;background:var(--ai-s);border-radius:4px 0 0 4px"></div><div style="width:192.5px;height:40px;background:var(--ai-l);border-radius:0"></div><div style="width:393.8px;height:40px;background:var(--hum-l);border-radius:0"></div><div style="width:295.3px;height:40px;background:var(--hum);border-radius:0 4px 4px 0"></div></div>
+<div style="display:flex;gap:2px;margin-top:12px"><div style="width:30.4px;text-align:center"><div style="font-size:13px;font-weight:700;color:var(--ink)">3%</div><div style="font-size:11.5px;color:var(--ink2);margin-top:10px;line-height:1.5">AI 자동 처리</div><div style="font-size:11.5px;color:var(--muted)">21건</div></div><div style="width:192.5px;text-align:center"><div style="font-size:13px;font-weight:700;color:var(--ink)">21%</div><div style="font-size:11.5px;color:var(--ink2);margin-top:10px;line-height:1.5">AI 안내만 (실행 안 함)</div><div style="font-size:11.5px;color:var(--muted)">133건</div></div><div style="width:393.8px;text-align:center"><div style="font-size:13px;font-weight:700;color:var(--ink)">43%</div><div style="font-size:11.5px;color:var(--ink2);margin-top:10px;line-height:1.5">사람 연결</div><div style="font-size:11.5px;color:var(--muted)">272건</div></div><div style="width:295.3px;text-align:center"><div style="font-size:13px;font-weight:700;color:var(--ink)">32%</div><div style="font-size:11.5px;color:var(--ink2);margin-top:10px;line-height:1.5">최우선 사람 연결</div><div style="font-size:11.5px;color:var(--muted)">204건</div></div></div>
+<div class=rule style="margin-top:28px"></div>
+<div class=sub style="margin:0">자동 처리를 3%로 좁힌 건 의도한 결과입니다. 나머지 75%는 사람에게 잘 넘기고 끝까지 추적하는 쪽으로 풀었습니다.</div></div></body></html>

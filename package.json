@@ -1,0 +1,28 @@
+{
+  "name": "relayops-ax-saas",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "predev": "node scripts/ai-lifecycle.mjs saas-enter",
+    "dev": "node --watch server.mjs",
+    "prestart": "node scripts/ai-lifecycle.mjs saas-enter",
+    "start": "node server.mjs",
+    "pretest": "node scripts/docs-check.mjs",
+    "docs:check": "node scripts/docs-check.mjs",
+    "lifecycle:enter": "node scripts/ai-lifecycle.mjs saas-enter",
+    "eval:retrieval": "node scripts/evaluate-retrieval.mjs",
+    "eval:ai": "node scripts/evaluate-support-analysis.mjs",
+    "test": "node --test \"test/*.test.mjs\"",
+    "docs:lint": "node scripts/docs-lint.mjs",
+    "docs:all": "npm run docs:check && npm run docs:lint"
+  },
+  "engines": {
+    "node": ">=22.5"
+  },
+  "dependencies": {
+    "@langchain/core": "^1.2.9",
+    "@langchain/langgraph": "^1.4.13",
+    "@langchain/langgraph-checkpoint-sqlite": "^1.0.4"
+  }
+}

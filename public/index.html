@@ -1,0 +1,205 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#151817">
+  <title>RelayOps · 상담 운영</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/styles.css">
+  <script src="/lucide-local.js" defer></script>
+  <script src="/app.js" type="module"></script>
+</head>
+<body>
+  <div id="app" class="app-shell" aria-busy="true">
+    <aside class="rail" aria-label="주 메뉴">
+      <a class="brand-mark" href="/" aria-label="RelayOps 홈">R</a>
+      <nav class="rail-nav">
+        <button class="rail-button is-active" type="button" data-rail-view="INBOX" title="상담함" aria-label="상담함"><i data-lucide="messages-square"></i></button>
+        <button class="rail-button" type="button" data-rail-view="CUSTOMER" title="고객 화면" aria-label="고객 화면"><i data-lucide="users"></i></button>
+        <button class="rail-button" type="button" title="자동화" aria-label="자동화"><i data-lucide="workflow"></i></button>
+        <button class="rail-button" type="button" title="통계" aria-label="통계"><i data-lucide="chart-no-axes-combined"></i></button>
+      </nav>
+      <button class="avatar avatar-small" type="button" title="내 계정" aria-label="내 계정">한</button>
+    </aside>
+
+    <main class="main-shell">
+      <header class="topbar">
+        <div class="product-title">
+          <strong>RelayOps</strong>
+          <span id="organizationName">상담 운영</span>
+        </div>
+        <label class="global-search">
+          <i data-lucide="search"></i>
+          <input id="searchInput" type="search" placeholder="고객, 주문번호, 상담 검색" autocomplete="off">
+          <kbd>/</kbd>
+        </label>
+        <div class="agent-identity">
+          <span class="availability-dot" aria-hidden="true"></span>
+          <span id="agentName">불러오는 중</span>
+        </div>
+      </header>
+
+      <section class="summary-bar" aria-label="오늘의 운영 현황">
+        <div class="summary-heading">
+          <span class="eyebrow">운영 현황</span>
+          <strong>오늘 처리할 일</strong>
+        </div>
+        <div class="summary-metrics">
+          <div class="metric"><span>응답 필요</span><strong id="activeCount">-</strong></div>
+          <div class="metric metric-warning"><span>승인 대기</span><strong id="approvalCount">-</strong></div>
+          <div class="metric"><span>자동화 실행</span><strong id="runCount">-</strong></div>
+          <div class="metric"><span>처리 성공률</span><strong id="successRate">-</strong></div>
+        </div>
+      </section>
+
+      <nav class="mobile-workspace-nav" aria-label="모바일 작업 화면">
+        <button type="button" data-mobile-view="LIST"><i data-lucide="inbox"></i><span>목록</span></button>
+        <button class="is-active" type="button" data-mobile-view="CHAT"><i data-lucide="messages-square"></i><span>상담</span></button>
+        <button type="button" data-mobile-view="DETAIL"><i data-lucide="panel-right"></i><span>업무</span></button>
+      </nav>
+
+      <section id="workspace" class="workspace" data-mobile-view="CHAT">
+        <aside class="inbox-panel panel">
+          <div class="panel-header inbox-header">
+            <div>
+              <span class="eyebrow">Inbox</span>
+              <h1>상담함</h1>
+            </div>
+            <button class="icon-button" type="button" title="상담 필터" aria-label="상담 필터"><i data-lucide="list-filter"></i></button>
+          </div>
+          <div class="filter-tabs" role="tablist" aria-label="상담 상태">
+            <button class="filter-tab is-active" type="button" data-filter="ALL">전체</button>
+            <button class="filter-tab" type="button" data-filter="UNREAD">안 읽음</button>
+            <button class="filter-tab" type="button" data-filter="NEEDS_ACTION">응답 필요</button>
+            <button class="filter-tab" type="button" data-filter="APPROVAL">승인</button>
+            <button class="filter-tab" type="button" data-filter="CLOSED">종료</button>
+          </div>
+          <div id="conversationList" class="conversation-list" aria-live="polite"></div>
+        </aside>
+
+        <section class="flow-panel panel" aria-label="상담 업무 흐름">
+          <div id="flowStatusStrip" class="flow-status-strip"></div>
+          <div id="flowStepper" class="flow-stepper" role="tablist" aria-label="업무 단계"></div>
+        </section>
+
+        <div class="workbench">
+          <section class="conversation-panel panel" aria-label="상담 내용">
+            <div id="conversationHeader" class="panel-header conversation-header"></div>
+            <div id="messageList" class="message-list" aria-live="polite"></div>
+            <form id="replyForm" class="reply-box">
+              <div class="composer-modes" role="tablist" aria-label="메시지 유형">
+                <button class="composer-mode is-active" type="button" data-composer-mode="REPLY">고객 답변</button>
+                <button class="composer-mode" type="button" data-composer-mode="INTERNAL">내부 메모</button>
+              </div>
+              <textarea id="replyInput" rows="2" placeholder="고객에게 답변 입력" aria-label="고객 답변"></textarea>
+              <div class="reply-actions">
+                <div>
+                  <button class="icon-button" type="button" title="파일 첨부" aria-label="파일 첨부"><i data-lucide="paperclip"></i></button>
+                </div>
+                <button class="primary-button" type="submit"><i data-lucide="send"></i><span>보내기</span></button>
+              </div>
+            </form>
+          </section>
+
+          <aside class="context-panel panel" aria-label="선택 단계 상세">
+            <div class="context-panel-header">
+              <div><span id="contextEyebrow" class="eyebrow">Flow 1</span><h2 id="contextTitle">상담·주문</h2></div>
+              <span id="contextStepState" class="badge badge-neutral">현재</span>
+            </div>
+            <div id="contextContent" class="context-content"></div>
+          </aside>
+        </div>
+      </section>
+      <section id="customerWorkspace" class="customer-workspace" hidden aria-label="고객 화면">
+        <p class="customer-demo-note" role="note">
+          고객 입장에서 문의를 넣고 결과를 확인하는 로컬 테스트 화면입니다. 고객 선택은 인증이 아니며 실제 로그인은 공개 배포 Gate에서 구현합니다.
+        </p>
+
+        <div class="customer-grid">
+          <section class="panel customer-panel" aria-labelledby="intakeTitle">
+            <div class="panel-header">
+              <div>
+                <span class="eyebrow">Customer</span>
+                <h2 id="intakeTitle">문의 남기기</h2>
+              </div>
+              <label class="customer-identity">
+                <span>테스트 고객</span>
+                <select id="customerSelect" aria-label="테스트 고객 선택"></select>
+              </label>
+            </div>
+
+            <form id="intakeForm" class="customer-form">
+              <label for="intakeSubject">문의 제목</label>
+              <input id="intakeSubject" type="text" maxlength="120" placeholder="예: 주문한 상품 배송이 어디까지 왔나요?">
+              <label for="intakeBody">문의 내용</label>
+              <textarea id="intakeBody" rows="4" placeholder="주문번호와 함께 문의 내용을 적어주세요."></textarea>
+              <button id="intakeSubmit" class="primary-button" type="submit"><i data-lucide="send"></i><span>문의 접수</span></button>
+            </form>
+            <p id="intakeFeedback" class="customer-feedback" role="status" aria-live="polite"></p>
+
+            <h3 class="customer-subhead">내 문의</h3>
+            <ul id="customerCaseList" class="customer-case-list"></ul>
+          </section>
+
+          <section class="panel customer-panel" aria-labelledby="threadTitle">
+            <div class="panel-header">
+              <div>
+                <span class="eyebrow">Thread</span>
+                <h2 id="threadTitle">문의 상세</h2>
+              </div>
+              <span id="customerProgressBadge" class="badge badge-neutral">-</span>
+            </div>
+
+            <div id="customerThreadEmpty" class="empty-state">왼쪽에서 문의를 선택하거나 새 문의를 접수해 주세요.</div>
+
+            <div id="customerThreadView" hidden>
+              <p id="customerProgressLabel" class="customer-progress-label"></p>
+              <dl class="customer-meta">
+                <div><dt>처리 주체</dt><dd id="customerMetaHandledBy">-</dd></div>
+                <div><dt>상담원 연결</dt><dd id="customerMetaAgent">-</dd></div>
+                <div><dt>상태</dt><dd id="customerMetaStatus">-</dd></div>
+                <div><dt>종료 결과</dt><dd id="customerMetaOutcome">-</dd></div>
+              </dl>
+
+              <ol id="customerMessageList" class="customer-thread"></ol>
+
+              <div id="customerResolutionBox" class="customer-resolution" hidden>
+                <p class="customer-resolution-question">이 답변으로 문제가 해결되었나요?</p>
+                <div class="customer-resolution-actions">
+                  <button id="customerResolveYes" class="primary-button" type="button">해결됨</button>
+                  <button id="customerResolveNo" class="secondary-button" type="button">해결되지 않음</button>
+                </div>
+                <div id="customerRejectBox" hidden>
+                  <label for="customerRejectReason">해결되지 않은 이유</label>
+                  <textarea id="customerRejectReason" rows="3" placeholder="어떤 점이 해결되지 않았는지 알려주세요."></textarea>
+                  <button id="customerRejectSubmit" class="secondary-button" type="button">상담원 연결 요청</button>
+                </div>
+              </div>
+              <p id="customerThreadFeedback" class="customer-feedback" role="status" aria-live="polite"></p>
+            </div>
+          </section>
+        </div>
+      </section>
+    </main>
+  </div>
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+  <dialog id="actionDialog" class="action-dialog" aria-labelledby="actionDialogTitle" aria-describedby="actionDialogMessage">
+    <form method="dialog" class="action-dialog-body">
+      <div class="action-dialog-heading">
+        <span id="actionDialogEyebrow" class="eyebrow">업무 확인</span>
+        <h2 id="actionDialogTitle">작업을 진행할까요?</h2>
+      </div>
+      <p id="actionDialogMessage"></p>
+      <label id="actionDialogField" class="action-dialog-field" hidden>
+        <span id="actionDialogInputLabel">사유</span>
+        <textarea id="actionDialogInput" rows="3"></textarea>
+      </label>
+      <div class="action-dialog-actions">
+        <button id="actionDialogCancel" class="secondary-button" type="button">취소</button>
+        <button id="actionDialogConfirm" class="primary-button" type="button">확인</button>
+      </div>
+    </form>
+  </dialog>
+</body>
+</html>

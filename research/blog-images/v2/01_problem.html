@@ -1,0 +1,54 @@
+<!doctype html><html lang=ko><meta charset=utf-8><style>:root{
+ --surface:#fcfcfb; --page:#f9f9f7;
+ --ink:#0b0b0b; --ink2:#52514e; --muted:#898781;
+ --grid:#e1e0d9; --base:#c3c2b7; --ring:rgba(11,11,11,.10);
+ --ai-s:#1c5cab; --ai:#2a78d6; --ai-l:#86b6ef;
+ --hum:#eb6834; --hum-l:#f59e6b; --rest:#c3c2b7;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:var(--page);font-family:'Noto Sans CJK KR','Noto Sans KR',sans-serif;
+ -webkit-font-smoothing:antialiased;padding:24px}
+.card{width:1040px;background:var(--surface);border:1px solid var(--ring);
+ border-radius:16px;padding:52px 64px 44px;margin-bottom:24px}
+.eyebrow{font-size:12px;font-weight:500;color:var(--muted);letter-spacing:.04em;margin-bottom:10px}
+h1{font-size:26px;font-weight:700;color:var(--ink);line-height:1.4;letter-spacing:-.01em}
+h2{font-size:20px;font-weight:700;color:var(--ink);line-height:1.4;letter-spacing:-.01em}
+.sub{font-size:13.5px;color:var(--ink2);line-height:1.6;margin-top:8px}
+.panel-h{font-size:12.5px;font-weight:500;color:var(--ink2);margin-bottom:18px}
+.cap{font-size:11.5px;color:var(--muted);line-height:1.6}
+.rule{height:1px;background:var(--base);margin:20px 0}
+.legend{display:flex;gap:28px;align-items:center;font-size:11.5px;color:var(--ink2)}
+.legend i{width:10px;height:10px;border-radius:50%;display:inline-block;margin-right:7px;vertical-align:-1px}
+/* horizontal bars */
+.hrow{display:grid;grid-template-columns:230px 1fr;align-items:center;gap:20px;margin-bottom:20px}
+.hlab{font-size:12.5px;font-weight:500;color:var(--ink2);text-align:right}
+.htrack{display:flex;align-items:center;gap:12px}
+.hbar{height:24px;border-radius:0 4px 4px 0}
+.hval{font-size:13px;font-weight:700;color:var(--ink);white-space:nowrap}
+/* vertical bars */
+.vwrap{display:flex;align-items:flex-end;gap:80px;height:230px;
+ border-bottom:1px solid var(--base);padding-left:24px}
+.vcol{display:flex;flex-direction:column;align-items:center;justify-content:flex-end;height:100%}
+.vval{font-size:13px;font-weight:700;color:var(--ink);margin-bottom:8px}
+.vbar{width:24px;border-radius:4px 4px 0 0}
+.vlab{font-size:11.5px;color:var(--muted);margin-top:10px;text-align:center;width:120px}
+</style><body>
+<div class=card>
+<div class=eyebrow>고객이 겪는 문제</div>
+<h1>답변은 받았는데, 문제는 끝나지 않았습니다</h1>
+<div class=sub>챗봇 상담의 실제 결과(국내, 2024)와 소비자가 꼽은 상담 불만 요인</div>
+<div style="display:grid;grid-template-columns:1fr 1px 1fr;gap:52px;margin-top:40px">
+  <div>
+    <div class=panel-h>챗봇으로 상담한 뒤 실제로 일어난 일</div>
+    <div style="display:flex;gap:28px"><div style="width:112px;display:flex;flex-direction:column;align-items:center"><div style="height:232px;display:flex;flex-direction:column;justify-content:flex-end;align-items:center"><div style="font-size:13px;font-weight:700;color:var(--ink);margin-bottom:8px">100%</div><div style="width:24px;height:190px;background:var(--ai-l);border-radius:4px 4px 0 0"></div></div><div style="width:100%;height:1px;background:var(--base)"></div><div style="font-size:11.5px;color:var(--muted);margin-top:10px;text-align:center;line-height:1.5">챗봇 이용</div></div><div style="width:112px;display:flex;flex-direction:column;align-items:center"><div style="height:232px;display:flex;flex-direction:column;justify-content:flex-end;align-items:center"><div style="font-size:13px;font-weight:700;color:var(--ink);margin-bottom:8px">49.5%</div><div style="width:24px;height:94px;background:var(--ai);border-radius:4px 4px 0 0"></div></div><div style="width:100%;height:1px;background:var(--base)"></div><div style="font-size:11.5px;color:var(--muted);margin-top:10px;text-align:center;line-height:1.5">문제 미해결</div></div><div style="width:112px;display:flex;flex-direction:column;align-items:center"><div style="height:232px;display:flex;flex-direction:column;justify-content:flex-end;align-items:center"><div style="font-size:13px;font-weight:700;color:var(--ink);margin-bottom:8px">46.4%</div><div style="width:24px;height:88px;background:var(--ai-s);border-radius:4px 4px 0 0"></div></div><div style="width:100%;height:1px;background:var(--base)"></div><div style="font-size:11.5px;color:var(--muted);margin-top:10px;text-align:center;line-height:1.5">콜센터로<br>다시 문의</div></div></div>
+    <div style="font-size:11.5px;color:var(--ink2);margin-top:22px;line-height:1.6">미해결의 <b>93.8%</b>가 결국 콜센터로 다시 문의했습니다</div>
+  </div>
+  <div style="background:var(--grid)"></div>
+  <div>
+    <div class=panel-h>고객이 말하는 상담 경험</div>
+    <div style="margin-top:46px"><div style="margin-bottom:34px"><div style="font-size:12.5px;font-weight:500;color:var(--ink2);margin-bottom:10px">반복 설명 없는 상담을 원함</div><div style="display:flex;align-items:center;gap:12px"><div style="width:243px;height:24px;background:var(--ai);border-radius:0 4px 4px 0"></div><div style="font-size:13px;font-weight:700;color:var(--ink)">81%</div></div></div><div style="margin-bottom:34px"><div style="font-size:12.5px;font-weight:500;color:var(--ink2);margin-bottom:10px">반복 설명이 불만 요인</div><div style="display:flex;align-items:center;gap:12px"><div style="width:222px;height:24px;background:var(--ai);border-radius:0 4px 4px 0"></div><div style="font-size:13px;font-weight:700;color:var(--ink)">74%</div></div></div></div>
+  </div>
+</div>
+<div class=rule></div>
+<div class=cap>자료: KMAC 챗봇 이용 경험 조사(2024) · Zendesk CX Trends</div>
+</div></body></html>

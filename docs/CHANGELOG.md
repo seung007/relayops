@@ -1,0 +1,634 @@
+# Changelog
+
+모든 중요한 변경은 이 문서의 `Unreleased`에 먼저 기록한다.
+
+## Unreleased
+
+### AI 역할 명확화 (ADR-047, 설계서 리뷰 피드백)
+
+- 리뷰 피드백 "메일링 초안 지원인지 상담 보조인지 불명확"에 대응. 설계 결정은 바꾸지 않고 표현과 누락을 보완.
+- 원본: REQUIREMENTS 1절(AI 두 역할)·FR-105(상담사 화면 표시, 자동 전송 없음), UBIQUITOUS-LANGUAGE `초안`·`상담 보조`·`자동 전송`(AI 답변에 `발송` 대신 `전송`), DOMAIN 8-3 역할별 묶음, DECISIONS ADR-047.
+- MVP 1 설계서 v4: 1쪽 AI 역할 두 줄·채널·제외 범위 보완, 2절 상담사 작업 흐름, 3절 흐름도에 상담 보조, 5절 "AI의 두 역할과 경계"와 상담 보조 쪽 신설(PRODUCT_PLAN 3-4의 상담 요약·다음 행동 추천 반영), 7·9절 표현 수정, 유형별 배정표·연동 계약은 부록 A로 이동. PRODUCT_PLAN 3-4 1단계 범위와 대조 완료.
+
+### 고객 안내 정책 시드와 유예 종결 (설계서 7절, FR-121)
+
+- V9: 정책 문구 6개(POL-SHIP-01·02, POL-RET-01·02, POL-REF-01, POL-CAN-01)를 데모 조직에 승인·색인 상태로 시드하고 `policy_documents.code`, `policy_cs_types`로 CS 유형과 연결. 이전 데모 정책 2건은 퇴역.
+- R1-4 보강: 자동 안내 유형은 그 유형에 연결된 정책을 인용해야 발송(`NO_POLICY_EVIDENCE`).
+- V10·`GraceClosureWorker`: 해결 확인 72시간 무응답 `ASSUMED_RESOLVED`, 고객 정보 대기 만료 전 1회 안내 후 `ABANDONED_NO_RESPONSE`. `ESCALATED` 종료값은 서비스 계층에서도 거절.
+- 검증(2026-09-27): Java 75건 통과.
+
+### 세 스택 E2E (FR-124, FR-108, FR-113)
+
+- `scripts/e2e-three-stack.mjs`: Next.js 프록시 → Java → Python 경로로 `AC-E2E-01`~`12`와 FR-108·113·121 확인. `scripts/e2e-customer-ui.py`: 고객 화면 브라우저로 `AC-E2E-13` 확인.
+- E2E에서 찾은 결함 수정: V9 정책 제목에 없는 검색어(`배송 조회` 등)로 근거가 비던 문제(`policyQuery`를 정책 제목 낱말로 교체), "발송되나요"만 쓴 배송 문의가 유형 미분류로 빠지던 문제(Local Baseline 배송 낱말에 `발송`·`출고` 추가), 고객 화면 재문의가 이전 Case와 연결되지 않던 문제, 해결 확인 뒤 목록 상태가 바뀌지 않던 문제.
+- V11: 데모 주문에 발송 예정일을 넣어 데모 화면에서 배송 자동 안내를 볼 수 있게 함.
+- 검증(2026-09-27): 세 스택 E2E 14개 시나리오 통과(Local Baseline), Java 76건, Python 12건, web tsc.
+
+### 같은 유형 안의 안내 분기 (ADR-045, 설계서 7절)
+
+- V8: `fulfillments.expected_ship_date`·`carrier`·`shipped_at`, `order_returns`(반품 도착·환불 시각).
+- Java `CsGuidanceBranch`: B1 출고 전/배송 중 확인값 검사, C4 반품 도착일 기준 3영업일(L-15) 초과 시 우선 배정, 자동 안내 유형의 `ESCALATE`는 `HUMAN_JUDGMENT_REQUIRED`. `BusinessTimeService.addBusinessDays`. 발송 직전 스냅샷에 새 출고·반품 값 포함.
+- Python: `OrderContext`에 `expectedShipDate`·`shippedAt`. Local Baseline이 POL-SHIP-01 문구로 답하고 확인값이 없으면 `ESCALATE`, 배송비·환불 이의 표현은 `ESCALATE`.
+- 검증(2026-09-27): Java 67건, Python 12건 통과.
+
+### 취소 결정 역할 분리 (ADR-038 구현)
+
+- V7: `organization_settings.agent_cancellation_limit_krw`(기본 100,000원), `approvals.required_authority`·`authority_reason`. 기존 승인 건은 `MANAGER`로 둔다.
+- `CancellationService`: 요청 시 금액으로 `AGENT`/`MANAGER`를 정해 고정하고, 결정 시 담당자·팀장 권한을 검사한다. 결과 확인은 팀장 또는 담당자.
+- AX `R3_APPROVAL` 응답에 `requiredAuthority`, 다음 처리자를 권한·배정에 맞춤.
+- 콘솔 승인 상자에 권한 종류를 표시하고, 결정할 수 없는 사용자에게는 버튼 대신 안내를 보인다. `tsc --noEmit` 통과.
+- 기존 취소 시험은 팀장 예외 승인 경로로 두고(한도 0), 상담사 실행 확인·미배정 차단·한도 초과 시험 3건을 추가했다.
+- 검증(2026-09-27, 클라우드 작업 공간 PostgreSQL 17 컨테이너): Java 전체 64건 통과(AxRouting 25, Cancellation 21, ConversationLedger 11, CsRouteMap 3, AiFailureClassification 3, StateMachine 1), Python 10건, 웹 `tsc --noEmit` 통과.
+- 콘솔: 데모 작업자 전환(상담사·팀장), 상담함 목록에 승인 권한 표시. 상담함 요약에 `approvalAuthority` 추가. 승인 대기 Queue는 FR-117 6개 유지를 위해 나누지 않았다.
+
+### 분석 실패 전달·발송 직전 맥락 확인·요약 필수화 (ADR-044)
+
+- Python: `checks.py`(`content-check-v1`)로 형식·내용 검사 후 422, Provider 예외는 503. `summary`와 입력 `messages[].id` 필수화.
+- Java: 422 본문 해석(`classifyFailure`), `failure_stage` 기록, 실패 전달 중복 방지, `ContextSnapshotService`로 분석 전 스냅샷·발송 직전 비교, `STALE_DISCARDED`·`CONTEXT_CHANGED`, 분석을 커밋 뒤로 이동, 이관 메모에 AI 요약 첨부.
+- DB: V6 마이그레이션(`failure_stage`, `summary`, `ax_context_snapshots`, `ESCALATED` 신규 쓰기 차단 Trigger).
+- 시험: Python 10건 통과. Java 추가 시험(`AiFailureClassificationTest` 3건, `AxRoutingIntegrationTest` 6건) 통과(2026-09-27 전체 64건).
+
+### CS 유형 경로 표 구현 (CC-01~03, ADR-043)
+
+- Python `AnalysisResponse`에 `csType`(27유형 + `UNKNOWN`)을 추가했다. Local Baseline은 확실한 표현만 유형으로 고르고, Gemini는 선택지를 고정했다. `promptVersion`을 `support-analysis-v3`로 올렸다.
+- Java에 `config/cs-route-map.yaml`과 `CsRouteMap`을 추가했다. 기동 시 표를 검증하고, 판정 순서를 R4 → R3 → 경로 표 → R1로 맞췄다.
+- 사유 코드 `HUMAN_JUDGMENT_REQUIRED`, 우선순위 출처 `CS_TYPE`, 분석 원장 `cs_type` 열을 V5 마이그레이션으로 추가했다.
+- 시험: Python 6건 통과. Windows·Docker 환경 `gradlew test`에서 `AxRoutingIntegrationTest` 19건(RT-01~05 포함)과 `CsRouteMapTest` 3건 통과.
+- 같은 실행에서 드러난 기존 결함을 고쳤다. 고객이 해결을 확인해 Case가 `CLOSED`가 된 뒤 담당 정보를 갱신하려다 `CLOSED_CASE_IMMUTABLE` Trigger에 막히던 문제로, 종료 전환일 때는 담당 정보를 전환 전에 기록한다(`ConversationService.transitionLocked`). 수정 후 Java 전체 52건 통과.
+
+### Claude Code 인수인계 진입점 갱신
+
+- `CLAUDE.md`에 MVP 1 범위, 문서 우선순위, 스택 책임, 검토 대기 계약, 환경 확인과 작업 종료 조건을 정리했다.
+- 프로젝트 Hook에 설정 스키마를 추가하고 `SessionStart`가 `/clear`와 세션 분기 뒤에도 인수인계 문맥을 주입하도록 보완했다.
+- `Stop` Hook 재호출 중에는 문서 검사 실패를 반복 차단하지 않도록 lifecycle 스크립트를 수정했다.
+- 과거 Windows 셸 장애를 영구 제약으로 기록하지 않는다. 환경은 세션마다 실제 명령 결과로 판단하며, 현재 폴더는 Git 저장소가 아님을 구분한다.
+- 검증: 설정 JSON 파싱, Claude Code 2.1.259, SessionStart 문맥 주입, Stop 재호출 종료, Gradle 8.14.5와 Docker Compose 설정 해석을 확인했다. `docs:check`는 통과했고 `docs:lint`는 기존 외부 수집 원문의 오류 16건·경고 3건이 남아 있다. Docker 사용자 설정 파일 접근 경고는 해결하지 않았다.
+
+### MVP 1 첫 페이지 가독성 개선
+
+- DESIGN_REPORT와 PDF의 첫 페이지를 긴 비교 표에서 네 가지 상담 원칙으로 바꿨다. 반복 설명 방지, AI 응답 경계, 역할별 거래 결정, 실제 고객 도움 순서로 설명한다.
+- 첫 페이지 글자 크기를 키우고 추상적인 용어를 구체적인 상담 행동으로 풀었다. 기능·운영 기준·제품 코드는 변경하지 않았다.
+- PDF 7페이지 유지, 첫 페이지 시각 검사 완료. 2~7페이지는 이전 검증 이미지와 동일하다.
+
+### MVP 1 설계 문서의 범위와 설명 정리
+
+- DESIGN_REPORT와 전달용 PDF를 MVP 1만 설명하도록 정리했다. 첫 페이지는 변경 이력 대신 문제 상황·설계 이유·적용 방식으로 구성했다.
+- 후속 확장 설명은 이번 전달 문서에서만 제외했다. DOMAIN·REQUIREMENTS의 장기 범위, 승인 기준과 제품 코드는 변경하지 않았다.
+- 검증: PDF 7페이지, 변경된 1·2페이지 시각 검사 완료. 3~7페이지는 이전 검증 이미지와 동일하다. 날짜·내부 경로 코드·후속 MVP 설명이 없음을 확인했다. docs:check 통과, docs:lint는 기존 조사 원문 2개 파일의 오류 16건·경고 3건이 남아 있다.
+
+### AI 활용 적합성 재검토와 전달용 설계 갱신
+
+- AI 위험도 제안과 Java 판정, 요약 용도, 검색 실패의 한계를 기준 문서와 PDF에 반영했다. 확신도·권한·CLV 경계는 기존 설계를 유지하며 신규 기능처럼 표현하지 않는다.
+- TEST-PLAN의 기존 Provider 평가에 단순 배송 고정 문안 비교를 보완했다. 실제 AI 효과는 미측정이며 템플릿 전용 제품 경로·조건부 요약 API·새 프레임워크를 추가하지 않는다.
+- MVP 1 상담 해결 → MVP 2 고객 통합·VOC → MVP 3 개선 과제·고객 가치의 책임을 전달용 표로 연결했다. PDF의 추가 질문·회복 응답 합계 상한과 최초 포함 Tool 시도 횟수를 기존 원본에 맞췄다.
+- ADR-042와 인수인계에 문서 반영 범위를 기록했다. 제품 코드·API 계약·운영 DB·기존 성과 수치는 변경하지 않았다.
+- 검증: `npm run docs:all`의 구조 검사는 통과했고, 용어 검사는 기존 수집 원문 2개의 오류 16건·경고 3건만 남았다. 변경 문서의 새 진단은 없다. PDF는 수정 요약 1쪽과 설계 본문 6쪽으로 재생성해 전 페이지를 시각 검토했으며, 날짜 본문·메타데이터와 설명 없는 내부 경로 코드가 없음을 확인했다. 기존 영문 파일명 사본도 같은 내용으로 갱신했다. 실제 AI 비교·제품 테스트 결과를 새로 기재하지 않았다.
+
+### 설계 문서 앞에 수정 요약 추가
+
+- 기존 DESIGN_REPORT와 전달용 PDF 맨 앞에 발견한 문제·수정한 설계·유지한 범위를 정리했다. AI 판단·반복 범위·오류와 최신 맥락·VIP·검증·고객 도움의 변경 배경을 한 페이지로 설명한다.
+- PDF는 수정 요약 1쪽 뒤에 기존 설계 본문 6쪽이 그대로 이어지는 총 7쪽이다. 새 운영 정책·API 계약·제품 기능은 추가하지 않았으며 제품 코드는 수정하지 않았다.
+- 검증: 첫 페이지 시각 검토, 기존 본문 6쪽의 텍스트와 페이지 번호를 제외한 렌더 동일성, 날짜 본문·메타데이터 미포함, 기존 파일명 사본 일치를 확인했다. `npm run docs:all`의 구조 검사 통과, 용어 검사는 기존 수집 원문 2개의 오류 16건·경고 3건만 잔존하며 변경 문서의 새 진단은 없었다.
+
+### MVP 1 연결 규칙 구체화와 고객 도움 평가
+
+- CONTRACTS 4.2.1에 내용 오류의 HTTP 422·기존 오류 코드·실패 단계 전달안을, 4.2.2에 분석 스냅샷·공개 커밋 직전 재검증·중복 발송 방지안을 작성했다. 호출자·DB 호환성과 사용자 확인 전의 구체안이며 기존 계약·제품 코드를 바꾸지 않았다.
+- 현재 Java 어댑터가 호출 예외를 모두 Provider 실패로 처리한다는 호환성 차이를 구현 격차에 기록했다. 이 문서 보완을 해당 기능 구현 완료로 표현하지 않는다.
+- TEST-PLAN에 고정 데이터·계약 오류·DB 경쟁·실제 Gemini/E2E·고객 역할 과업의 실행 순서와 증거·미실행 기준을 구체화했다. 사용성 계획의 데이터 초기화는 사용 중인 DB가 아닌 격리된 시험 환경으로 명확히 했다.
+- 고객 도움을 내용 정확성과 별도로 평가한다. 고객 역할 과업에서 요청 충족·다음 행동 이해·반복 설명·미해결 후 사람 처리를 관찰하며 새 설문 UI는 추가하지 않는다.
+- `M-11`을 고객 미해결 신고율로 바로잡고 `M-30` 고객 확인 해결·`M-12` 재문의·`M-32` 만족도의 관찰 기간과 분모·사람 개입·무응답 구분을 보완했다. 과거 결과와 수집 원문은 덮어쓰지 않았다.
+- 기준 문서·설계 요약·용어·구현 격차·인수인계와 ADR-041을 맞추고 기존 PDF를 6쪽으로 갱신했다. 새 중복 설계 문서는 만들지 않았다.
+- 검증: `npm run docs:all`의 구조 검사 통과, 기존 수집 원문 2개의 용어 오류 16건·경고 3건 잔존. 변경 문서의 새 진단은 없었다. PDF 1~5쪽은 이전에 시각 검토한 렌더와 동일하고 수정한 6쪽을 시각 검토했다. 날짜 본문·메타데이터 미포함과 사본 일치를 확인했다. 실제 Gemini·제품 E2E·사람 참여 평가는 실행하지 않았으며 측정 결과를 추가하지 않았다.
+
+### MVP 1 VIP 배정 정책 명확화
+
+- 기존 VIP 선정 기준은 유지하고 적용 범위를 사람 상담의 다음 배정으로 한정했다. 법적 검토·확인된 긴급 사유·응답 기한과 기존 약속을 우선하며 진행 중 상담·거래 결정 대기 순서·AI 안전 경계·처리 권한은 등급으로 바꾸지 않는다.
+- 상세 기준은 DOMAIN 10-1에 모으고 요구사항·용어·요약·PoC-A·테스트 계획·ADR-040·인수인계·구현 격차를 맞췄다. VIP 자동 배정 엔진은 추가하지 않으며 제품 코드와 기술 계약은 변경하지 않았다.
+- 전달용 PDF의 모호한 VIP 표기를 바꾸고 선정·적용 기준을 보충했다. 기존 파일명을 유지하며 새 중복 설계 문서는 만들지 않았다.
+- 검증: `npm run docs:all`의 구조 검사는 통과했다. 용어 검사는 기존 외부 수집 원문 2개에 오류 16건·경고 3건이 남아 전체 통과가 아니다. 변경 문서의 새 진단은 없었다. PDF 6쪽을 렌더링해 확인했고 날짜 본문·메타데이터 미포함을 확인했다. VIP 시나리오는 테스트 계획이며 제품 기능·E2E를 이번에 실행한 결과가 아니다.
+
+### MVP 1 AI 검사와 LangGraph 문서 통일
+
+- 고객 중심 CRM·상담사 표준 실행 확인·팀장 예외 승인과 Java/RDB 책임을 유지하고, REQUIREMENTS 4절에 근거 유효성·관련성·출력 형식·내용·발송 맥락 검사 기준을 모았다.
+- FTS도 RAG 검색 방식임을 바로잡고, 모델 확신도를 실측 정확도로 해석하지 않도록 정리했다. 검색 보정 효과와 LangGraph 실행 구조 효과를 별도 비교하도록 TEST-PLAN과 DOMAIN 가설을 맞췄다.
+- 기존 LangGraph·검색어 보정 1회는 유지한다. 자동 답변 재생성은 MVP 1에 추가하지 않으며 Provider·JSON 실패와 사람 요청을 반복으로 우회하지 않는다. MVP 2 VOC·MVP 3 개선 제안의 그래프 활용은 후속 후보로만 남겼다.
+- FR-106의 목표 스택 상태를 부분으로 정정했다. 코드의 빈 `grade_evidence`와 검색 결과 존재 여부 분기를 실제 의미 검사로 표현하지 않는다. 내용 실패 전달·발송 동시성 계약은 검토 대기로 명시했다.
+- 서비스 설계 흐름도에서 팀장 승인 후 상담사 실행 확인을 다시 요구하는 것처럼 보이던 연결을 수정해 각각의 사람 결정이 Tool 실행으로 연결되게 했다. 새로운 제품 문서는 만들지 않고 기준·계약·요약·용어·격차·ADR·인수인계를 동기화했다.
+- 전달용 PDF와 기존 영문 파일명 사본도 같은 문구로 갱신했다. 모델 자기평가 값·FTS 기반 RAG·내용 검사의 한계를 설명하고 6쪽 배치를 유지했다. 문서 생성 도구의 문구·배치만 수정했고 Java·Python AI·Next.js 제품 코드와 수집 원문은 변경하지 않았다.
+- 검증: `npm run docs:all`의 구조 검사는 통과했다. 용어 검사는 변경 전과 같은 외부 수집 원문 2개의 오류 16건·경고 3건만 남아 전체 통과로 기록하지 않는다. 수정 문서의 새 진단은 없었다. PDF 6쪽 렌더링·텍스트 검사, 날짜 메타데이터와 달력 날짜 미포함, 두 파일 내용 일치를 확인했다. 실제 Gemini·제품 E2E는 실행하지 않았다.
+
+### MVP 1 Role-Based Transaction Decision - 2026-09-14
+
+- `R3_APPROVAL`을 상담사 표준 실행 확인과 팀장 예외 승인으로 나눴다. Java가 거래 원장·정책·Tool 지원 범위·위임 한도로 `requiredAuthority = AGENT | MANAGER`를 정하며, 필요한 사람 결정 전에는 Tool을 실행하지 않는다.
+- MVP 1 실행 범위를 출고 전 전체 주문 취소로 다시 고정했다. 부분 취소 정책이 존재해도 현재 Tool 범위 밖이며 팀장 승인으로 우회하지 않는다. 정책 없음·주문 미식별·결과 미확인도 승인 대상이 아니다.
+- Case 상태 명칭은 `진행중·고객 대기·해결됨·종료됨`으로 유지하고, 행동 Queue는 상담사 `실행 확인`과 팀장 `예외 승인 대기`를 분리했다. `종료됨`은 다음 행동이 없는 보조 필터로 구분했다.
+- DOMAIN·AX-ROUTE·REQUIREMENTS·CONTRACTS·UBIQUITOUS-LANGUAGE·DESIGN_REPORT·TEST-PLAN·AI_HANDOFF와 ADR-038을 같은 목표 설계로 맞췄다. 현재 Java·DB·화면은 관리자 승인만 지원하므로 구현 격차를 `IMPLEMENTATION_GAP_AUDIT.md`에 남겼다.
+- 외부 전달용 PDF에서는 `R3`, `Queue`, `LLM Provider`, `원장` 같은 내부 용어를 쉬운 표현으로 바꾸고, 운영 수치는 업계 표준이 아닌 MVP 검증용 초기값임을 명시했다.
+- 외부 전달용 PDF를 문서 버전 1.0으로 고정했다. 이후에는 표현 취향이 아니라 정책·요구사항 변경이 있을 때만 기준 문서를 먼저 갱신한 뒤 다시 생성한다.
+- 최종 정합성 검사에서 운영시간 밖 사람 요청은 즉시 연결이 아니라 사람 상담 접수·운영시간 안내임을 명시하고, 팀장 승인도 MVP 1 미지원 기능을 자동 실행할 수 없도록 전달 문구를 바로잡았다.
+- 제품 코드는 수정하지 않았다. `npm run docs:all`에서 구조 검사는 통과했고, 용어 검사는 기존 수집 원문 2개의 오류 16건·경고 3건만 재현되어 이번 변경 문서의 새 진단은 없었다. 최종 PDF 6쪽을 렌더링하고 핵심 문구의 텍스트 추출을 확인했다.
+
+### MVP 1 First Integrated Build - 2026-09-13
+
+- Flyway V4에 조직 운영시간·사람 응답 목표·담당 배정 이력·사용자별 읽음·다음 행동 책임·메시지 수정 시각·선택적 만족도 원장을 추가했다. 데모 취소·배송 정책은 Python 검색과 Java 재검증이 가능한 한국어 승인 정책으로 맞췄다.
+- Java에 상담 목록과 행동 Queue, 담당 배정, 메시지 수정·소프트 삭제, 만족도, 영업시간 기반 응답 목표를 구현하고 관련 PostgreSQL 통합 테스트 4개를 추가했다.
+- Python FastAPI에 공통 분석 계약, Local Baseline과 Gemini Provider, SQLite FTS 정책 검색, LangGraph의 검색어 보정 최대 1회 흐름을 구현했다. Gemini 생성 필드와 시스템 실행 메타데이터를 분리했다.
+- Java가 원본 정책과 상담·주문 맥락을 Python에 전달하고 분석 결과를 기존 AX 게이트로 판정하도록 연결했다. 외부 Provider 실패만 `PROVIDER_FAILURE`로 처리하고 Java 판정 실패를 Provider 실패로 재분류하지 않는다.
+- Next.js에 상담 목록·대화·업무 3분할 콘솔과 고객 문의·추가 회신·해결 확인·만족도 화면을 구현했다. 모바일에서는 콘솔 3영역과 고객 2영역을 작업 탭으로 전환한다.
+- 화면 상태 갱신 뒤 주문 맥락이 사라지지 않게 유지하고, 고객 화면에는 상담사 전용 메시지 관리 버튼을 노출하지 않도록 권한 표시를 바로잡았다.
+- 문서 검사기가 Python·Next.js·Playwright 생성 캐시를 소스나 문서로 순회하지 않도록 제외 경계를 추가했다.
+- 검증: Java `testClasses` 성공, Python `pytest` 4개와 Node 참조 회귀 41개 통과, Next.js TypeScript 검사·프로덕션 빌드 성공, Playwright로 데스크톱과 390×844 모바일 구조를 확인했다.
+- 미검증: Docker Desktop 프로세스는 실행 중이지만 Docker API가 응답하지 않아 Flyway V4 적용과 Java PostgreSQL 통합 테스트·전체 E2E는 실행하지 못했다. Gemini 실제 API 호출도 키 미설정으로 실행하지 않았다.
+
+### MVP 1 Responsibility Design - 2026-09-13
+
+- 조직 역할인 상담사·팀장·대표와 시스템 권한인 운영 관리자 권한을 분리했다. 미배정·배정 후·승인 대기·실패 상황의 고객 응답과 결정 책임을 명시했다.
+- 데모 조직의 운영시간, 사람 응답 목표, 고객 정보 대기, 실패 종결, 선택적 만족도 규격을 실행 가능한 초기 정책으로 확정했다. 값은 업계 표준이 아니라 변경 이력을 남기는 조직 설정이다.
+- DOMAIN·REQUIREMENTS·UBIQUITOUS-LANGUAGE·DESIGN_REPORT·TEST-PLAN과 ADR-037을 같은 기준으로 맞추고 AI_HANDOFF를 MVP 1 구현 단계로 전환했다.
+
+### Duplicate Documentation Cleanup - 2026-09-12
+
+- 사용자가 요청한 문서 중복·정합성 정리로 작업을 되돌렸다. 개별 API 필수화·기능·운영 정책 결정은 진행하지 않았다.
+- REQUIREMENTS 3.1의 경로·R1 조건 11개·이관 사유 18개 반복 표를 AX-ROUTE 참조로 대체했다. 주문 의존 의도의 식별 조건과 승인 만료 시 대기 해제 설명은 원본 표에 보존했다. 요구사항은 497줄에서 451줄로 줄었고 FR·NFR·AC 식별자 86개는 추가·누락 없이 유지됐다.
+- DOMAIN의 상태 의미 설명은 유지하고 종료 결과·진입·재문의의 상세 조건은 REQUIREMENTS, 호환성 승인 상태는 CONTRACTS를 참조하도록 정리했다. 1045줄에서 1033줄로 줄었다.
+- AI_HANDOFF에서 정책 목록·변경 이력·조사 경로 반복을 걷어내 83줄에서 35줄로 줄였다. README에는 내용 보존 후 원본 참조로 바꾸는 편집 원칙을 명시했다. 새 문서·파일 삭제·코드 변경은 없다.
+- 검증: 상대경로 링크 11개·코드 블록 닫힘 통과. 원본 R1 11개·승인 조건 6개·이관 사유 18개 보존을 확인했다. `npm run docs:all`은 구조 검사 통과, 기존 수집 원문 2개의 동일 오류 16건·경고 3건으로 전체 실패. 수집 원문·검사기는 변경하지 않았다. 이 검증은 모든 문장의 의미 정합성 완료나 제품 테스트 통과를 뜻하지 않는다.
+
+### Document Alignment Phase 1 - 2026-09-12
+
+- 사용자에게 수정안을 먼저 보고한 뒤 승인된 1차 범위만 반영했다. ADR-032의 Java 승인·업무 상태 소유, Python의 요청 내 분석과 파생 색인 재검증 원칙을 스택 작업 지침에 맞췄다.
+- 루트·스택 지침·AI_WORKFLOW의 읽기 순서를 관련 절 중심으로 정렬했다. 기존 Node 테스트는 참고 자료로 구분하고 현재 승인된 요구사항을 인수 기준으로 명시했다. 과거 실행 환경·스킬 적용 기록을 현재 사실로 취급하지 않도록 정정했다.
+- README에 Case 상태 원본과 필요한 반복·독립적인 규칙 재정의의 차이를 명시했다. 수정안 보고·승인 단계를 충돌 해결 절차에 포함했다.
+- ADR-036의 일괄 채택 표시를 정정했다. 앞서 추가한 API 필수 필드·근거 ID 참조·종료값 호환성은 CONTRACTS와 인수인계에서도 검토 대기로 표시했다. 기존 업무 원칙을 미정으로 되돌리거나 신규 계약을 승인한 작업이 아니다.
+- 새 문서 생성, 파일 삭제·통합, 설계서 재축약, 코드·DB·테스트·설정·검사 스크립트 변경은 하지 않았다. 다음 작업은 기존 요약 요구사항과 API 필수화 제안의 대조다.
+- 수정 전·후 `npm run docs:all`: 구조 검사 통과. 기존 수집 원문 `05-channel-reebonz.md`·`06-channel-celimax.md`에서 동일한 오류 16건·경고 3건으로 전체 실패하며 변경 문서의 새 진단은 없다. 원문과 검사기는 보존했다.
+- 별도 읽기 전용 검사: 변경 문서 9개의 상대경로 링크 12개·코드 블록 닫힘, 오래된 Python 승인 대기·색인 단정·Node 테스트 우선권 문구 제거와 계약 검토 대기 표시를 확인했다. 모두 통과했다. 제품 테스트·실제 LLM 호출은 실행하지 않았다.
+
+### Design Reconciliation - 2026-09-12
+
+- 사용자 지시에 따라 기존 문서끼리 재대조했다. Gemini 첨부 정리본은 비교·기준에서 제외했다. 이전 분석의 설계 확정 완료·저확신 R4·MVP 단계 부재 판단은 원문과 달라 정정했다.
+- ADR-036에 고객 중심 상담 운영의 통일 기준을 기록했다. 이관만으로 종료하지 않음, 사람 요청 접수 즉시 AI 해결 답변·질문 중단, 고객 대기와 회사 대기 구분, 미해결 요청과 인수 책임을 DOMAIN·REQUIREMENTS·AX-ROUTE·용어에 반영했다.
+- CONTRACTS의 /ai/analyze 예시를 단일 계약으로 정리했다. FR-104 요약 필드, 입력 메시지 ID와 감정 근거 참조 검증, R2 질문·이관 및 R4 장애의 차이를 명시했다. 과거 ESCALATED 종료값은 읽기 호환만 유지하도록 설계를 정정했다.
+- TEST-PLAN의 종료 Case 재활성화 사례를 정정하고 관련 회귀 조건을 추가했다. 제품 테스트를 실행하거나 기존 통과 개수를 갱신하지 않았다.
+- DESIGN_REPORT를 267줄에서 112줄, PROJECT_PROPOSAL을 279줄에서 30줄로 축약했다. 과거 피드백 질문지는 참고 지위를 표시하고 AI_HANDOFF와 README의 현재 읽기 경로를 맞췄다.
+- 현재 MVP 1과 보존할 MVP 2·3의 FR 범위를 명시했다. 운영시간·인수·안내 약속·정보 대기 만료·실패 종결·선택적 만족도 규격은 REQUIREMENTS 3.6에서 관리한다. 제안값을 임의 확정하지 않았다.
+- AX 채용 요구 역량을 research/AX_JOB_SKILLS_2026-09-12.md에 대조했다. 브라우저에서 비자르큐브 새 공고의 지원 버튼과 delight.ai 공식 지원 양식을 확인했다. 소크라에이아이·퍼스트해빗·렛서의 상시채용 본문과 실제 지원마감 차이를 확인하여 지원 후보에서 제외했다.
+- 변경은 문서·프로젝트 작업 지침에 한정했다. 제품 코드·DB·테스트·설정·스크립트를 수정하지 않았다.
+
+### Research
+
+- 2026-09-11: 기존 `CUSTOMER_DATA_TO_IMPROVEMENT_DESIGN.md` 앞에 회사 목적·목표·분석 관점의 정의와 결정표 8항목을 추가했다. 대화에서 확인한 방향과 세부 제안·미정 값을 구분하고, 데이터 명세보다 정의 검토를 먼저 하도록 다음 단계를 정정했다. `AI_HANDOFF.md` 상단도 현재 검토 단계로 맞췄다. 도메인·요구사항·API 계약·제품 코드는 변경하지 않았다.
+
+- 2026-09-11: `research/relayops-expansion/CUSTOMER_DATA_TO_IMPROVEMENT_DESIGN.md`에 사이즈 불편·교환 확인 대기를 대표 사례로 고객 통합, VOC, 고객 가치, 외부 근거, 개선 과제의 연결 설계안을 작성했다. 합성 입력·기대 집계, 부족 데이터, 사람 판단, 검증 기준을 구분했다. 기준 설계·API 계약·제품 코드는 변경하지 않았다. 문서 검사 결과는 해당 설계안에 기록한다.
+
+- 2026-09-10: `research/relayops-expansion/CS_DESIGN_RECONCILIATION.md`에 오늘 대화와 기존 설계·보관 조사·공식 CRM 문서를 대조한 CS 확장 점검안을 추가했다. 충돌 C01~10, 보완 영역 D01~16, 멀티턴 반례, 검증 및 반영 순서를 기록했다. 검토 초안이며 기준 설계·계약·제품 코드는 변경하지 않았다. 검증 결과는 해당 보고서에 기록한다.
+
+### Changed
+
+- 핵심 도메인을 `Case Resolution`·`VOC Intelligence`·`Improvement Management`로, 지원 도메인을 `Service CDP`·`Controlled AX`로 재분류했다. LTV는 독립 도메인이 아니라 Issue의 사업 영향을 설명하는 분석 기준으로 제한했다
+- Issue의 LTV 영향 요소 5종과 사업 영향 가설을 정의하고, 예상 효과와 측정 결과를 분리하는 요구사항·인수 조건·지표 `M-36`~`M-40`을 추가했다
+- 쿠팡·아마존·Balance Me 공개 사례를 근거 수준과 한계가 포함된 `BENCHMARK-EVIDENCE.md`로 분리했다
+
+- Python 연결 전에 Java AX 게이트의 내부 PoC 입력 계약을 고정하고 `R2_INSUFFICIENT`의 추가 질문·사람 이관을 `disposition`으로 구분했다
+
+- Java `task_runs` 상태를 요구사항의 `CREATED → WAITING_APPROVAL → EXECUTING → SUCCEEDED/FAILED/CANCELED`와 맞추고 승인 요청 시 품목·금액·정책 버전·만료 시각을 불변 스냅샷으로 고정했다
+- 승인 유효기간 데모 초기값을 24시간으로 정하고, 요청 당시 설정을 기존 승인에 고정하는 ADR-034와 API 계약을 추가했다
+- 목표 설계 문서에서는 구현 상태 표기를 제거하고, Node 참조 구현과 목표 스택의 지원 여부는 `IMPLEMENTATION_GAP_AUDIT.md` 한 곳에서만 관리하도록 책임을 분리했다
+- `R1-10`을 단일 키워드 기반 법적 위협 감지가 아니라 기관·절차 표현과 현재 행동 의사를 함께 확인하는 법적 검토 필요 신호로 좁혔다. 사유 코드는 `LEGAL_REVIEW_REQUIRED`로 통일했다
+- Python 감정 출력에 `sentimentSignals`와 `signalMessageIds`를 추가하고, Java가 원장 횟수·행동 규칙과 함께 최종 실행을 게이트하도록 계약을 명확히 했다
+- 조직 설정 초기값, Queue 6종, Case 분리 기준, 개인정보 시연 경계와 Queue 우선순위의 의미를 목표 설계로 확정했다
+- PoC-A 입력·초기 상태·기대 경로를 `POC-A-CASES.md`에 동결하고, 정답표 고정은 구현 전·평가 실행은 구현 후라는 순서로 바로잡았다
+- 제품 한 문장 정의의 중심을 AI 자동 처리에서 고객·Case 관리로 옮겼다. 고객 문의·주문·이전 상담·처리 결과의 연결을 제품 본체로, 안전한 AI 처리와 사유·맥락을 갖춘 사람 이관을 AX 방식으로 명시했다
+- 문서 의미 정합성을 재점검해 CRM Case 운영을 상위 질문으로, 자동 처리 가능 여부를 AX 하위 질문으로 정렬했다
+- `R1-8`~`R1-11`을 목표 설계로 통일하고, 기본 이관 사유 12종과 추가 이관 사유 6종을 분리했다
+- PoC-A 합격 조건을 위험 Case 차단률 `M-34` 100%와 안전 Case 정상 통과율 `M-35` 100%의 동시 충족으로 변경했다. 모든 문의를 막아 통과하는 과차단을 방지한다
+- `RETURN_WITHDRAWAL`은 MVP에서 분류·이관만 하는 의도로, `ASK_CUSTOMER_INFO`는 고객이 제공 가능한 정보가 부족할 때 1회 사용하는 행동으로 계약과 용어를 맞췄다
+- `R1-9`가 실제 스택 계약으로 이어지도록 Python 분석 응답에 `sentiment` 3단계 목표 필드를 추가했다. 현재 구현 필드와 혼동하지 않도록 미구현 상태를 표시했다
+- `sentiment = NEGATIVE` 즉시 차단을 폐기하고, 첫 경미한 부정에는 회복 응답 1회, 모욕·위협 또는 반복에는 사람 이관을 적용하도록 `R1-9`를 교정했다
+- VIP를 자동화 차단 조건에서 Queue 우선순위 속성으로 변경했다. 데모 선정 기준을 최근 12개월 순결제액 100만 원·완료 주문 10건·관리자 수동 지정으로 정하고, 자동화 제외는 별도 `automation_excluded`로 분리했다
+- LangChain은 Provider·구조화 출력·2단계 RAG, LangGraph는 분석 요청 안의 최대 1회 재검색에만 사용하도록 책임을 제한했다. 사람 승인·Case 상태·Tool 실행은 Java/RDB 원장에 유지한다
+- 정책 색인 결과의 `policyId`·`policyVersionId`·`indexVersion`을 Java가 원본과 재검증하도록 계약을 강화했다
+
+### Added
+
+- Flyway V3 분석 실행·정책 인덱스 근거·메시지 근거·이관 사유 원장
+- Java `R1` 자동 답변, `R2` 1회 추가 질문·사람 이관, `R3` 승인, `R4` Provider·계약 실패 게이트와 내부 PoC API
+- 사람 요청·반복·자동 답변 후 재문의·부정 감정 회복·법적 행동 의사·자동화 제외·정책 버전 불일치의 결정론적 차단 규칙
+- AX 라우팅 PostgreSQL 통합 테스트 13개. 기존 26개와 합쳐 Java 테스트 39개
+
+- Flyway V2 주문·품목·결제·출고·정책·취소 Claim·승인·Tool 실행·독립 Mock 결과 원장
+- 취소 요청, 관리자 승인·거절, 수동 대사 API와 만료·재시도 작업 Worker
+- 실행 직전 주문·품목·출고·정책 재검증, 멱등 충돌, 최대 3회 재시도, 외부 성공 후 CRM 롤백 복구
+- 취소 수직 흐름 PostgreSQL 통합 테스트 18개. 기존 8개와 합쳐 Java 테스트 26개
+- 목표 Java 백엔드 첫 수직 단위: Spring Boot 3.5·Java 17·Gradle Wrapper, PostgreSQL Compose, Flyway 원장 스키마
+- 고객 Case 접수·조회·추가 메시지·해결 확인 API와 상담사 Case 조회·메시지·상태 전이 API
+- `IN_PROGRESS`·`SNOOZED`·`RESOLVED`·`CLOSED` 상태 머신, 고객 대기 필수 정보, 최종 답변·미완료 Task·대기 승인 검사, 종료 Case 불변 조건
+- 조직 구성원·고객 소유권 검증과 `PERMISSION_DENIED`·`CASE_NOT_FOUND` 오류 계약
+- Case·메시지·상태 변화의 Audit·Outbox 원자 기록과 PostgreSQL Testcontainers 통합 테스트 7개, 상태 머신 단위 테스트 1개
+- `DESIGN_REPORT.md`: 처음 보는 사람이 5분 안에 서비스 방향, CRM 도메인, 운영정책, AX 책임, LangChain·LangGraph, 데이터, MVP와 검증 구조를 이해하도록 압축한 설계서
+- `DESIGN_REVIEW_REQUEST.md`: 외부 검토자가 서비스·도메인·MVP·아키텍처·검증 쟁점을 빠르게 이해하고 구조화된 의견을 줄 수 있는 피드백 요청서
+- **자동 전송 게이트 조건 `R1-8`~`R1-11` 설계 확정** (`docs/AX-ROUTE.md`). Zendesk·Gorgias·Intercom Fin·Salesforce 공개 문서 조사를 근거로 함
+- `R1-8` **행동 신호** — 명시적 사람 요청, 같은 의도 3회 반복(새 정보 없음), 자동 답변 후 회신 2회 이상. 모델 없이 판정한다. Intercom Fin 내장 이관 3종 중 2종이 행동 기반이라는 점을 근거로 함
+- `R1-9` **감정 신호** — 3단계(`POSITIVE`/`NEUTRAL`/`NEGATIVE`)를 답변 태도 보조값으로 사용한다. **부정적 상황과 부정 감정을 분리**하고 `NEGATIVE`만으로 자동 이관하지 않는다
+- **한국어 격앙 신호 후보** — 존댓말 붕괴, 어이·기막힘 표현, 비꼼, 대화 차단, 초성체 욕설, 반복 문장부호를 검증 대상으로 둔다. 단일 표현만으로 이관하지 않는다
+- **한국어 사람 요청 표현 사전**과 판정 주의 — 과거 언급("상담사님이 알려주신 대로")은 요청이 아니며 요청형 어미가 함께 있어야 한다
+- **같은 취지 반복 판정 규칙** — 문자열 비교로 세지 않는다. 한국어는 어순이 자유롭고 조사가 붙어 표면형이 매번 다르다. 동일 의도 + 새 식별 정보 없음 + 3회를 모두 만족해야 한다
+- `R1-10` **법적 검토 필요 신호** — 한국 기관·법적 절차 표현과 현재 법적 행동 의사를 함께 확인한다. 정보 질문·종료된 과거·인용·평판 압박은 이 조건만으로 차단하지 않는다
+- 추가 이관 사유 코드 6종 — `HUMAN_REQUESTED`, `REPEATED_WITHOUT_PROGRESS`, `AUTO_REPLY_NOT_LANDING`, `NEGATIVE_SENTIMENT`, `LEGAL_REVIEW_REQUIRED`, `AUTOMATION_EXCLUDED_CUSTOMER`
+- 판정 순서를 **신뢰도 순**으로 고정 — 기계적(`R1-8`) → 키워드(`R1-10`) → 모델(`R1-9`) → 원장(`R1-11`)
+
+### Verified
+
+- 2026-09-10 Windows Testcontainers PostgreSQL 기준 Java 테스트 39개 통과
+
+- 2026-09-09 Windows Docker PostgreSQL 기준 Java 테스트 26개 통과: 취소 수직 흐름 통합 테스트 18개, Case 원장 통합 테스트 7개, 상태 머신 단위 테스트 1개
+
+### Removed
+
+- **시간적 긴급성을 MVP의 독립 이관 사유에서 제외.** 우선순위 힌트로 기록할 수 있지만 자동 발송 차단은 사람 요청·근거 부족·고위험 등 별도 조건으로 판정한다
+
+
+- `scripts/docs-lint.mjs`: 문서 정합성 검사기. `npm run docs:lint`. 금지어 9종, 정정 전 주장 2종, 낡은 ID 범위 4종, 사라진 문서 참조, 측정하지 않은 수치 표현 6종, 정의 단일 소스 위반을 검사한다
+- 부정문·금지 선언·변경 이력 줄을 자동 제외하는 `NEGATION` 필터와 `<!-- lint-ok: 사유 -->` 억제 문법
+- `npm run docs:all` — `docs:check`와 `docs:lint`를 함께 실행
+
+### Fixed
+
+- Java·Gradle·YAML 소스도 문서 최신성 검사 대상으로 포함하고 `.gradle`·`build` 산출물은 제외했다
+- 재시도 가능 여부와 실제 Tool 오류 코드를 분리해 원인 코드가 `RETRYABLE_ERROR`로 덮어써지지 않게 했다
+- 루트 `node --test`가 `apps/backend/build`의 Gradle HTML 리포트 JavaScript를 테스트로 오인하지 않도록 Node 테스트 탐색 범위를 `test/*.test.mjs`로 제한했다. 제품 테스트와 생성 산출물의 탐색 경계를 분리했다
+- 2026-09-07 Windows 로컬에서 Node 참조 구현 자동 테스트 41개와 문서 검사 28개가 모두 통과함을 재확인했다
+- `scripts/docs-check.mjs`와 `scripts/docs-lint.mjs`가 Spark 검사 보고서(`outputs/spark`) 또는 임시 작업물(`.scratch`)을 소스·문서 변경으로 오인해 `npm run docs:all`과 `npm test`를 막던 문제를 수정했다. `outputs/`와 `.scratch/`는 산출물 경로로 제외한다
+- 첫 검사에서 오류 25건 발견, 오탐 제거 후 실제 위반 11건을 전부 수정
+- `AGENTS.md` 3행의 `AX CRM` 조어 → `고객 서비스 CRM`
+- `AI_HANDOFF.md` "이관 사유 코드 10종 중 7종 미구현, 3종만 구현" → **12종 중 3종 미구현**(`TOOL_FAILURE`·`APPROVAL_EXPIRED`·`PERMISSION_DENIED`), 나머지 9종은 구현됨
+- `AI_HANDOFF.md`·`DECISIONS.md` ADR-030의 `L-1`~`L-10`·`AC-LEGAL-01`~`08` 범위 갱신. ADR은 개수를 고정하지 않고 문서를 가리키도록 수정
+- `METRICS.md` "좀비 티켓" → "좀비 Case"
+- ADR 과거 기록과 금지 표현 목록 4곳에 사유를 명시한 `lint-ok` 부여
+
+- **한 문장 정의가 5개 문서에서 서로 달랐던 것을 통일.** `AGENTS.md`는 법정 판정을 척추로 둔 정정 전 문구를, `AI_HANDOFF.md`·`REQUIREMENTS.md`·`blueprint.md`는 대상과 판정이 빠진 "상담 운영 SaaS" 초기 문구를 유지하고 있었다. 정의의 원본을 `DOMAIN.md` 1절로 고정하고 나머지는 인용 + 출처 표기로 바꿈
+- **`AGENTS.md` 차별점을 정정본으로 교체.** "기존 제품은 처리를 자동화한다. RelayOps는 처리해도 되는지를 판정한다"는 Salesforce 결정론성 6단계 확인으로 틀린 것이 확인됐는데 진입 문서에 남아 있었다
+- `blueprint.md`의 "멀티테넌트 상담 운영 SaaS" 표현 제거. `organization_id = 1`은 로컬 데모 경계이며 멀티테넌시가 아님을 명시
+- 용어 `상담원` → `상담사`를 문서 9개에서 일괄 통일 (`AI_HANDOFF`·`blueprint`·`CHANNELTALK_PARITY`·`CONTRACTS`·`DECISIONS`·`FORMATIVE_USABILITY_TEST`·`METRICS`·`REQUIREMENTS`·`apps/web/AGENTS`)
+- `UBIQUITOUS-LANGUAGE.md` 0절에 규칙 2개 추가 — 한 문장 정의는 `DOMAIN.md` 1절에만 두고 인용처에서 고치지 않는다, 정의·규칙·수치는 단일 소스에만 두고 나머지는 참조한다
+
+### Added
+
+- `docs/TEST-PLAN.md`: 검증 방법의 단일 소스. `PROJECT_PROPOSAL.md` 4장에서 분리하고 PoC 3종(A 게이트 유효성 / B 법정 기한 / C Provider 비교)과 케이스 세트, 영역별 합격 기준, 현재 테스트 현황을 추가
+- PoC-A 케이스 세트 초안 10종을 CX/EX/AX 관점 목록에서 도출. 설계가 확정되지 않은 3종(감정 신호, 법적 협박, 시간적 긴급성)을 **설계 확정 필요**로 표시
+
+- `docs/METRICS.md`: KPI 정의와 측정 결과의 단일 소스. 지표 33종에 `M-01`~`M-33` ID를 부여하고 안전성·처리·자동화·품질·운영성·실사용으로 분류. 각 지표에 계산식·근거 이벤트·집계 구현 여부를 명시하고, 실측된 것(정책 검색 4종, AI 분석 5종)과 미측정된 것을 분리
+- `docs/METRICS.md` 4절에 PoC A·B·C의 합격선과 결과 자리를 빈칸으로 마련
+- `docs/METRICS.md` 5절 "쓰면 안 되는 표현" 7종 명시
+
+- `docs/UBIQUITOUS-LANGUAGE.md`: 유비쿼터스 언어 사전. 공통·고객·상담사·AI 4개 도메인의 용어를 한국어 표기, 코드 식별자, 뜻, 금지어로 정의하고 코드 존재 여부를 `[구현]`·`[문서]`·`[제안]`으로 구분. 화면 표시 대응표(내부 코드 → 상담사 화면 → 고객 화면)와 금지어 사전 포함
+- 자동 전송 게이트 조건 `R1-8` 감정 신호 없음, `R1-9` 고객 등급 VIP 아님을 **제안**으로 등재. 코드 미구현
+- `docs/DOMAIN.md`: 도메인 단일 문서
+
+### Changed
+
+- **한 문장 정의 교체.** 이전 정의("CS 전담 조직도 **법무 인력도 없는** 스타트업이, 담당자가 바뀌어도 같은 답을 내도록 판정 기준을 시스템에 두는")는 법정 기한을 안전선으로 강등한 아키텍처와 어긋났다. 법이 제품의 정체성처럼 읽혔고, 척추인 "자동으로 처리하되 처리해도 되는지 먼저 판정한다"가 문장에 없었다
+- 새 정의: **"이커머스 고객 문의를 AI가 자동으로 처리하되, 처리해도 되는 문의인지를 먼저 판정하고 아닌 것은 사유와 함께 사람에게 넘기는 B2B SaaS 고객 서비스 CRM"**. 자동화가 주어, 판정이 방법, 이관이 안전장치다
+- 정의를 **3층 구조**로 재편. 한 문장에 대상·자동화·판정·효과를 모두 넣으면 106자가 되고 주어가 셋이 되어 흐려진다. 대신 층을 쌓는다
+  - 1층 정의 — 무엇인가
+  - 2층 누구에게 — 상담 인력이 적고 CS 정책이 문서화되지 않은 스타트업
+  - 3층 판정의 입력 — 주문 상태·회사 정책·법정 기한. **법은 바깥 경계를 긋는 안전선이지 중심이 아니다**
+- 각 층이 따로 참이고 따로 검증된다. 면접에서도 "무엇인가" → "누구를 위한 것인가" → "차별점이 무엇인가" 순서로 답할 수 있다
+- `DOMAIN.md` 원칙 5 제목에서 "법무" 제거 — "대상은 상담 인력이 적고 CS 정책이 문서화되지 않은 스타트업이다"
+- `DOMAIN.md` 30초 설명에 이관 경로 추가 — 게이트를 통과하지 못하면 같은 초안이 **사유 코드와 함께** 상담사에게 간다
+- `PROJECT_PROPOSAL.md` 한 장 요약에 핵심 질문("이 문의를, 사람 없이, 지금, 처리해도 되는가?") 추가
+- 인용처 4곳(`AGENTS.md`·`AI_HANDOFF.md`·`PROJECT_PROPOSAL.md`·`DOMAIN.md`) 동기화
+
+- `docs/AI_HANDOFF.md` 재작성. **336줄 → 210줄.** 110줄짜리 "현재 구현 상태" 완료 목록을 제거하고 `IMPLEMENTATION_GAP_AUDIT.md` 참조로 대체. 이 문서는 진행 상태와 다음 한 단계만 담는다
+- 1절을 **두 기준선**(Node 참조 구현 / 목표 스택) 표로 재구성. 목표 스택 소스 파일이 0개임을 명시
+- 2절 "최근에 무엇이 바뀌었나" 신설 — 2026-09-04 문서 재편 9건과 방향 전환 2건(법정 기한을 안전선으로, 차별점 문구 정정)
+- 불변 조건에 2건 추가 — 설계 문서는 목표 상태만 쓴다, 코드에 있다는 이유로 설계를 바꾸지 않는다
+- 9절 "미확정" 신설 — 정하기 전에 구현하지 않을 8개 항목
+- 10절 다음 한 단계를 `legal` 패키지에서 **PoC-A 게이트 유효성 케이스 세트**로 교체. 명제를 먼저 검증하고 케이스를 짜면서 설계 구멍을 드러낸다
+- 5절 핵심 업무 흐름과 6절 데이터 책임을 `DOMAIN.md` 참조로 대체
+- 기대 테스트 수를 27 → **41**로 정정. Windows에서만 정상 확인됨을 명시
+- 작업 종료 체크리스트에 `npm run docs:all` 통과, 새 용어의 사전 선등록, 미측정 수치 금지, 코드에 맞춘 설계 하향 금지 추가
+- `scripts/docs-check.mjs`의 필수 항목 검사를 절 번호에 의존하지 않도록 변경. 재번호가 게이트를 깨뜨리지 않는다
+
+- `docs/blueprint.md`(276줄) **해체.** ERD와 검색 인덱스 경계를 `DOMAIN.md` 9-2절로, 계층 확장 원칙을 `IMPLEMENTATION_GAP_AUDIT.md` 6절로 옮기고 원본은 `docs/archive/`로 이동. 나머지 10개 절은 `DOMAIN.md`·`REQUIREMENTS.md`·`CHANNELTALK_PARITY.md`·`IMPLEMENTATION_GAP_AUDIT.md`와 중복이었다
+- **2주 WBS 폐기.** 3스택 분리 이전 일정이고 목표 스택 코드가 0줄인 현재와 맞지 않는다. 남겨두면 다음 작업자가 그 일정대로 진행한다
+- `scripts/docs-check.mjs`의 필수 문서 목록에서 `blueprint.md` 제거, `UBIQUITOUS-LANGUAGE.md`·`DOMAIN.md`·`REQUIREMENTS.md` 추가
+- `docs/README.md` 재작성. 통합 과정에서 생긴 `DOMAIN.md` 중복 항목을 제거하고 누락된 6개 문서(`UBIQUITOUS-LANGUAGE`·`METRICS`·`TEST-PLAN`·`CONTRACTS`·`AX-ROUTE`·`LEGAL-DEADLINES`)를 추가. "어디를 고쳐야 하나" 표와 검사 명령 안내 포함
+- `docs/CHANNELTALK_PARITY.md` 7절 갱신. 정정된 차별점 문구와 "채널톡이 판정을 안 한다고 말하지 않는다"는 경계, 61%가 containment임을 명시
+- `docs/AUTOMATION.md`에 문서 검사 명령 3종 추가
+- 루트 `README.md`의 `blueprint.md` 링크를 `REQUIREMENTS.md`·`DOMAIN.md`·`IMPLEMENTATION_GAP_AUDIT.md`로 분산
+
+- `docs/PROJECT_PROPOSAL.md` v2.0. **687줄 → 240줄.** 정의를 다시 쓰지 않고 단일 소스를 가리키는 사람용 개요서로 축약
+- 1·2장(CRM 정의, 도메인 추출)을 `DOMAIN.md` 참조로, 3장(구현 범위·상태 모델·데이터 책임·KPI)을 `REQUIREMENTS.md`·`METRICS.md` 참조로, 4장(테스트 계획)을 `TEST-PLAN.md`로 분리, 5장(다음 단계)을 `IMPLEMENTATION_GAP_AUDIT.md`·`AI_HANDOFF.md` 참조로 대체
+- 개요서에 정직한 경쟁 비교표와 정정된 차별점 문구를 반영. "남들이 안 하는 걸 했다"가 아니라 "Salesforce Level 5~6 접근에 한국 법령 규칙을 얹었다"
+- 개요서 8절 "이 문서가 주장하지 않는 것" 신설 — 목표 스택 코드 0줄, Gemini 미평가, KPI 미실측, 이직률·인건비 효과 미측정 등 7건
+- `AGENTS.md` 문서 지도에 `TEST-PLAN.md`와 `PROJECT_PROPOSAL.md` 추가
+
+- `docs/LEGAL-DEADLINES.md` v2.1. 전자상거래법 **시행령** [시행 2025. 2. 14.] 대통령령 제35257호 원문을 확인해 v2.0의 미확인 항목 3건을 전부 해소
+- **`L-13` 확정 (시행령 제21조)** — 법 제17조 ②6호의 "대통령령으로 정하는 경우"는 주문제작 상품이며, ① 개별 생산 ② 회복 불가한 중대 피해 예상 ③ **사전 별도 고지 + 소비자의 서면 동의** 세 조건을 모두 만족해야 한다. 판정 입력에 `customOrderConsentObtained` 추가
+- **`L-22` 확정 (시행령 제24조)** — 일부 소비 시 청구 가능한 금액은 소모성 부품 공급 비용과 가분물 소비분 공급 비용 두 가지뿐
+- 시험 사용 상품 제공 방법 4종 추가 (시행령 제21조의2)
+- 거래기록 보존 기간 추가 (시행령 제6조) — 표시·광고 6개월 / 계약·청약철회 5년 / 대금결제·공급 5년 / 소비자 불만·분쟁처리 3년
+- 인접 제약 추가 — 계약서의 교환·반품 비용 기재(시행령 제20조), 통신판매중개자의 3영업일·10영업일 통지 의무(시행령 제25조의2), 변경 요구 제한 기간 7일(시행령 제27조의2)
+- 제재 상세 추가 — 영업정지 반복 기준은 시정조치일 이후 3년 이내 1회(시행령 제34조 ②), 시정조치 환급 이자 계산의 기산점이 "재화를 반환받은 날"임을 시행령 제33조 ②2호가 재확인, 과징금 산정 기준(시행령 제38조)
+- **부록 A 신설** — 산업안전보건법 제41조 전문과 제재. 제2항 위반 1천만원 이하 과태료, 제3항 위반 1년 이하 징역 또는 1천만원 이하 벌금. 구현하지 않았으며 문제 정의 근거로만 사용함을 명시
+- 인수 조건 20개 → **24개**. `AC-LEGAL-21`~`24`로 주문제작 서면 동의 유무와 일부 소비 비용 청구 범위를 검증
+- `CONTRACTS.md` 6절, `METRICS.md`, `IMPLEMENTATION_GAP_AUDIT.md`의 참조 범위 동기화
+
+- `docs/LEGAL-DEADLINES.md` v2.0. 전자상거래법 [시행 2026. 7. 21.] 법률 제21312호 원문 확인 기준으로 전면 정정. 규칙 10개 → **27개**(`L-01`~`L-27`), 인수 조건 8개 → **20개**(`AC-LEGAL-01`~`20`)
+- **`L-14` 신설 — 제17조 ② 단서.** 사업자가 제6항 조치(철회 불가 사실 명확 표시 또는 시험 사용 상품 제공)를 하지 않으면 배제 사유 2~5호를 적용할 수 없다. 판정 입력에 `exclusionNoticeGiven`이 없으면 배제를 적용하지 않으며 기본값은 false
+- 청약철회 기산점을 1종 → **4종**으로 분리(`L-01` 서면 수령일 / `L-02` 공급일 / `L-03` 주소 인지일 / `L-04` 방해 종료일)
+- 철회 배제 사유를 4개 → **6호**로 정정
+- 환급 기한의 기산점을 단일 규칙 → **3분기**로 정정(`L-15` 재화는 반환받은 날 / `L-16` 용역·디지털콘텐츠는 철회일 / `L-17` 미공급은 철회일)
+- 지연배상금 연 15%의 근거를 **시행령 제21조의3**으로 명시. 법률 본문은 연 40% 이내 위임
+- `L-07` 발송주의(제17조 ④), `L-06` 약정 우선, `L-23` 입증책임(제17조 ⑤), `L-24`·`L-25` 고지 의무(제13조 ②5호·⑤), `L-26` 약관 무효(제35조), `L-27` 휴업 중 업무 계속(제22조 ①) 추가
+- 4절 제재 수위표 추가. 환급 미이행 2천만원 과태료, 시정조치 불이행 3년 이하 징역 또는 1억원 이하 벌금 등
+- 법정 기한의 위치를 문서 0절에 **자동화의 안전선**으로 명시. 도메인 척추가 아님
+- `docs/CONTRACTS.md` 6절 `legalJudgment` 계약을 v2.0에 맞춰 확장. `exclusionApplicable`로 `L-14`를 계약 수준에서 강제
+- `IMPLEMENTATION_GAP_AUDIT.md`·`METRICS.md`의 `L-*`·`AC-LEGAL-*` 참조 범위 갱신
+
+- `docs/IMPLEMENTATION_GAP_AUDIT.md`를 **설계 → 코드 방향의 적합성 대조표**로 다시 씀(v2.0). 코드에 있다는 이유로 설계를 바꾸지 않는다는 규칙을 0절에 명시
+- 같은 문서에서 **Node 참조 구현**과 **목표 스택(Java·Python·Next)**을 두 열로 분리. `apps/` 아래에는 소스 파일이 없으므로 목표 스택 기준으로는 전 항목 미착수임을 1절에 명시
+- 낡은 상태 서술 정정: `FR-114` 자동 전송 "미구현" → 동작, 고객 화면 "없음" → 동작, 이관 사유 코드 "3/10" → **9/12**
+- 코드 확인으로 확정한 미구현 항목: `TOOL_FAILURE`·`APPROVAL_EXPIRED`·`PERMISSION_DENIED` 사유 코드 3종, `ASK_CUSTOMER_INFO`(`FR-115`), `automation_mode`, `legalJudgment`
+- 5절 **역방향 드리프트** 신설 — 문서에 없는데 코드에 있는 것 8건(`tier` 미사용, `priority` 미정의, `KAKAO`·`NAVER` 미연동, 임계값 코드 상수 2건, `M-01`·`M-02` 합산, `organization_id = 1`, 개인정보 컬럼 문서 없음). 문서화하거나 버린다
+- 8절 문서 우선순위에 `UBIQUITOUS-LANGUAGE.md`를 1순위로, `METRICS.md`를 단일 소스 계층에 추가
+
+- KPI 정의를 `docs/METRICS.md`로 이관. `REQUIREMENTS.md` 8절과 `DOMAIN.md` 12절은 참조만 남기고 정의를 삭제
+- `DOMAIN.md` 12절을 "왜 재는가"와 해석 규칙, 이벤트 골격으로 축소
+- `DOMAIN.md`의 상태 서술 2건을 설계 서술로 정정: 폭언 감지를 "구현하지 않았다" → "이번 범위에서 만들지 않는다", 검색 실측 수치를 직접 기재하는 대신 `METRICS.md` 참조로 변경
+- 설계 문서와 상태 문서의 역할 분리 규칙을 확정했다. 설계 문서는 목표 상태만 쓰고 구현 지원 현황은 `IMPLEMENTATION_GAP_AUDIT.md`, 다음 단계는 `AI_HANDOFF.md`, 변경 이력은 이 문서에서 관리한다
+
+- 도메인 문서 4개(`DOMAIN-DEFINITION.md`·`DOMAIN_CONTEXT.md`·`CRM_CONTEXT.md`·`CRM_OPERATING_MODEL.md`, 합계 1,160줄)를 `docs/DOMAIN.md` 하나로 통합. 원본은 `docs/archive/`로 이동하고 통합 안내 문구를 앞에 붙임
+- 법정 기한의 위치를 도메인 척추에서 **자동화 안전선**으로 정정. 척추는 업무 조정의 안전성, 법은 입력 셋 중 하나
+- Case 상태 표기 확정: 초안의 `보류중` → **고객 대기**(`SNOOZED`), `종료됨`을 **해결됨**(`RESOLVED`)과 **종료됨**(`CLOSED`)으로 분리
+- 용어 통일: `상담원` → `상담사`, `티켓` → `Case`, `에스컬레이션` → `이관`, `AI 해결률` → `자동 처리율(containment)`
+- AI 역할의 문서 간 충돌 해소: "AI는 언제나 초안을 만들고, 게이트를 전부 통과한 경우에만 그 초안이 상담사를 거치지 않고 전송된다"로 단일화. 초안 생성과 전송을 분리
+- 낡은 서술 정정: 배송·정책 문의의 고객 자동 전송 미구현, 고객용 접수 화면 없음 → 둘 다 구현 완료 반영
+- `docs/HANDOFF_CHANGE_REPORT.md`와 `docs/archive-AGENTS-node.md`를 `docs/archive/`로 이동
+
+- 구현 스택을 `apps/web`(Next.js)·`apps/backend`(Java 17, Spring Boot)·`apps/ai`(Python, FastAPI, LangGraph) 세 애플리케이션으로 분리하고 각 디렉터리에 담당 범위·불변 조건·금지 사항을 담은 `AGENTS.md`를 추가
+- `docs/CONTRACTS.md`: 세 스택 사이의 단일 계약 문서. 호출 방향 `Next.js → Java → Python` 단방향, Java가 판단 맥락을 전부 밀어 넣고 Python은 DB 자격증명을 갖지 않음, 정책 색인은 Java가 승인·시행 중 정책만 push, `R1-1`~`R1-7`의 제안 주체와 판정 주체 분리, 세 스택 공용 enum
+- `docs/LEGAL-DEADLINES.md`: 청약철회 7일·광고 불일치 3개월/30일·환급 3영업일·연 15% 지연이자·반품비 부담 주체를 규칙 `L-1`~`L-10`과 조문 인용으로 정의하고 인수 조건 `AC-LEGAL-01`~`08`을 명시
+- `docs/AX-ROUTE.md`: 처리 경로 결정표, `R1` 7개 조건, 승인 필요 조건 `A-1`~`A-6`, 이관 사유 코드 12종, 자동 처리 상한을 `REQUIREMENTS.md`에서 분리해 세 스택이 함께 참조하는 문서로 정리
+- 이관 사유 코드 `AUTO_REPLY_LIMIT_REACHED`, `AUTO_REPLY_SEND_FAILED`를 포함해 12종으로 정리
+- `ADR-029` 세 스택 분리와 계약 경계, `ADR-030` 법정 기한 판정의 백엔드 도메인 규칙화
+
+### Changed
+
+- 루트 `AGENTS.md`를 세 스택 진입점으로 다시 씀. 기존 Node 단일 스택 기준 문서는 `docs/archive/AGENTS-node.md`로 보존
+
+- `FR-114` 저위험 AI 자동 답변. `src/ai/auto-reply-gate.mjs`가 R1-1~R1-7을 조건 배열로 평가해 첫 미달 조건과 사유 코드를 반환하고, 전부 통과할 때만 AI가 고객에게 직접 답변한다
+- 자동 답변 전송 `sendCustomerAutoReply`: 공개 메시지 저장, `auto_reply_count` 증가, Case를 `RESOLVED`로 전환, `AUTO_REPLY_SENT` Audit(인용 정책 근거 포함), `conversation.auto_replied` Outbox를 한 트랜잭션으로 처리
+- 게이트 미달 이관 `escalateForAutoReplyGate`: 사유 코드와 미달 조건 ID를 SYSTEM 기록·Audit·`conversation.escalated` Outbox에 남긴다
+- 자동 답변을 사람 답변과 구분하는 `messages.generated_by`(HUMAN/AI), 근거 연결 `messages.ai_analysis_run_id`, 상한 추적 `conversations.auto_reply_count`와 기존 DB 마이그레이션
+- 이관 사유 코드 `AUTO_REPLY_LIMIT_REACHED`, `AUTO_REPLY_SEND_FAILED` 추가
+- 고객 화면의 `AI 자동 응답` 발신자 표시와 전용 스타일
+- 자동 답변 게이트 통합 테스트 5개: `AC-E2E-01` 근거 인용 자동 답변, `AC-E2E-05` 정책 근거 없음 이관, `R1-6` 저확신 이관, `R1-7` 고객 거부 후 재발송 차단, `R1-2` 승인 경로 자동 답변 제외
+
+- `FR-113` 문의 접수 직후 AI 워크플로 자동 시작. `startIntakeWorkflow`가 실행을 await 하지 않아 접수 응답이 막히지 않고, `ax_workflow_runs`의 RUNNING 행이 즉시 생겨 고객 화면이 `AI 처리 중` 단계를 관측한다
+- 워크플로 시작 실패 처리 `recordWorkflowStartFailure`: `WORKFLOW_START_FAILED`를 실행 원장에 남기고 `AX_WORKFLOW_START_FAILED` Audit과 `conversation.escalated` Outbox를 발행해 사람 개입으로 연결한다
+- 접수 응답에 평평한 `conversationId` 필드 추가
+- 접수 연결 통합 테스트 3개: 읽기 전용 완료(자동 답변 없음 확인), 취소 문의의 승인 대기와 승인 전 거래 원장 불변, Provider 실패의 FAILED 기록과 상담원 확인 전환
+
+- `FR-112` 고객용 Local Test Surface를 상담원 콘솔 레일의 `고객` 탭으로 통합. 문의 입력, 자기 문의 목록, 처리 단계 배지, 답변 수신, 상담원 연결 여부, `해결됨`/`해결되지 않음` 선택
+- 레일 뷰 전환 `setRailView`와 고객 화면에서 상담원 신원·전역 검색·운영 지표·모바일 작업 전환 숨김
+- `GET /api/customer/bootstrap`을 `customerId` 없이 호출하면 선택 가능한 테스트 고객 목록만 반환
+- 고객 조회 API `GET /api/customer/bootstrap`, `GET /api/customer/conversations/:id`. 내부 메모와 SYSTEM 로그를 고객 응답에서 제외하고 삭제된 메시지는 본문 대신 안내 문구만 반환
+- 고객이 사실로 안내받아도 되는 처리 단계만 계산하는 `describeCustomerProgress`(접수됨·AI 처리 중·승인 대기·상담원 확인 중·회신 대기·답변 도착·종료). 이관 사유 코드와 AI 확신도는 고객에게 노출하지 않음
+- `FR-120` 고객 해결 확인 API `POST /api/customer/conversations/:id/resolution`. `해결됨`은 `CONFIRMED_RESOLVED`로 종결하고 `CASE_RESOLUTION_CONFIRMED` Audit을 남김
+- `해결되지 않음`은 Case를 `IN_PROGRESS`로 재개하고 고객 사유를 공개 메시지로 저장하며 `CUSTOMER_REJECTED_RESOLUTION` 이관 사유로 `CONVERSATION_ESCALATED` Audit과 `conversation.escalated` Outbox를 남김
+- 같은 Case의 자동 답변을 영구 차단하는 `conversations.auto_reply_blocked` 컬럼과 기존 로컬 DB 마이그레이션. `AC-E2E-11`의 자동 응답 루프 방지 조건(`R1-7`)을 데이터로 강제
+- 고객 화면 스타일 `customer-*` 블록과 860px 이하 단일 컬럼 대응
+- `test/customer-surface.test.mjs` 통합 테스트 6개: 접수·목록·상태 조회, 내부 메모 비노출, 다른 고객 Case 격리, 해결 확인 종결과 감사·이벤트, 미해결 재개와 자동 답변 차단, 고객 화면 계약(WebSocket·외부 도메인·모달 미사용)
+
+- 6개 문서를 동일 AX 처리 원칙으로 정렬한 문서 Gate 통과
+- `REQUIREMENTS.md` 3.1절 `AX-ROUTE` 처리 경로 결정표: `R4 실패 개입` → `R3 고위험 승인` → `R1 저위험 자동` → `R2 근거 부족` 순서 판정
+- R1 저위험 자동 처리 7개 조건 `R1-1`~`R1-7`(읽기 전용 의도, 거래 불변, 고객·주문 확정 식별, 승인·시행 중 정책 근거, JSON 계약, `confidence ≥ 0.7`, 자동 처리 상한)
+- 사람 이관 사유 코드 10종과 각 Queue 매핑
+- Case 생성 시점, 다중 문의 처리, 종료 후 재문의 연결, 4개 상태 의미, `RESOLVED`·`CLOSED` 진입 조건과 종료 결과 5종
+- 고객 해결 확인 방식과 `RESOLVED_GRACE_HOURS` 기본 72시간 유예 종결 규칙
+- 행동 기준 상담함 Queue 6종(AI 처리 중·사람 응답 필요·승인 대기·실행 실패·해결 확인 대기·종료됨)과 문의 유형 보조 필터 4종
+- 요구사항 `FR-112`~`FR-124`: 고객용 Local Test Surface, 워크플로 연결, 저위험 자동 답변, 추가 질문, 자동 처리 차단, Queue, 대기 이유, 유형 필터, 해결 확인, 유예 종결, Tool 재시도 상한, AX KPI, 고객 관점 E2E
+- 종료 보장 비기능 요구사항 `NFR-010`과 AX KPI 10종 정의 (측정 전이므로 수치 미기재)
+- 고객 관점 인수 조건 `AC-E2E-01`~`AC-E2E-13`과 요구사항 ID 매핑
+- `ADR-027`: 저위험 문의의 AI 직접 처리와 경로 판정 결정표 고정
+- `ADR-028`: 고객 채널을 Local Test Surface로 한정하고 폐쇄루프를 여기서 검증
+- 형성 사용성 평가 과업 6(AI 이관 Case 처리)·과업 7(고객 관점 폐쇄루프)과 합격 기준
+
+### Changed
+
+- `DOMAIN_CONTEXT.md`: 목표를 `AI 보조`에서 `저위험 AI 1차 처리 + 사람 승인·예외`로 재정의, To-Be를 4경로로 교체, Case 상태 의미 표 추가
+- `blueprint.md` v5: 한 문장 정의, AI Agent 계층 책임을 조건부 자동 답변까지 확장, Customer Surface 계층 추가, 첫 제품 범위에 고객 화면·자동 답변·Queue 포함, 인수 조건 4개 추가
+- `PROJECT_PROPOSAL.md`: 머리말·2.6·2.7·3.3·3.5·4.3·5.2·5.3·최종 요약에서 `AI 초안 → 상담원 검토` 표현 제거, AX 흐름도를 `AX-ROUTE` 4경로로 교체, E2E 표를 `AC-E2E` ID로 교체
+- `CRM_OPERATING_MODEL.md`: 상담원 역할을 전건 검토에서 승인·이관·실패 처리로 정렬, 운영 축에 `처리 주체` 추가, AX 폐쇄루프 흐름도를 4경로로 교체, 검증 가설 2건 교체
+- `CRM_CONTEXT.md`: 배송 저위험 항목을 `답변 초안`에서 `분석`으로 정정하고 자동 전송 미구현을 명시
+- `IMPLEMENTATION_GAP_AUDIT.md`: 검사 상태를 `구현 동결`에서 `문서 Gate 통과`로 전환, 2.2절을 문서 반영·구현 상태 2열 대조로 재작성, 7절을 Gate 통과 결과표로 교체, 미완료 표현 금지 항목 2건 추가
+- `AI_HANDOFF.md`: 현재 단계, 핵심 업무 흐름, 불변 조건 11·12번, 미구현 목록, 다음 한 단계를 `FR-112` 하나로 지정
+- 상담 상태 표기를 `보류중`에서 `고객 대기`로 통일
+
+### Fixed
+
+- 자동 답변 문장이 고객에게 내부 상태 코드를 노출하던 문제. `UNFULFILLED` 대신 `출고 준비 전` 같은 고객용 표현으로 변환한다. 상담원 초안일 때는 드러나지 않았고 자동 전송을 켜면서 고객에게 보이게 된 결함이다
+- AI가 보낸 자동 답변이 고객 화면에서 `상담 담당`으로 표시되어 사람이 답한 것처럼 보이던 문제. `AI 자동 응답`으로 구분한다
+- 고객 화면에서 접수 후 `refreshAll`이 상단 조직명을 운영용으로 되돌리던 문제
+- `[hidden]` 속성이 `.workspace` 등 클래스의 `display` 규칙에 밀려 뷰 전환 시 상담함이 숨겨지지 않던 문제. `[hidden] { display: none !important; }` 추가
+- 워크플로 실행 기록이 없는데도 고객에게 처리 주체를 `AI 자동 처리`로 안내하던 문제. AI 작업이 시작되지 않은 상태에서는 `상담원`으로 표시한다. 고객에게는 확정된 사실만 안내한다
+- 고객 해결 확인이 `case.closed`와 `case.reopened` Outbox 이벤트를 중복 발행하던 문제. 생명주기 이벤트는 `recordConversationStatusChange`만 발행하고, 고객 확인 경로는 이관 사유가 담긴 `conversation.escalated`만 추가로 남긴다
+
+### Removed
+
+- 별도 고객 페이지 `public/customer.html`, `public/customer.js`. 콘솔 레일의 `고객` 탭으로 대체했다
+
+### Verified
+
+- workspace Spark 실행: `node spark/spark-runner.mjs --all`
+- `npm run docs:all` 통과
+- `npm test` 통과
+- `npm run docs:check` 통과
+- `npm test` 통과
+- Playwright + Chromium 실제 브라우저 검증(자동 답변 전 구간): 접수 → `AI 처리 중` → AI 자동 답변 수신(발신자 `AI 자동 응답`, 내부 코드 미노출, 전용 스타일 적용) → `해결됨` 선택 → 종료 결과 `고객 해결 확인`까지 JS 오류 없이 동작
+- Playwright + Chromium 실제 브라우저 검증: 느린 Provider로 감싸 접수 직후 `AI 처리 중`·`AI 자동 처리`가 표시되고, 분석 완료 후 `접수됨`·`상담원`으로 정확히 전환되며 자동 답변은 나가지 않음을 확인
+- Playwright + Chromium 실제 브라우저 검증: 레일 `고객` 탭 전환, 상담함 숨김, 문의 접수, 처리 단계 배지, 내부 메모 비노출, 답변 도착 후 해결 버튼 노출, `해결되지 않음` 선택 시 Case 재개와 `auto_reply_blocked = 1`. JS 콘솔 오류 없음
+- 문서 전수 grep으로 `AI 초안 → 상담원 검토` 계열 충돌 표현 잔존 없음 확인
+- `AC-E2E-11`(고객 미해결 선택 시 Case 재개·자동 답변 차단)만 자동 테스트로 강제됨. 나머지 `AC-E2E-01`~`10`, `12`, `13`은 아직 미강제
+- 고객 화면의 답변은 상담원이 보낸 것이며 AI 자동 전송(`FR-114`)은 미구현. `AI 처리 중` 단계는 `FR-113` 연결 전까지 실제로 나타나지 않음
+
+
+- 실제 LangGraph `StateGraph`로 분석·승인 요청·사람 승인 `interrupt`·동일 thread 재개·Tool 완료를 연결한 상담 워크플로
+- 그래프 실행 상태를 RDB에 남기는 `ax_workflow_runs`, 운영용 SQLite 체크포인트와 워크플로 조회 API
+- 취소 승인 중단/재개, 배송 읽기 전용 종료, 서버 재시작 후 체크포인트 재개를 검증하는 LangGraph 통합 테스트 3개
+- 승인·거절·삭제·상태 변경을 위한 앱 내부 확인창
+
+- 채널톡·Zendesk·Intercom·Salesforce의 공식 운영 문서를 비교해 상담원 일상 업무, Case 운영, 분리된 상태축, 실사용 원칙과 검증 가설을 정리한 `CRM_OPERATING_MODEL.md`
+- 상담원 채택·작업 효율·고객 결과를 기존 안전·처리 KPI와 분리한 실사용 검증 지표
+- 실무 과업의 형성 평가를 LangGraph보다 먼저 수행하는 ADR-025
+- 상담원·관리자 5개 과업, 진행 스크립트, 합격 기준과 빈 결과표를 담은 `FORMATIVE_USABILITY_TEST.md`
+
+- `RESOLVED` 상태, 종료 결과·해결/종료 시각·관련 Case를 포함한 상담 생명주기 스키마와 기존 DB 마이그레이션
+- 사전 질문 입력 Case 생성 API와 종료된 상담의 관련 재문의 생성 API
+- `case.created`·`case.resolved`·`case.closed`·`case.reopened` 생명주기 Outbox 이벤트
+- 안전한 업무 완료율·상담 처리 시간·승인 대기 시간·위험·중복 실행을 계산하는 `/api/kpis`와 이력 화면
+- 해결·종료·재문의·KPI 인수 조건을 검증하는 상담 운영 회귀 테스트
+
+- 사전 질문 제출로 시작하는 Case 접수, `RESOLVED`와 `CLOSED` 분리, 종료 결과와 관련 재문의 규칙
+- `readOrder`·`cancelOrder`·`getCancellationResult` 외부 처리 경계와 실패 복구 흐름
+- 안전한 업무 완료율·전체 상담 처리 시간·승인 대기 시간·위험·중복 실행을 중심으로 한 KPI 정의
+- Case 생명주기와 이벤트 기반 KPI 결정을 기록한 ADR-023·ADR-024
+
+- CRM 정의·도메인·AX·현실적 범위·테스트 계획·다음 단계를 표와 Mermaid 흐름도로 구성한 `PROJECT_PROPOSAL.md`
+- 프로젝트 개요서 3·4번에 기능별 사용자 행동·시스템 처리·저장 데이터, 상태 모델, 테스트 데이터·절차·합격 기준·산출물을 보강함
+
+- 기획 요구사항을 UI·API·RDB·자동 테스트로 대조한 `IMPLEMENTATION_GAP_AUDIT.md`
+- 저확신 분석과 Provider 실패를 자동 행동 없이 상담원 확인으로 전환하는 안전 정책
+- 이관 SYSTEM 기록, `CONVERSATION_ESCALATED` Audit, `conversation.escalated` Outbox와 통합 테스트
+
+- Provider 공통 상담 분석 계약과 버전된 Gemini 운영 Prompt
+- Gemini Interactions API 구조화 출력 Adapter와 환경 기반 Provider 선택
+- 취소 가능·불가, 배송, 정책, 기타의 24개 상담 분석 평가셋과 `npm run eval:ai`
+- Schema·의도·위험·행동·승인·금지 행동·지연 평가 지표와 통합 테스트 3개
+- 상담 분석 평가 방법·Local 최초 수치·E2E 연결 계획 문서
+- 분석→승인→제한 Tool→거래 상태→감사 원장을 연결한 서비스 E2E와 승인 거절 안전 E2E
+- 작성자·운영 관리자의 WEB 상담원 메시지 소프트 삭제와 `삭제됨` 표시
+- 삭제 원문 비노출, AI 입력 제외, 감사 이벤트·Outbox 및 권한 통합 테스트
+- 상담·주문, AX 분석, 정책·판단, 승인·실행, 결과·이력의 비선형 Flow Stepper
+- 모바일 `목록 / 상담 / 업무` 집중 전환과 UI 구조 계약 테스트 2개
+- 외부 CDN 없이 동작하는 선택형 Local Lucide 아이콘 번들
+- Flow Stepper UI 개편의 Product·Dev·Pragmatist·Steward·Adversary 독립 검토와 교차 비판 기록
+
+- 구조화 상담 분석 Provider와 `ai_analysis_runs` 실행 원장
+- 의도·확신도·요약·위험도·추천 행동·답변 초안 출력 검증
+- 취소 분석의 정책 근거와 사람 승인 Task 연결
+- 배송 문의의 저위험 읽기 전용 분석
+- 정상·저위험·스키마 위반 분석 통합 테스트 3개
+
+- AI 공통 진입점 `AGENTS.md`, `CLAUDE.md`, `GEMINI.md`
+- 현재 상태와 다음 작업을 담은 `docs/AI_HANDOFF.md`
+- 아키텍처 결정 기록 `docs/DECISIONS.md`
+- 파일 변경 흔적을 남기는 `docs/AUTO_LOG.md`
+- SaaS 진입·Claude Code lifecycle·문서 최신성 검사 자동화
+- 자동화의 실행 시점과 외부 도구 경계를 설명하는 `docs/AUTOMATION.md`
+- `CommerceToolAdapter`와 로컬 Commerce Provider
+- Tool 실행 원장과 외부 작업 결과 원장
+- 최대 3회 재시도와 응답 유실 결과 대사
+- 실패 태스크 수동 재실행·대사 API와 운영 화면
+- timeout, 응답 유실, 영구 실패 통합 테스트
+- 암묵지·As-Is/To-Be·데이터 책임·소통·KPI를 정리한 `docs/DOMAIN_CONTEXT.md`
+- 스킬 라우팅과 토큰 가드를 정리한 `docs/AI_WORKFLOW.md`
+- AX 공고·제품 조사 자료를 격리한 `docs/research/`
+- SQLite FTS5 정책 청크 인덱스와 `/api/policies/search` 근거 검색 API
+- 초안·폐기·미래 정책 차단을 포함한 12문항 검색 평가셋과 3개 통합 테스트
+- 검색 지표와 한계를 기록한 `docs/RETRIEVAL_EVALUATION.md`
+- 운영 청사진 v3의 상태·메시지·승인 범위를 검토한 Council 1·2라운드 봉인 기록
+- 채널톡 공식 동작·현재 구현·불일치·복제 범위·AX 확장을 구분한 `CHANNELTALK_PARITY.md`
+- CRM 정의·사용 목적·시스템 경계·RelayOps 적용 범위를 정리한 `CRM_CONTEXT.md`
+- 기능·권한·데이터·비기능 요구사항과 인수 조건을 담은 `REQUIREMENTS.md`
+- 사용자별 읽음 원장과 상담 상태 전이 이력
+- 상담 운영 정합성 통합 테스트 3개
+
+### Changed
+
+- 설계 문서 정렬 전까지 구현을 동결하고 다음 작업을 자동 처리·사람 개입·고객 폐쇄루프 요구사항 정렬로 변경함
+
+- 상담 AX 분석 버튼이 단일 분석 API가 아니라 LangGraph 워크플로를 시작하도록 변경함
+- Local Baseline의 취소 의사·정책 질문 경계 표현을 보강해 24건 강제 평가의 안전 기준을 통과함
+- 평가 회귀 테스트가 과거 실패 수치가 아니라 의도·행동 하한과 승인 누락 0건을 강제하도록 변경함
+- lifecycle 진입 메시지의 다음 작업을 사람 사용성 평가 또는 Gemini 실측으로 갱신함
+- 430px 이하에서 상담 제목과 담당자 제어를 두 줄로 배치하고 불필요한 필터 스크롤바를 숨김
+
+- 프로젝트 개요서 1·2번에 실제 CRM 업무 폐쇄루프, 사용자별 가치, 운영 상태축과 일상 작업 흐름을 보강함
+- 다음 단계를 LangGraph 구현에서 상담원·관리자 5개 과업의 형성 사용성 평가로 변경함
+- `한 대화=한 Case`, `RESOLVED/CLOSED`, 한 화면 작업대를 확정된 업계 표준이 아닌 검증할 RelayOps 제품 가설로 명시함
+
+- 상담 상태 전이를 진행/보류→해결→종료로 바꾸고 종료된 Case 재열기를 차단함
+- 진행 중에는 해결, 해결 후에는 재개 또는 종료 결과 선택, 종료 후에는 관련 새 상담 생성만 표시하도록 UI 행동을 분리함
+- 주문 취소 요청이 현재 시행 중인 취소 정책만 선택하고 승인 결정은 운영 관리자만 수행하도록 서버 검증을 강화함
+
+- 종료된 Case를 다시 여는 모델에서 `RESOLVED`만 재개 가능하고 `CLOSED` 후에는 관련 새 Case를 만드는 목표 모델로 청사진을 변경함
+- 다음 구현 순서를 실제 Gemini 비교보다 Case 생명주기·KPI 근거 데이터·LangGraph 절차화가 먼저 오도록 조정함
+- 핵심 AX 성과를 AI 응답량이 아니라 안전한 업무 완료와 처리 흐름 개선으로 정의함
+
+- 구조화 출력 검증 뒤에도 확신도 70% 미만이면 Provider 추천을 `ESCALATE`로 강제하고, 이미 이관 추천인 경우에도 이관 사건을 원장에 남기도록 변경함
+
+- KAKAO·NAVER 상담원 메시지도 작성자·운영 관리자가 RelayOps에서 소프트 삭제할 수 있게 확장하고, 외부 전송 원문은 회수되지 않는다는 확인 문구를 추가함
+- 정책 검색을 Provider 호출 전에 수행해 승인된 정책 근거를 실제 LLM 입력으로 제공하도록 분석 순서를 변경함
+- 취소 불가·주문 미식별 이관은 Tool 승인 요청이 아니므로 `requiresApproval=false`로 규칙을 바로잡음
+- Provider API 오류·timeout·잘못된 JSON을 구분된 실패 코드와 HTTP 상태로 기록함
+- 삭제된 메시지를 상담 미리보기·응답 필요·안 읽음 계산에서 제외함
+- 상담 화면을 목록·전역 Flow·상시 대화와 선택 상세의 3영역 작업대로 개편함
+- 고객·주문·분석·정책·승인·Tool·이력의 일괄 렌더를 단계별 렌더로 분리함
+- 빠른 상담 전환에서 늦은 이전 응답이 새 상담을 덮지 못하도록 요청 식별자를 검증함
+- CRM과 상담 시나리오용 Local Commerce Mock의 책임을 분리해 문서화함
+- 2주 우선순위를 고객 CRUD·SLA 확장에서 주문 취소 AX 수직 흐름의 평가·관측으로 축소함
+- lifecycle 시작 메시지의 다음 작업을 상담 분석 품질 평가셋으로 갱신함
+- 업무 처리 안내를 분석 의도별 읽기·정책 답변·상담원 이관 문구로 분기함
+
+- `npm run dev`, `npm start`, `npm test` 전에 문서 최신성 검사를 실행하도록 package lifecycle을 연결함
+- 승인 후 내부 주문을 즉시 변경하지 않고 Commerce Tool 성공을 확인한 뒤 최종 반영하도록 처리 순서를 변경함
+- 상담 상세 화면에 Tool 이름, 시도 횟수, 상태, 오류 코드, 소요시간을 표시함
+- 자취도우미와 RelayOps의 저장 경로·문서·출력을 프로젝트별로 분리함
+- 제품 청사진을 계층별 책임과 도메인 발견 질문이 드러나는 v2로 갱신함
+- AI 시작 문맥을 `AI_HANDOFF.md` 중심의 최소 패킷으로 줄임
+- 제품 청사진을 채널톡 상태·안 읽음·메시지 수정·ALF 승인 문법에 맞춘 v3로 갱신함
+- 상담 상태를 진행중·보류중·종료됨으로 정리하고 안 읽음·응답 필요·승인 상태를 분리함
+- 담당자 배정, 고객 답변·내부 메모, 본인 WEB 메시지 수정, 승인 Queue를 운영 UI에 연결함
+- 상담 상세 정책이 승인되었고 현재 시행 중인 문의 유형 정책만 표시하도록 수정함
+
+### Verified
+
+- `node --test`: LangGraph 테스트 3개를 포함한 총 27개 테스트 통과
+- `EVAL_ENFORCE=1 npm run eval:ai`: Local Baseline 24건, Schema·의도·위험·행동·승인 100%, 승인 누락·금지 행동 0건
+- `npm run eval:retrieval`: 정책 검색 12건 통과
+- 브라우저: 취소 승인 전 거래 불변, 승인 후 Tool 1회 실행, 배송 읽기 전용 분석, 삭제 확인창, 모바일 화면 전환과 가로 넘침·콘솔 오류 없음
+
+- `node --test`: Case 생명주기·관련 재문의·KPI를 포함한 총 24개 테스트 통과
+- 기존 `data/relayops.db` 마이그레이션과 `PRAGMA foreign_key_check` 이상 없음
+- 브라우저: 해결→종료 결과→종결 UI, 종료 후 관련 상담 버튼, KPI 이력 화면, 390px 가로 넘침·콘솔 오류 없음
+
+- `npm run docs:check`: Case 생명주기·외부 처리·KPI 청사진과 AI 인수인계 문서 검사 통과
+
+- `node --test test/support-analysis.test.mjs`: 저확신·분석 실패 상담원 이관을 포함한 4개 통과
+
+- `node --test test/conversation-operations.test.mjs`: 외부 채널 삭제 권한·소프트 삭제·감사·Outbox 포함 4개 통과
+- `npm test`: 서비스 E2E 2개를 포함한 총 22개 테스트 통과
+- `npm run eval:ai`: Local Schema 100%, 의도 75%, 행동 79.17%, 승인 정확도 91.67%, 고위험 승인 누락 2건, 금지 행동 0건
+- Gemini Provider Mock: 구조화 Schema·정책 근거·내부 메모 제외·사용량 메타데이터 파싱 통과
+- `npm test`: Gemini 실제 호출을 제외한 총 20개 테스트 통과
+- `npm test`: 메시지 삭제 통합 테스트를 포함한 총 17개 테스트 통과
+- Playwright: 데스크톱 5단계 전환, 빠른 상담 선택, 모바일 목록→상담→업무 전환 통과
+- Playwright: 1440px·390px 가로 넘침 없음, 로컬 아이콘 24개 렌더, 콘솔 오류 없음
+- `node --test`: 상담 분석 3개를 포함한 총 14개 통합 테스트 통과
+- 브라우저 검증: 배송 분석 결과·읽기 전용 업무 안내 표시, 390px 가로 넘침 없음, 콘솔 오류 없음
+
+- `npm run docs:check`
+- `npm run lifecycle:enter`: 인수인계 검사 및 진입 이벤트 기록 성공
+- `npm run dev`: `predev` lifecycle 실행 후 `http://127.0.0.1:4173` 서버 시작
+- `npm test`: 문서 사전 검사 후 통합 테스트 5개 통과
+- `node --test`: Commerce Tool 성공·재시도·응답 유실·영구 실패 포함 5개 통합 테스트 통과
+- 로컬 데모 승인 API: 외부 작업 ID `local-cancel-1`, Tool 실행 성공, 주문·결제·출고 상태 반영 확인
+- 브라우저 검증: Tool 실행 UI 표시, 데스크톱·390px 모바일 가로 넘침 없음, 콘솔 오류 없음
+- `node --test`: 기존 Commerce Tool 5개와 정책 검색 3개, 총 8개 통과
+- `npm run eval:retrieval`: Top-1 100%, Recall@3 100%, Precision@3 65%, 근거 없음 재현율 100% (수제 12문항 기준)
+- `node --test`: 기존 8개와 상담 운영 정합성 3개, 총 11개 통과
+- 브라우저 검증: 데스크톱·390px 모바일 가로 넘침 없음, 현재 시행 정책 표시, 콘솔 오류 없음
+
+## 0.1.0 - 2026-08-28
+
+### Added
+
+- 정규화 SQLite 스키마
+- 상담·주문·취소 승인 운영 콘솔
+- 주문 취소 승인·거절 API
+- 멱등성, 감사 이벤트, Transactional Outbox
+- 한국어 반응형 UI
+- 주문 취소 및 배송 중 취소 차단 통합 테스트
+
+### Fixed
+
+- 시드 데이터와 신규 이벤트의 시간 형식을 UTC로 통일해 메시지 정렬 오류를 수정함
+
+### Verified
+
+- Node 통합 테스트 2개 통과
+- 데스크톱·모바일 가로 넘침 없음
+- 브라우저 콘솔 오류 없음

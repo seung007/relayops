@@ -1,0 +1,38 @@
+<!doctype html><html lang=ko><meta charset=utf-8><style>:root{
+ --surface:#fcfcfb; --page:#f9f9f7;
+ --ink:#0b0b0b; --ink2:#52514e; --muted:#898781;
+ --grid:#e1e0d9; --base:#c3c2b7; --ring:rgba(11,11,11,.10);
+ --ai-s:#1c5cab; --ai:#2a78d6; --ai-l:#86b6ef;
+ --hum:#eb6834; --hum-l:#f59e6b; --rest:#c3c2b7;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:var(--page);font-family:'Noto Sans CJK KR','Noto Sans KR',sans-serif;
+ -webkit-font-smoothing:antialiased;padding:24px}
+.card{width:1040px;background:var(--surface);border:1px solid var(--ring);
+ border-radius:16px;padding:52px 64px 44px;margin-bottom:24px}
+.eyebrow{font-size:12px;font-weight:500;color:var(--muted);letter-spacing:.04em;margin-bottom:10px}
+h1{font-size:26px;font-weight:700;color:var(--ink);line-height:1.4;letter-spacing:-.01em}
+h2{font-size:20px;font-weight:700;color:var(--ink);line-height:1.4;letter-spacing:-.01em}
+.sub{font-size:13.5px;color:var(--ink2);line-height:1.6;margin-top:8px}
+.panel-h{font-size:12.5px;font-weight:500;color:var(--ink2);margin-bottom:18px}
+.cap{font-size:11.5px;color:var(--muted);line-height:1.6}
+.rule{height:1px;background:var(--base);margin:20px 0}
+.legend{display:flex;gap:28px;align-items:center;font-size:11.5px;color:var(--ink2)}
+.legend i{width:10px;height:10px;border-radius:50%;display:inline-block;margin-right:7px;vertical-align:-1px}
+/* horizontal bars */
+.hrow{display:grid;grid-template-columns:230px 1fr;align-items:center;gap:20px;margin-bottom:20px}
+.hlab{font-size:12.5px;font-weight:500;color:var(--ink2);text-align:right}
+.htrack{display:flex;align-items:center;gap:12px}
+.hbar{height:24px;border-radius:0 4px 4px 0}
+.hval{font-size:13px;font-weight:700;color:var(--ink);white-space:nowrap}
+/* vertical bars */
+.vwrap{display:flex;align-items:flex-end;gap:80px;height:230px;
+ border-bottom:1px solid var(--base);padding-left:24px}
+.vcol{display:flex;flex-direction:column;align-items:center;justify-content:flex-end;height:100%}
+.vval{font-size:13px;font-weight:700;color:var(--ink);margin-bottom:8px}
+.vbar{width:24px;border-radius:4px 4px 0 0}
+.vlab{font-size:11.5px;color:var(--muted);margin-top:10px;text-align:center;width:120px}
+</style><body><div class=card>
+<div class=eyebrow>의사결정</div><h2>문제 정의에서 설계까지, 실제로 거친 판단 순서</h2>
+<div class=sub>각 단계에서 무엇을 기각했는지 함께 남겼습니다. 이유가 남아야 나중에 되돌릴 수 있어요.</div>
+<div style="display:grid;grid-template-columns:repeat(3,1fr);gap:18px;margin-top:34px"><div style="border:1px solid var(--ring);border-left:3px solid var(--ai);border-radius:10px;padding:20px 22px;background:var(--surface)"><div style="font-size:11px;font-weight:700;color:var(--ai);letter-spacing:.06em;margin-bottom:8px">STEP 1</div><div style="font-size:14.5px;font-weight:700;color:var(--ink);margin-bottom:10px;line-height:1.45">문제를 한 문장으로</div><div style="font-size:12.5px;color:var(--ink2);line-height:1.7">운영자의 불편이 아니라<br>고객이 겪는 결과로 씀</div><div style="height:1px;background:var(--grid);margin:14px 0 12px"></div><div style="font-size:11.5px;color:var(--muted);line-height:1.65">기각 — “문의량이 많다”<br>해결됐는지를 못 나타냄</div></div><div style="border:1px solid var(--ring);border-left:3px solid var(--ai);border-radius:10px;padding:20px 22px;background:var(--surface)"><div style="font-size:11px;font-weight:700;color:var(--ai);letter-spacing:.06em;margin-bottom:8px">STEP 2</div><div style="font-size:14.5px;font-weight:700;color:var(--ink);margin-bottom:10px;line-height:1.45">근거로 걸러내기</div><div style="font-size:12.5px;color:var(--ink2);line-height:1.7">2023년 이후 국내 이커머스<br>근거가 없으면 문제에서 뺌</div><div style="height:1px;background:var(--grid);margin:14px 0 12px"></div><div style="font-size:11.5px;color:var(--muted);line-height:1.65">기각 — 인수인계 누락<br>직접 근거를 못 찾음</div></div><div style="border:1px solid var(--ring);border-left:3px solid var(--ai-s);border-radius:10px;padding:20px 22px;background:var(--surface)"><div style="font-size:11px;font-weight:700;color:var(--ai-s);letter-spacing:.06em;margin-bottom:8px">STEP 3</div><div style="font-size:14.5px;font-weight:700;color:var(--ink);margin-bottom:10px;line-height:1.45">데이터를 큰 덩어리로</div><div style="font-size:12.5px;color:var(--ink2);line-height:1.7">630건 → 5개 대분류<br>→ 27개 세부 유형</div><div style="height:1px;background:var(--grid);margin:14px 0 12px"></div><div style="font-size:11.5px;color:var(--muted);line-height:1.65">기준 — 무엇을 물었나가 아니라<br>누가 판정해야 끝나나</div></div><div style="border:1px solid var(--ring);border-left:3px solid var(--hum);border-radius:10px;padding:20px 22px;background:var(--surface)"><div style="font-size:11px;font-weight:700;color:var(--hum);letter-spacing:.06em;margin-bottom:8px">STEP 4</div><div style="font-size:14.5px;font-weight:700;color:var(--ink);margin-bottom:10px;line-height:1.45">임팩트 다시 보기</div><div style="font-size:12.5px;color:var(--ink2);line-height:1.7">건수 상위가 곧<br>자동화 대상은 아님</div><div style="height:1px;background:var(--grid);margin:14px 0 12px"></div><div style="font-size:11.5px;color:var(--muted);line-height:1.65">기각 — 자동 응답률 목표<br>틀리면 비용이 고객에게 감</div></div><div style="border:1px solid var(--ring);border-left:3px solid var(--ai-s);border-radius:10px;padding:20px 22px;background:var(--surface)"><div style="font-size:11px;font-weight:700;color:var(--ai-s);letter-spacing:.06em;margin-bottom:8px">STEP 5</div><div style="font-size:14.5px;font-weight:700;color:var(--ink);margin-bottom:10px;line-height:1.45">경로로 전환</div><div style="font-size:12.5px;color:var(--ink2);line-height:1.7">27유형 → 4경로<br>자동 3%, 나머지는 추적</div><div style="height:1px;background:var(--grid);margin:14px 0 12px"></div><div style="font-size:11.5px;color:var(--muted);line-height:1.65">변경 — 완료의 정의를<br>“전송”에서 “해결 확인”으로</div></div><div style="border:1px solid var(--ring);border-left:3px solid var(--ai-s);border-radius:10px;padding:20px 22px;background:var(--surface)"><div style="font-size:11px;font-weight:700;color:var(--ai-s);letter-spacing:.06em;margin-bottom:8px">STEP 6</div><div style="font-size:14.5px;font-weight:700;color:var(--ink);margin-bottom:10px;line-height:1.45">단계로 쪼개기</div><div style="font-size:12.5px;color:var(--ink2);line-height:1.7">MVP 1·2·3을<br>데이터가 자라는 순서로</div><div style="height:1px;background:var(--grid);margin:14px 0 12px"></div><div style="font-size:11.5px;color:var(--muted);line-height:1.65">기준 — 기능 개수가 아니라<br>다룰 수 있는 데이터 범위</div></div></div></div></body></html>

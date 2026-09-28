@@ -1,0 +1,79 @@
+import { appendFileSync, mkdirSync, readFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { dirname, join, relative, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const projectRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const mode = process.argv[2] || 'saas-enter';
+const runtimeDir = join(projectRoot, 'data', 'runtime');
+const runtimeLog = join(runtimeDir, 'lifecycle.ndjson');
+const autoLog = join(projectRoot, 'docs', 'AUTO_LOG.md');
+
+function now() {
+  return new Date().toISOString();
+}
+
+function logRuntime(event, detail = {}) {
+  mkdirSync(runtimeDir, { recursive: true });
+  appendFileSync(runtimeLog, `${JSON.stringify({ at: now(), event, ...detail })}\n`, 'utf8');
+}
+
+function runDocsCheck() {
+  return spawnSync(process.execPath, [join(projectRoot, 'scripts', 'docs-check.mjs')], {
+    cwd: projectRoot,
+    encoding: 'utf8'
+  });
+}
+
+async function readStdinJson() {
+  let input = '';
+  for await (const chunk of process.stdin) input += chunk;
+  if (!input.trim()) return {};
+  try {
+    return JSON.parse(input);
+  } catch {
+    return {};
+  }
+}
+
+if (mode === 'saas-enter') {
+  const check = runDocsCheck();
+  if (check.status !== 0) {
+    process.stderr.write(check.stderr || check.stdout || '[lifecycle] 문서 검사 실패\n');
+    process.exit(check.status || 1);
+  }
+  logRuntime('saas.enter', { command: process.env.npm_lifecycle_event || 'manual' });
+  console.log('[lifecycle] AI 인수인계 문서 확인 완료 · 다음 작업: 사람 사용성 평가 또는 Gemini 실측');
+} else if (mode === 'session-start') {
+  logRuntime('ai.session.started');
+  const handoff = readFileSync(join(projectRoot, 'docs', 'AI_HANDOFF.md'), 'utf8');
+  console.log(`RelayOps 프로젝트 문맥입니다. AGENTS.md 규칙을 준수하세요.\n\n${handoff}`);
+} else if (mode === 'file-changed') {
+  const input = await readStdinJson();
+  const filePath = input?.tool_input?.file_path || input?.tool_input?.path || 'unknown';
+  const absolute = filePath === 'unknown' ? null : resolve(filePath);
+  const insideProject = absolute && (absolute === projectRoot || absolute.startsWith(`${projectRoot}\\`) || absolute.startsWith(`${projectRoot}/`));
+  const displayPath = insideProject ? relative(projectRoot, absolute).replaceAll('\\', '/') : filePath;
+  if (displayPath !== 'docs/AUTO_LOG.md') {
+    appendFileSync(autoLog, `- ${now()} · changed · \`${displayPath}\`\n`, 'utf8');
+  }
+  logRuntime('ai.file.changed', { file: displayPath });
+  console.log('변경 흔적을 기록했습니다. 작업 종료 전 AI_HANDOFF.md와 CHANGELOG.md를 갱신하세요.');
+} else if (mode === 'stop') {
+  const input = await readStdinJson();
+  if (input?.stop_hook_active) {
+    logRuntime('ai.session.stop-check-skipped', { reason: 'stop-hook-already-active' });
+    process.exit(0);
+  }
+  const check = runDocsCheck();
+  logRuntime('ai.session.stop-check', { passed: check.status === 0 });
+  if (check.status !== 0) {
+    console.log(JSON.stringify({
+      decision: 'block',
+      reason: '코드 변경에 비해 AI 인수인계 문서가 오래되었습니다. docs/AI_HANDOFF.md와 docs/CHANGELOG.md를 갱신하고 npm run docs:check 및 npm test를 실행하세요.'
+    }));
+  }
+} else {
+  console.error(`[lifecycle] 알 수 없는 모드: ${mode}`);
+  process.exit(1);
+}

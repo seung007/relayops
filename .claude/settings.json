@@ -1,0 +1,43 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-settings.json",
+  "hooks": {
+    "SessionStart": [
+      {
+        "matcher": "startup|resume|clear|compact|fork",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"${CLAUDE_PROJECT_DIR}/scripts/ai-lifecycle.mjs\" session-start",
+            "timeout": 15,
+            "statusMessage": "RelayOps 인수인계 문맥을 불러오는 중"
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "Write|Edit|NotebookEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"${CLAUDE_PROJECT_DIR}/scripts/ai-lifecycle.mjs\" file-changed",
+            "timeout": 15,
+            "statusMessage": "변경 이력을 기록하는 중"
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"${CLAUDE_PROJECT_DIR}/scripts/ai-lifecycle.mjs\" stop",
+            "timeout": 30,
+            "statusMessage": "인수인계 문서 최신성을 확인하는 중"
+          }
+        ]
+      }
+    ]
+  }
+}

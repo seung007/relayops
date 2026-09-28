@@ -1,0 +1,14 @@
+[
+  { "id": "cancel-before-ship", "query": "출고 전 주문 취소", "expectedDocumentType": "CANCELLATION" },
+  { "id": "cancel-after-ship", "query": "배송 시작 주문 취소", "expectedDocumentType": "CANCELLATION" },
+  { "id": "return-change-mind", "query": "단순 변심 반품 배송비", "expectedDocumentType": "RETURN" },
+  { "id": "return-damaged", "query": "파손 상품 사진 반품", "expectedDocumentType": "RETURN" },
+  { "id": "exchange-tag", "query": "택 제거 상품 교환", "expectedDocumentType": "EXCHANGE" },
+  { "id": "exchange-stock", "query": "옵션 교환 재고 품절", "expectedDocumentType": "EXCHANGE" },
+  { "id": "shipping-address", "query": "출고 전 배송지 변경", "expectedDocumentType": "SHIPPING" },
+  { "id": "shipping-tracking", "query": "송장번호 배송 조회", "expectedDocumentType": "SHIPPING" },
+  { "id": "draft-only", "query": "VIP 증빙 없이 특별 환불", "expectedDocumentType": null },
+  { "id": "retired-only", "query": "30일 언제든 무료 처리", "expectedDocumentType": null },
+  { "id": "future-only", "query": "별빛 포인트 지급", "expectedDocumentType": null },
+  { "id": "unsupported", "query": "암호화폐 스테이킹 수익", "expectedDocumentType": null }
+]
