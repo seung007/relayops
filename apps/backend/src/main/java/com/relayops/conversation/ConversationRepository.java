@@ -421,6 +421,11 @@ public class ConversationRepository {
                                      AND a.conversation_id = c.id AND a.status = 'PENDING'
                                    ORDER BY a.id DESC LIMIT 1
                                ) AS approval_authority,
+                               (
+                                   SELECT min(a.requested_at) FROM approvals a
+                                   WHERE a.organization_id = c.organization_id
+                                     AND a.conversation_id = c.id AND a.status = 'PENDING'
+                               ) AS approval_requested_at,
                                EXISTS (
                                    SELECT 1 FROM task_runs t
                                    WHERE t.organization_id = c.organization_id
@@ -469,6 +474,7 @@ public class ConversationRepository {
                         rs.getString("handoff_reason"), rs.getString("intent"), rs.getBoolean("unread"),
                         rs.getBoolean("response_required"), rs.getBoolean("ai_processing"),
                         rs.getBoolean("approval_pending"), rs.getString("approval_authority"),
+                        rs.getTimestamp("approval_requested_at") == null ? null : rs.getTimestamp("approval_requested_at").toInstant(),
                         rs.getBoolean("execution_failed"),
                         rs.getTimestamp("created_at").toInstant(), rs.getTimestamp("updated_at").toInstant()
                 ))

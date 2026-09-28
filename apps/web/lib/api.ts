@@ -1,4 +1,4 @@
-import type { ConsoleBootstrap, ConversationDetail, CustomerBootstrap, CustomerDetail, QueueKey } from "./contracts";
+import type { ConsoleBootstrap, ConversationDetail, CustomerBootstrap, CustomerDetail, InquiryType, QueueKey } from "./contracts";
 
 // 데모 콘솔의 작업자. 역할별 결정(ADR-038)을 화면에서 시연하려고 바꿀 수 있게 한다. 권한 검사는 Java가 한다.
 let consoleActorId = 1;
@@ -16,7 +16,8 @@ async function request<T>(url: string, init?: RequestInit): Promise<T> {
 }
 
 export const api = {
-  consoleBootstrap: (queue: QueueKey) => request<ConsoleBootstrap>(`/console/bootstrap?queue=${queue}`, { headers: consoleHeaders() }),
+  consoleBootstrap: (queue: QueueKey, type?: InquiryType) =>
+    request<ConsoleBootstrap>(`/console/bootstrap?queue=${queue}${type ? `&type=${type}` : ""}`, { headers: consoleHeaders() }),
   consoleDetail: (id: number) => request<ConversationDetail>(`/console/conversations/${id}`, { headers: consoleHeaders() }),
   assign: (id: number, assigneeId: number | null) => request<ConversationDetail>(`/console/conversations/${id}/assignee`, {
     method: "PATCH", headers: consoleHeaders(), body: JSON.stringify({ assigneeId, reason: "콘솔에서 담당자 배정" }),

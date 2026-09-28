@@ -68,7 +68,7 @@ class CancellationIntegrationTest {
         assertThat(v.requiredAuthority()).isEqualTo("AGENT");
         assertThatThrownBy(() -> service.decide(1,1,v.approvalId(),"APPROVED","팀장이 대신 결정"))
                 .isInstanceOf(ApiException.class).hasMessageContaining("권한");
-        mvc.perform(get("/api/console/bootstrap").param("queue","APPROVAL_PENDING")
+        mvc.perform(get("/api/console/bootstrap").param("queue","EXECUTION_CONFIRMATION")
                 .header("X-Organization-Id",1).header("X-Actor-Id",2))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.conversations[0].approvalAuthority").value("AGENT"));

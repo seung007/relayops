@@ -20,6 +20,7 @@ public record ConversationSummary(
         boolean aiProcessing,
         boolean approvalPending,
         String approvalAuthority,
+        Instant approvalRequestedAt,
         boolean executionFailed,
         Instant createdAt,
         Instant updatedAt

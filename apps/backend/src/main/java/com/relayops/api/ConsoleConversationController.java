@@ -41,8 +41,9 @@ public class ConsoleConversationController {
     ConversationService.ConsoleBootstrap bootstrap(
             @RequestHeader("X-Organization-Id") long organizationId,
             @RequestHeader("X-Actor-Id") long actorId,
-            @RequestParam(defaultValue = "ALL") ConversationService.QueueKey queue) {
-        return service.consoleBootstrap(organizationId, actorId, queue);
+            @RequestParam(defaultValue = "ALL") ConversationService.QueueKey queue,
+            @RequestParam(required = false) ConversationService.InquiryType type) {
+        return service.consoleBootstrap(organizationId, actorId, queue, type);
     }
 
     @GetMapping("/queues")

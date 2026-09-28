@@ -270,6 +270,78 @@ class ConversationLedgerIntegrationTest {
 
         assertThat(jdbc.queryForObject("SELECT count(*) FROM conversation_reads WHERE conversation_id=? AND user_id=1",
                 Integer.class, caseId)).isEqualTo(1);
+
+        // FR-003: 한 사람이 읽어도 다른 사람의 읽음 상태는 바뀌지 않는다
+        mvc.perform(get("/api/console/bootstrap")
+                        .header("X-Organization-Id", 1)
+                        .header("X-Actor-Id", 2)
+                        .param("queue", "UNREAD"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.conversations[0].id").value(caseId))
+                .andExpect(jsonPath("$.queueCounts.UNREAD").value(1));
+        mvc.perform(get("/api/console/bootstrap")
+                        .header("X-Organization-Id", 1)
+                        .header("X-Actor-Id", 1))
+                .andExpect(jsonPath("$.queueCounts.UNREAD").value(0));
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM conversation_reads WHERE conversation_id=? AND user_id=2",
+                Integer.class, caseId)).isZero();
+    }
+
+    @Test
+    void approvalQueuesSplitByAuthorityAndOldestWaitFirst() throws Exception { // FR-002·FR-008·FR-117
+        long newerAgent = createCase();
+        long olderAgent = createCase();
+        long manager = createCase();
+        jdbc.update("""
+                INSERT INTO approvals(organization_id, conversation_id, status, required_authority, requested_at) VALUES
+                (1, ?, 'PENDING', 'AGENT', CURRENT_TIMESTAMP - INTERVAL '10 minutes'),
+                (1, ?, 'PENDING', 'AGENT', CURRENT_TIMESTAMP - INTERVAL '2 hours'),
+                (1, ?, 'PENDING', 'MANAGER', CURRENT_TIMESTAMP - INTERVAL '1 hour')
+                """, newerAgent, olderAgent, manager);
+
+        mvc.perform(get("/api/console/bootstrap")
+                        .header("X-Organization-Id", 1).header("X-Actor-Id", 1)
+                        .param("queue", "EXECUTION_CONFIRMATION"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.conversations.length()").value(2))
+                .andExpect(jsonPath("$.conversations[0].id").value(olderAgent))
+                .andExpect(jsonPath("$.conversations[1].id").value(newerAgent))
+                .andExpect(jsonPath("$.queueCounts.EXECUTION_CONFIRMATION").value(2))
+                .andExpect(jsonPath("$.queueCounts.EXCEPTION_APPROVAL").value(1));
+        mvc.perform(get("/api/console/bootstrap")
+                        .header("X-Organization-Id", 1).header("X-Actor-Id", 1)
+                        .param("queue", "EXCEPTION_APPROVAL"))
+                .andExpect(jsonPath("$.conversations.length()").value(1))
+                .andExpect(jsonPath("$.conversations[0].id").value(manager));
+    }
+
+    @Test
+    void inquiryTypeFilterCombinesWithQueues() throws Exception { // FR-119
+        long shipping = createCase();
+        long cancellation = createCase();
+        long other = createCase();
+        jdbc.update("""
+                INSERT INTO ax_analysis_runs(organization_id, conversation_id, provider_run_id, intent, raw_payload, decided_at) VALUES
+                (1, ?, 'type-1', 'SHIPPING_STATUS', '{}', CURRENT_TIMESTAMP),
+                (1, ?, 'type-2', 'ORDER_CANCELLATION', '{}', CURRENT_TIMESTAMP),
+                (1, ?, 'type-3', 'OTHER', '{}', CURRENT_TIMESTAMP)
+                """, shipping, cancellation, other);
+
+        mvc.perform(get("/api/console/bootstrap")
+                        .header("X-Organization-Id", 1).header("X-Actor-Id", 1)
+                        .param("queue", "HUMAN_RESPONSE_REQUIRED").param("type", "CANCELLATION"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.conversations.length()").value(1))
+                .andExpect(jsonPath("$.conversations[0].id").value(cancellation))
+                .andExpect(jsonPath("$.queueCounts.HUMAN_RESPONSE_REQUIRED").value(1));
+        mvc.perform(get("/api/console/bootstrap")
+                        .header("X-Organization-Id", 1).header("X-Actor-Id", 1)
+                        .param("type", "UNCLASSIFIED"))
+                .andExpect(jsonPath("$.conversations.length()").value(1))
+                .andExpect(jsonPath("$.conversations[0].id").value(other));
+        mvc.perform(get("/api/console/bootstrap")
+                        .header("X-Organization-Id", 1).header("X-Actor-Id", 1))
+                .andExpect(jsonPath("$.conversations.length()").value(3));
     }
 
     @Test

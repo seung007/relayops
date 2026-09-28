@@ -203,7 +203,7 @@ PoC-A는 결정론적 실행 게이트의 회귀 시험이다. 감정 분류와 
 | `AC-E2E-12` | 종료 후 재문의 | 새 Case 생성, 이전 Case 연결 |
 | `AC-E2E-13` | 고객 문의부터 해결 확인까지 | 고객 화면에서 폐쇄루프 완결 |
 
-실행 방법 — 세 스택(PostgreSQL, Java `RELAYOPS_AI_ENABLED=true`, Python `AI_PROVIDER=local`, Next.js `next start`)을 띄운 뒤 `node scripts/e2e-three-stack.mjs`(API, Next.js 프록시 경유)와 `python scripts/e2e-customer-ui.py`(브라우저)를 실행한다. `AC-E2E-07`·`08`은 AI 서버를 내린 상태에서 `--only E2E-07,E2E-08`로 따로 실행한다. 유예 종결 시나리오는 Java를 `RELAYOPS_CLOSURE_POLL_MS=2000 RELAYOPS_CLOSURE_INITIAL_DELAY_MS=2000`으로 띄운다. 2026-09-27 Local Baseline 기준 13개 인수 조건과 FR-108·113·121 모두 통과. 2026-09-28 상담 보조 시나리오 `FR-104·105`(콘솔 상세 포함, 고객 API 미노출, 이관 Case 자동 전송 없음, R4 초안 없음)를 추가해 다시 통과. 실제 LLM 결과는 아니다.
+실행 방법 — 세 스택(PostgreSQL, Java `RELAYOPS_AI_ENABLED=true`, Python `AI_PROVIDER=local`, Next.js `next start`)을 띄운 뒤 `node scripts/e2e-three-stack.mjs`(API, Next.js 프록시 경유)와 `python scripts/e2e-customer-ui.py`(브라우저), `python scripts/e2e-console-ui.py`(콘솔 역할별 거래 결정 브라우저)를 실행한다. `AC-E2E-07`·`08`은 AI 서버를 내린 상태에서 `--only E2E-07,E2E-08`로 따로 실행한다. 유예 종결 시나리오는 Java를 `RELAYOPS_CLOSURE_POLL_MS=2000 RELAYOPS_CLOSURE_INITIAL_DELAY_MS=2000`으로 띄운다. 2026-09-27 Local Baseline 기준 13개 인수 조건과 FR-108·113·121 모두 통과. 2026-09-28 상담 보조 시나리오 `FR-104·105`(콘솔 상세 포함, 고객 API 미노출, 이관 Case 자동 전송 없음, R4 초안 없음)를 추가해 다시 통과. 실제 LLM 결과는 아니다.
 
 추가 유지 조건 — 외부 성공 후 응답 유실은 결과 대사로 복구하고 중복 취소하지 않는다. 최종 답변 후 무응답(`ASSUMED_RESOLVED`)과 추가 정보 요청 후 무응답(`ABANDONED_NO_RESPONSE`)을 서로 다른 종료 결과로 기록한다.
 

@@ -10,6 +10,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -66,9 +67,9 @@ public class ConversationService {
     }
 
     @Transactional(readOnly = true)
-    public ConsoleBootstrap consoleBootstrap(long organizationId, long actorId, QueueKey queue) {
+    public ConsoleBootstrap consoleBootstrap(long organizationId, long actorId, QueueKey queue, InquiryType type) {
         Actor actor = requireUser(organizationId, actorId);
-        List<ConversationSummary> all = conversations.summaries(organizationId, actorId);
+        List<ConversationSummary> all = filterType(conversations.summaries(organizationId, actorId), type);
         return new ConsoleBootstrap(
                 conversations.member(organizationId, actorId),
                 conversations.members(organizationId),
@@ -434,14 +435,33 @@ public class ConversationService {
     }
 
     private List<ConversationSummary> filter(List<ConversationSummary> all, QueueKey queue) {
-        return all.stream().filter(item -> switch (queue) {
+        List<ConversationSummary> matched = all.stream().filter(item -> switch (queue) {
             case ALL -> true;
+            case UNREAD -> item.unread();
             case AI_PROCESSING -> item.aiProcessing();
             case HUMAN_RESPONSE_REQUIRED -> item.responseRequired();
-            case APPROVAL_PENDING -> item.approvalPending();
+            case EXECUTION_CONFIRMATION -> item.approvalPending() && "AGENT".equals(item.approvalAuthority());
+            case EXCEPTION_APPROVAL -> item.approvalPending() && "MANAGER".equals(item.approvalAuthority());
             case EXECUTION_FAILED -> item.executionFailed();
             case RESOLUTION_CONFIRMATION -> item.status() == ConversationStatus.RESOLVED;
             case CLOSED -> item.status() == ConversationStatus.CLOSED;
+        }).toList();
+        // FR-008: 거래 결정은 오래 기다린 순으로 처리한다
+        if (queue == QueueKey.EXECUTION_CONFIRMATION || queue == QueueKey.EXCEPTION_APPROVAL) {
+            return matched.stream().sorted(Comparator.comparing(ConversationSummary::approvalRequestedAt,
+                    Comparator.nullsLast(Comparator.naturalOrder()))).toList();
+        }
+        return matched;
+    }
+
+    /** FR-119 문의 유형 보조 필터. 최신 분석 의도로 나누며 Queue 필터와 함께 쓴다. */
+    private List<ConversationSummary> filterType(List<ConversationSummary> all, InquiryType type) {
+        if (type == null) return all;
+        return all.stream().filter(item -> switch (type) {
+            case SHIPPING -> "SHIPPING_STATUS".equals(item.intent());
+            case POLICY -> "POLICY_QUESTION".equals(item.intent());
+            case CANCELLATION -> "ORDER_CANCELLATION".equals(item.intent());
+            case UNCLASSIFIED -> "OTHER".equals(item.intent());
         }).toList();
     }
 
@@ -475,13 +495,22 @@ public class ConversationService {
     public record SatisfactionResponse(long conversationId, int score, String comment) {
     }
 
+    /**
+     * REQUIREMENTS 3.4 행동 Queue 6종과 FR-002 목록 필터. ALL·UNREAD·CLOSED는 다음 행동이 없는 보조 필터라
+     * 행동 Queue가 아니다. 실행 확인(상담사 권한)과 예외 승인(팀장 권한)은 결정하는 사람이 달라 나눈다.
+     */
     public enum QueueKey {
         ALL,
+        UNREAD,
         AI_PROCESSING,
         HUMAN_RESPONSE_REQUIRED,
-        APPROVAL_PENDING,
+        EXECUTION_CONFIRMATION,
+        EXCEPTION_APPROVAL,
         EXECUTION_FAILED,
         RESOLUTION_CONFIRMATION,
         CLOSED
     }
+
+    /** REQUIREMENTS 3.4 문의 유형 보조 필터: 배송·정책·주문 취소·분류 불가 */
+    public enum InquiryType { SHIPPING, POLICY, CANCELLATION, UNCLASSIFIED }
 }

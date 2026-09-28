@@ -9,17 +9,28 @@ import { FormEvent, ReactNode, useCallback, useEffect, useMemo, useState } from 
 import { api, setConsoleActor } from "@/lib/api";
 import type {
   AgentAssist, Cancellation, ConsoleBootstrap, ConversationDetail, CustomerBootstrap, CustomerDetail,
-  CustomerMessage, Member, Message, QueueKey,
+  CustomerMessage, InquiryType, Member, Message, QueueKey,
 } from "@/lib/contracts";
 
+// REQUIREMENTS 3.4: 다음 행동이 있는 Queue 6종과, 다음 행동이 없는 보조 필터를 나눠 보인다
 const queues: Array<{ key: QueueKey; label: string }> = [
-  { key: "ALL", label: "전체 상담" },
   { key: "AI_PROCESSING", label: "AI 처리 중" },
   { key: "HUMAN_RESPONSE_REQUIRED", label: "사람 응답 필요" },
-  { key: "APPROVAL_PENDING", label: "승인 대기" },
+  { key: "EXECUTION_CONFIRMATION", label: "실행 확인" },
+  { key: "EXCEPTION_APPROVAL", label: "예외 승인 대기" },
   { key: "EXECUTION_FAILED", label: "실행 실패" },
-  { key: "RESOLUTION_CONFIRMATION", label: "해결 확인" },
+  { key: "RESOLUTION_CONFIRMATION", label: "해결 확인 대기" },
+];
+const listFilters: Array<{ key: QueueKey; label: string }> = [
+  { key: "ALL", label: "전체" },
+  { key: "UNREAD", label: "안 읽음" },
   { key: "CLOSED", label: "종료" },
+];
+const inquiryTypes: Array<{ key: InquiryType; label: string }> = [
+  { key: "SHIPPING", label: "배송" },
+  { key: "POLICY", label: "정책" },
+  { key: "CANCELLATION", label: "주문 취소" },
+  { key: "UNCLASSIFIED", label: "분류 불가" },
 ];
 
 const statusLabel: Record<string, string> = {
@@ -55,8 +66,9 @@ function AppRail({ mode, setMode }: { mode: "console" | "customer"; setMode: (mo
   );
 }
 
-function QueuePanel({ data, queue, setQueue, selected, setSelected, reload, actorId, setActorId, className = "" }: {
+function QueuePanel({ data, queue, setQueue, type, setType, selected, setSelected, reload, actorId, setActorId, className = "" }: {
   data: ConsoleBootstrap | null; queue: QueueKey; setQueue: (q: QueueKey) => void;
+  type?: InquiryType; setType: (t?: InquiryType) => void;
   selected?: number; setSelected: (id: number) => void; reload: () => void;
   actorId: number; setActorId: (id: number) => void; className?: string;
 }) {
@@ -68,10 +80,19 @@ function QueuePanel({ data, queue, setQueue, selected, setSelected, reload, acto
     <label className="search-box">작업자<select value={actorId} onChange={e => setActorId(Number(e.target.value))}>
       {(data?.members ?? []).map(member => <option key={member.id} value={member.id}>{member.display_name} · {member.role === "AGENT" ? "상담사" : "팀장"}</option>)}
     </select></label>
-    <div className="queue-tabs">
+    <div className="queue-tabs" aria-label="행동 Queue">
       {queues.map(item => <button key={item.key} className={queue === item.key ? "active" : ""} onClick={() => setQueue(item.key)}>
         <span>{item.label}</span><b>{data?.queueCounts?.[item.key] ?? 0}</b>
       </button>)}
+    </div>
+    <div className="filter-chips" aria-label="보조 필터">
+      {listFilters.map(item => <button key={item.key} className={queue === item.key ? "active" : ""} onClick={() => setQueue(item.key)}>
+        {item.label} {data?.queueCounts?.[item.key] ?? 0}
+      </button>)}
+    </div>
+    <div className="filter-chips" aria-label="문의 유형">
+      {inquiryTypes.map(item => <button key={item.key} className={type === item.key ? "active" : ""}
+        onClick={() => setType(type === item.key ? undefined : item.key)}>{item.label}</button>)}
     </div>
     <label className="search-box"><Search size={16} /><input value={query} onChange={e => setQuery(e.target.value)} placeholder="고객 또는 상담 검색" /></label>
     <div className="case-list">
@@ -298,6 +319,7 @@ function ApprovalBox({ approval, canDecide, onDone }: { approval: Cancellation; 
 
 function ConsoleView({ onError }: { onError: (e: string) => void }) {
   const [queue, setQueue] = useState<QueueKey>("ALL");
+  const [type, setType] = useState<InquiryType>();
   const [data, setData] = useState<ConsoleBootstrap | null>(null);
   const [selected, setSelected] = useState<number>();
   const [detail, setDetail] = useState<ConversationDetail | null>(null);
@@ -306,9 +328,9 @@ function ConsoleView({ onError }: { onError: (e: string) => void }) {
   const [actorId, setActorId] = useState(1);
   const loadList = useCallback(async () => {
     setConsoleActor(actorId);
-    try { const next = await api.consoleBootstrap(queue); setData(next); setSelected(current => current ?? next.conversations[0]?.id); }
+    try { const next = await api.consoleBootstrap(queue, type); setData(next); setSelected(current => current ?? next.conversations[0]?.id); }
     catch (e) { onError((e as Error).message); }
-  }, [queue, actorId, onError]);
+  }, [queue, type, actorId, onError]);
   const loadDetail = useCallback(async () => {
     if (!selected) { setDetail(null); return; }
     try { setDetail(await api.consoleDetail(selected)); } catch (e) { onError((e as Error).message); }
@@ -317,7 +339,7 @@ function ConsoleView({ onError }: { onError: (e: string) => void }) {
   useEffect(() => { void loadDetail(); }, [loadDetail]);
   return <div className="workspace console-grid">
     <div className="mobile-switcher"><button className={mobilePane === "list" ? "active" : ""} onClick={() => setMobilePane("list")}>목록</button><button className={mobilePane === "conversation" ? "active" : ""} onClick={() => setMobilePane("conversation")}>대화</button><button className={mobilePane === "context" ? "active" : ""} onClick={() => setMobilePane("context")}>업무</button></div>
-    <QueuePanel className={mobilePane !== "list" ? "mobile-hidden" : ""} data={data} queue={queue} setQueue={setQueue} selected={selected} setSelected={id => { setSelected(id); setMobilePane("conversation"); }} reload={loadList} actorId={actorId} setActorId={id => { setConsoleActor(id); setActorId(id); }} />
+    <QueuePanel className={mobilePane !== "list" ? "mobile-hidden" : ""} data={data} queue={queue} setQueue={setQueue} type={type} setType={setType} selected={selected} setSelected={id => { setSelected(id); setMobilePane("conversation"); }} reload={loadList} actorId={actorId} setActorId={id => { setConsoleActor(id); setActorId(id); }} />
     <ConversationPanel className={mobilePane !== "conversation" ? "mobile-hidden" : ""} detail={detail} actorId={data?.currentUser.id ?? 1} insert={draftInsert} onChanged={d => { setDetail({ ...d, commerce: detail?.commerce, agentAssist: detail?.agentAssist }); void loadList(); }} />
     <ContextPanel className={mobilePane !== "context" ? "mobile-hidden" : ""} detail={detail} data={data} changed={d => setDetail({ ...d, commerce: detail?.commerce, agentAssist: detail?.agentAssist })} reload={async () => { await loadList(); await loadDetail(); }} onInsertDraft={text => { setDraftInsert({ text, nonce: Date.now() }); setMobilePane("conversation"); }} />
   </div>;

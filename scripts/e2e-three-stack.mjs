@@ -26,11 +26,19 @@ function sql(query) {
 }
 const one = (query) => sql(query)[0]?.[0] ?? null;
 
-async function call(method, path, headers, body) {
-  const response = await fetch(`${WEB}/backend${path}`, {
-    method, headers: { "Content-Type": "application/json", "X-Organization-Id": "1", ...headers },
-    body: body === undefined ? undefined : JSON.stringify(body),
-  });
+async function call(method, path, headers, body, attempt = 1) {
+  let response;
+  try {
+    response = await fetch(`${WEB}/backend${path}`, {
+      method, headers: { "Content-Type": "application/json", "X-Organization-Id": "1", ...headers },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+  } catch (error) {
+    // 긴 대기 뒤에는 서버가 이미 닫은 keep-alive 연결을 재사용하다 끊길 수 있다. 서버가 받지 못한 요청이라 한 번만 다시 보낸다
+    if (error.cause?.code === "ECONNRESET" && attempt === 1) return call(method, path, headers, body, 2);
+    // "fetch failed"만으로는 어느 요청이 왜 끊겼는지 알 수 없다
+    throw new Error(`${method} ${path} 요청 실패: ${error.cause?.code ?? ""} ${error.cause?.message ?? error.message}`);
+  }
   const text = await response.text();
   let json = null;
   try { json = JSON.parse(text); } catch { /* 본문 없음 */ }

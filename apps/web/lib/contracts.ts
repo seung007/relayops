@@ -1,12 +1,15 @@
 export type CaseStatus = "IN_PROGRESS" | "SNOOZED" | "RESOLVED" | "CLOSED";
 export type QueueKey =
   | "ALL"
+  | "UNREAD"
   | "AI_PROCESSING"
   | "HUMAN_RESPONSE_REQUIRED"
-  | "APPROVAL_PENDING"
+  | "EXECUTION_CONFIRMATION"
+  | "EXCEPTION_APPROVAL"
   | "EXECUTION_FAILED"
   | "RESOLUTION_CONFIRMATION"
   | "CLOSED";
+export type InquiryType = "SHIPPING" | "POLICY" | "CANCELLATION" | "UNCLASSIFIED";
 
 export type Conversation = {
   id: number;
