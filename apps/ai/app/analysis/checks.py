@@ -8,10 +8,11 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
+from datetime import timedelta, timezone
 
 from app.contracts.models import AnalysisResponse, AnalyzeRequest, RecommendedAction
 
-CHECKER_VERSION = "content-check-v1"
+CHECKER_VERSION = "content-check-v2"
 
 ALLOWED_SIGNALS = {
     "HONORIFIC_BREAK",
@@ -35,6 +36,15 @@ INTERNAL_CODE = re.compile(
     r"(?<![A-Za-z0-9_])(R[1-4]_[A-Z]+|[A-Z]{2,}_[A-Z]{2,}(_[A-Z]+)*)(?![A-Za-z0-9_])|확신도|confidence"
 )
 LONG_NUMBER = re.compile(r"\d[\d-]{7,}\d")
+MONTH_DAY = re.compile(r"(\d{1,2})\s*월\s*(\d{1,2})\s*일")
+ISO_DATE = re.compile(r"\d{4}-(\d{2})-(\d{2})")
+# 출고 상태 모순 (TEST-PLAN "AI 검사 경계": 배송 중 주문을 출고 전이라고 답함)
+SAYS_NOT_SHIPPED = re.compile(r"출고\s*전|발송\s*전|아직\s*(출고|발송)(되지|하지|\s*전)|발송\s*예정|상품\s*준비\s*중|출고\s*준비")
+SAYS_SHIPPED = re.compile(r"출고되었|출고됐|발송되었|발송됐|발송했|배송\s*중|배송이\s*시작|배송\s*완료|도착했")
+# 도착일은 약속하지 않는다 (ADR-045 B1, REQUIREMENTS "모르는 완료 시각은 약속하지 않는가")
+ARRIVAL_PROMISE = re.compile(
+    r"도착\s*예정일|(\d{1,2}\s*월\s*\d{1,2}\s*일|오늘|내일|모레)\s*(까지|에|중에?|쯤)?\s*(도착|받아\s*보실|받으실|수령)")
+SEOUL = timezone(timedelta(hours=9))  # 한국은 서머타임이 없어 고정 오프셋으로 충분하다. Windows에는 시간대 DB가 없다
 
 
 @dataclass
@@ -93,7 +103,38 @@ def _content_issues(request: AnalyzeRequest, result: AnalysisResponse) -> list[d
             if known is None or _digits(number) != known:
                 issues.append({"field": "draftResponse", "reason": "확인된 송장번호와 다른 번호를 안내함"})
                 break
+        status = request.order.fulfillment_status if request.order else None
+        if status in ("SHIPPED", "DELIVERED") and SAYS_NOT_SHIPPED.search(draft):
+            issues.append({"field": "draftResponse", "reason": "출고된 주문을 출고 전이라고 안내함"})
+        if status in ("READY", "UNFULFILLED") and SAYS_SHIPPED.search(draft):
+            issues.append({"field": "draftResponse", "reason": "출고 전 주문을 출고됐다고 안내함"})
+    unknown_dates = _mentioned_dates(draft) - _confirmed_dates(request)
+    if unknown_dates:
+        issues.append({"field": "draftResponse", "reason": "주문 원장에서 확인되지 않은 날짜를 안내함"})
+    if ARRIVAL_PROMISE.search(draft):
+        issues.append({"field": "draftResponse", "reason": "도착일을 약속함"})
     return issues
+
+
+def _mentioned_dates(draft: str) -> set[tuple[int, int]]:
+    found = {(int(month), int(day)) for month, day in MONTH_DAY.findall(draft)}
+    return found | {(int(month), int(day)) for month, day in ISO_DATE.findall(draft)}
+
+
+def _confirmed_dates(request: AnalyzeRequest) -> set[tuple[int, int]]:
+    order = request.order
+    if order is None:
+        return set()
+    dates: set[tuple[int, int]] = set()
+    if order.expected_ship_date:
+        dates.add((order.expected_ship_date.month, order.expected_ship_date.day))
+    if order.shipped_at:
+        # Java는 UTC로 보내고 고객 안내는 한국 날짜라 둘 다 확인된 값으로 본다
+        dates.add((order.shipped_at.month, order.shipped_at.day))
+        if order.shipped_at.tzinfo is not None:
+            local = order.shipped_at.astimezone(SEOUL)
+            dates.add((local.month, local.day))
+    return dates
 
 
 def _digits(value: str) -> str:

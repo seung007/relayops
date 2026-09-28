@@ -2,6 +2,7 @@ from pathlib import Path
 
 from fastapi.testclient import TestClient
 
+from app.analysis.checks import CHECKER_VERSION
 from app.main import app, policy_index
 from app.retrieval import PolicyIndex
 
@@ -246,8 +247,66 @@ def test_content_check_rejects_completion_claims_and_wrong_tracking(tmp_path: Pa
             error = response.json()["error"]
             assert error["code"] == "INVALID_AI_OUTPUT"
             assert error["stage"] == "CONTENT"
-            assert error["checkerVersion"] == "content-check-v1"
+            assert error["checkerVersion"] == CHECKER_VERSION
             assert error["details"]
+    finally:
+        app.dependency_overrides.clear()
+
+
+READY_ORDER = {
+    "id": 8,
+    "orderNumber": "ORD-1002",
+    "status": "PAID",
+    "fulfillmentStatus": "READY",
+    "expectedShipDate": "2026-09-30",
+    "cancellable": True,
+}
+SHIPPED_WITH_DATE = {**SHIPPED_ORDER, "carrier": "대한택배", "shippedAt": "2026-09-25T16:00:00Z"}  # 한국 9월 26일
+
+
+def test_content_check_rejects_status_contradiction_unconfirmed_date_and_arrival_promise(tmp_path: Path) -> None:
+    # TEST-PLAN "AI 검사 경계"와 ADR-045: 프로그램으로 대조할 수 있는 사실만 막는다
+    cases = [
+        (SHIPPED_WITH_DATE, "아직 출고 전이라 발송 예정일을 안내드립니다.", "출고 전"),
+        (READY_ORDER, "주문하신 상품은 오늘 출고되었습니다.", "출고됐다고"),
+        (READY_ORDER, "발송 예정일은 10월 2일입니다.", "확인되지 않은 날짜"),
+        (SHIPPED_WITH_DATE, "송장번호 123456789로 확인하실 수 있고 내일 도착합니다.", "도착일"),
+        (READY_ORDER, "도착 예정일은 확인 후 안내드리겠습니다.", "도착일"),
+    ]
+    try:
+        for order, draft, reason in cases:
+            response = fixed_client(tmp_path, draft_response=draft).post(
+                "/ai/analyze", json=base_request("배송 언제 와요?", order, "배송 조회")
+            )
+            assert response.status_code == 422, draft
+            details = response.json()["error"]["details"]
+            assert any(reason in detail["reason"] for detail in details), (draft, details)
+    finally:
+        app.dependency_overrides.clear()
+
+
+def test_local_baseline_announces_ship_date_in_korean_time(tmp_path: Path) -> None:
+    test_client = client(tmp_path)
+    sync_policy(test_client)
+    response = test_client.post(
+        "/ai/analyze", json=base_request("배송 어디쯤 왔나요?", SHIPPED_WITH_DATE, "배송 조회")
+    )
+    assert response.status_code == 200
+    assert "9월 26일에 출고" in response.json()["draftResponse"]  # UTC 9월 25일 16시 = 한국 9월 26일 1시
+
+
+def test_content_check_passes_confirmed_facts_in_customer_time(tmp_path: Path) -> None:
+    allowed = [
+        (READY_ORDER, "주문하신 상품의 발송 예정일은 9월 30일입니다. 발송이 완료되면 송장번호로 배송 상태를 확인하실 수 있습니다."),
+        # Java가 UTC로 보낸 출고 시각도 한국 날짜로 안내하면 확인된 날짜로 본다
+        (SHIPPED_WITH_DATE, "주문하신 상품은 9월 26일에 출고되었습니다. 대한택배 송장번호 123456789로 현재 배송 위치를 확인하실 수 있습니다."),
+    ]
+    try:
+        for order, draft in allowed:
+            response = fixed_client(tmp_path, draft_response=draft).post(
+                "/ai/analyze", json=base_request("배송 언제 와요?", order, "배송 조회")
+            )
+            assert response.status_code == 200, (draft, response.json())
     finally:
         app.dependency_overrides.clear()
 

@@ -1,7 +1,10 @@
 from __future__ import annotations
 
 import time
+from datetime import datetime
 from uuid import uuid4
+
+from app.analysis.checks import SEOUL
 
 from app.contracts.models import (
     AnalyzeRequest,
@@ -20,6 +23,9 @@ DISPUTE_WORDS = ("왜", "잘못", "이중", "두 번", "과다", "아직 안", "
 
 
 def _month_day(value) -> str:
+    # Java는 출고 시각을 UTC로 보낸다. 고객에게는 한국 날짜로 안내한다
+    if isinstance(value, datetime) and value.tzinfo is not None:
+        value = value.astimezone(SEOUL)
     return f"{value.month}월 {value.day}일"
 
 

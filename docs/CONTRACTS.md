@@ -268,7 +268,7 @@ LangGraph 실행은 한 분석 요청 안에서 끝난다. 고객 응답 대기,
 
 고객 안내는 확인된 접수 사실과 사람 처리 예정만 전달한다. 배정 전에는 팀장, 배정 후에는 담당 상담사가 책임지며 실패 이벤트와 이관·접수 안내는 같은 실행 식별자로 중복 방지한다. 이미 사람 연결·종료·최신 분석이 기록됐다면 이를 예전 실패 응답으로 덮어쓰지 않는다.
 
-**구현 (2026-09-23):** Python은 `app/analysis/checks.py`(`content-check-v1`)로 형식(`SCHEMA`: 요약·초안 누락, 허용되지 않은 감정 신호, 입력에 없는 고객 메시지 ID)과 내용(`CONTENT`: 처리하지 않은 거래를 완료했다고 말함, 내부 코드·확신도 노출, 확인된 송장번호와 다른 번호)을 검사해 422로 돌려준다. Provider 예외는 503이다. Java는 422 본문이 이 형식일 때만 `INVALID_AI_OUTPUT` + 해당 단계로, 5xx·연결 실패는 `PROVIDER_FAILURE`(`PROVIDER`)로, 그 밖의 본문은 `INVALID_AI_OUTPUT`(`CALL_CONTRACT`)으로 기록한다(`ax_analysis_runs.failure_stage`). 실패 전달은 `runId`로 중복을 막는다.
+**구현 (2026-09-23):** Python은 `app/analysis/checks.py`(`content-check-v1`)로 형식(`SCHEMA`: 요약·초안 누락, 허용되지 않은 감정 신호, 입력에 없는 고객 메시지 ID)과 내용(`CONTENT`: 처리하지 않은 거래를 완료했다고 말함, 내부 코드·확신도 노출, 확인된 송장번호와 다른 번호)을 검사해 422로 돌려준다. 2026-09-28 `content-check-v2`에서 내용 검사 항목만 늘렸다(출고 상태 모순, 주문 원장에 없는 날짜, 도착일 약속). 오류 본문 형식은 같다. Provider 예외는 503이다. Java는 422 본문이 이 형식일 때만 `INVALID_AI_OUTPUT` + 해당 단계로, 5xx·연결 실패는 `PROVIDER_FAILURE`(`PROVIDER`)로, 그 밖의 본문은 `INVALID_AI_OUTPUT`(`CALL_CONTRACT`)으로 기록한다(`ax_analysis_runs.failure_stage`). 실패 전달은 `runId`로 중복을 막는다.
 
 **호환성 영향 (구현 전 기록):** 현재 Java `AiOrchestrationService`는 호출 예외를 모두 `PROVIDER_FAILURE`로 보낸다. 이 구체안에는 HTTP 상태·오류 본문을 구분하는 Java 어댑터, Python 오류 응답, 양쪽 계약 테스트가 필요하다. 알 수 없는 오류 본문·기존 FastAPI 검증 응답을 내용 오류로 추측하지 않고 호출 계약 실패로 기록한다. 새 오류 형식을 받지 못하는 소비자를 둔 채 자동 발송을 활성화하지 않는다. 고객용 화면에는 기존 이관 상태를 사용하며 새 고객 API·도메인 경로 enum을 요구하지 않는다. `INVALID_AI_OUTPUT`의 의미 확장도 이 구체안 승인 범위다.
 
