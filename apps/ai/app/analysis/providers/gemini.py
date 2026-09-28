@@ -56,7 +56,15 @@ class GeminiProvider:
         if not api_key:
             raise RuntimeError("GEMINI_API_KEY is not configured")
         self.model_name = os.getenv("GEMINI_MODEL", "gemini-3.7-flash")
-        self.model = ChatGoogleGenerativeAI(model=self.model_name, google_api_key=api_key, temperature=0)
+        # 라이브러리 기본 재시도는 한도 초과(429)에도 반복 호출해 무료 한도를 소모하고 Java 읽기 제한(12초)을 넘긴다.
+        # 실패는 PROVIDER_FAILURE로 Java에 넘기고, 이후 처리는 Java 경로가 정한다.
+        self.model = ChatGoogleGenerativeAI(
+            model=self.model_name,
+            google_api_key=api_key,
+            temperature=0,
+            max_retries=int(os.getenv("GEMINI_MAX_RETRIES", "0")),
+            timeout=float(os.getenv("GEMINI_TIMEOUT_SECONDS", "10")),
+        )
 
     def analyze(self, request: AnalyzeRequest, evidence: list[Evidence]) -> AnalysisResponse:
         started = time.perf_counter()

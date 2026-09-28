@@ -49,10 +49,29 @@ public class AiOrchestrationService {
         this.newTransaction = new TransactionTemplate(transactions);
         this.newTransaction.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
         this.enabled = enabled;
+        this.client = client(baseUrl, Duration.ofSeconds(12));
+    }
+
+    static RestClient client(String baseUrl, Duration readTimeout) {
         SimpleClientHttpRequestFactory requestFactory = new SimpleClientHttpRequestFactory();
         requestFactory.setConnectTimeout(Duration.ofSeconds(2));
-        requestFactory.setReadTimeout(Duration.ofSeconds(12));
-        this.client = RestClient.builder().baseUrl(baseUrl).requestFactory(requestFactory).build();
+        requestFactory.setReadTimeout(readTimeout);
+        return RestClient.builder().baseUrl(baseUrl).requestFactory(requestFactory).build();
+    }
+
+    /**
+     * 응답 없이 끝난 호출을 분류한다. SimpleClientHttpRequestFactory는 읽기 시간 초과를 응답 상태를 읽는 단계에서
+     * ResourceAccessException이 아닌 RestClientException으로 감싸 던지므로 원인 예외까지 본다.
+     * 잘못된 JSON 본문은 네트워크 오류가 아니므로 호출 계약 실패로 남긴다.
+     */
+    static Failure classifyTransport(RestClientException exception) {
+        if (exception instanceof ResourceAccessException) return new Failure("PROVIDER_FAILURE", "PROVIDER", null);
+        for (Throwable cause = exception.getCause(); cause != null; cause = cause.getCause()) {
+            if (cause instanceof java.net.SocketTimeoutException || cause instanceof java.net.SocketException) {
+                return new Failure("PROVIDER_FAILURE", "PROVIDER", null);
+            }
+        }
+        return new Failure("INVALID_AI_OUTPUT", "CALL_CONTRACT", null);
     }
 
     /**
@@ -94,11 +113,8 @@ public class AiOrchestrationService {
         } catch (RestClientResponseException exception) {
             return routeFailure(organizationId, conversationId, prepared,
                     classifyFailure(exception.getStatusCode().value(), exception.getResponseBodyAsString(), json));
-        } catch (ResourceAccessException exception) {
-            return routeFailure(organizationId, conversationId, prepared, new Failure("PROVIDER_FAILURE", "PROVIDER", null));
         } catch (RestClientException exception) {
-            return routeFailure(organizationId, conversationId, prepared,
-                    new Failure("INVALID_AI_OUTPUT", "CALL_CONTRACT", null));
+            return routeFailure(organizationId, conversationId, prepared, classifyTransport(exception));
         }
 
         Map<String, Object> routeRequest = new LinkedHashMap<>();

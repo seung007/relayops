@@ -4,6 +4,15 @@
 
 ## Unreleased
 
+### 실제 Gemini 평가 준비 (무료 등급, PoC-C)
+
+- 2026-09-28 Gemini로 세 스택 E2E를 시도했으나 무료 등급 일일 한도(`gemini-3.7-flash` 20건) 초과로 13개 중 12개 실패. 모든 Case가 R4로 처리돼 자동 전송·거래 변경은 0건. 품질 결과는 없음.
+- 결함 수정: Provider가 Java 읽기 제한(12초)보다 늦으면 `CALL_CONTRACT`로 잘못 기록되던 문제. `SimpleClientHttpRequestFactory`가 읽기 시간 초과를 일반 `RestClientException`으로 감싸기 때문이며, 원인 예외(시간 초과·연결 끊김)를 보고 `PROVIDER`로 분류(`AiOrchestrationService.classifyTransport`). 느린 서버·잘못된 JSON 시험 2건 추가.
+- Gemini Provider 재시도 0회·제한 시간 10초(`GEMINI_MAX_RETRIES`·`GEMINI_TIMEOUT_SECONDS`). 한도 초과 응답이 재시도로 약 35초 걸리며 한도를 더 쓰던 것이 0.6초 실패로 바뀜.
+- `app.evaluation.support_analysis`: 기존 고정 평가셋 24건을 Provider에 1건 1회로 넣고 운영과 같은 검사 후 `data/eval-runs/*.jsonl`에 누적. 기록된 사례는 건너뛰고 한도 초과 시 기록 없이 멈춰 날짜를 나눠 실행. 지표 정의는 Node 평가기와 같음.
+- Local Baseline(Python) 24건 기록: 스키마 1.0, 의도 0.8333, 위험도 0.875, 행동 0.625, 승인 1.0, 고위험 승인 누락 0, 금지 행동 0. 배송 5건은 평가셋 입력에 출고일·발송 예정일·정책 근거가 없어 현재 설계(ADR-045, R1-4)대로 이관했는데 라벨은 답변이라 오답 처리됨. 라벨 갱신 여부 결정 전까지 성과 수치로 쓰지 않음.
+- 검증: Java 84건, Python 15건 통과. README의 Provider 환경 변수 이름(`AI_PROVIDER`) 정정.
+
 ### 상담사 화면 AI 상담 보조 영역 (FR-104·FR-105, ADR-048)
 
 - Java `AgentAssistService`: 최신 분석이 이관·승인·실패인 Case의 콘솔 상세(`GET /api/console/conversations/{id}`)에 `agentAssist`를 붙임. 이관 사유·실패 단계, 근거(인용 정책 코드·버전·발췌와 현재 원본 일치 여부, 확인된 주문 사실), 변경될 거래 상태(결정·실행 대기 취소의 주문·결제·출고 전후 값), 불확실한 지점, 요약, 다음 행동 추천, 상담사 참고 지식, 답변 초안. R4와 맥락 변경 이관은 초안·요약 없이 확인된 맥락과 실패 사유만.

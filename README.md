@@ -30,7 +30,7 @@ npm install
 npm run dev
 ```
 
-Next.js 기본 주소는 `http://127.0.0.1:3000`입니다. 로컬 규칙 기준선은 별도 키 없이 동작합니다. Gemini를 사용하려면 Python 프로세스에 `RELAYOPS_AI_PROVIDER=gemini`와 `GEMINI_API_KEY`를 설정합니다.
+Next.js 기본 주소는 `http://127.0.0.1:3000`입니다. 로컬 규칙 기준선은 별도 키 없이 동작합니다. Gemini를 사용하려면 Python 프로세스에 `AI_PROVIDER=gemini`와 `GEMINI_API_KEY`를 설정합니다. 무료 등급 평가 방법은 `apps/ai/app/evaluation/support_analysis.py` 상단 설명을 따릅니다.
 
 검증:
 
