@@ -5,3 +5,4 @@ data/runtime/
 test-data/
 apps/backend/.gradle/
 apps/backend/build/
+apps/ai/data/
