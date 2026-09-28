@@ -369,9 +369,10 @@ Java가 계산하고 Python은 받기만 한다. 규칙과 필드 정의는 `doc
 | `returnShippingBearer` | `CUSTOMER` · `SELLER` |
 | `refundBasis` | `GOODS_RETURNED` · `WITHDRAWAL_DECLARED` |
 
-`exclusionApplicable`은 `exclusionNoticeGiven`이 true이고 `exclusionReasons`가 비어 있지 않을 때만 true다.
-제17조 ② 단서(`L-14`)를 계약 수준에서 강제한다. **표시·조치를 하지 않은 사업자는 배제 사유를 적용할 수 없다.**
-`DECREE_SPECIFIED`(주문제작, 시행령 제21조)는 여기에 더해 `customOrderConsentObtained`가 true여야 한다(`L-13`). 개별 거래마다 서면 동의가 필요하다.
+`exclusionReasons`에는 주장된 사유 중 적용 가능한 것만 담고, 하나라도 있으면 `exclusionApplicable`이 true다. 적용 조건은 사유별로 다르다(LEGAL-DEADLINES 1절·8절, ADR-049).
+- `VALUE_DIMINISHED`·`RESALE_IMPOSSIBLE`·`SEAL_BROKEN`·`SERVICE_STARTED`(`L-09`~`L-12`): `exclusionNoticeGiven = true`일 때만. 제17조 ② 단서(`L-14`) — **표시·조치를 하지 않은 사업자는 이 사유를 적용할 수 없다.**
+- `DECREE_SPECIFIED`(주문제작, `L-13`, 시행령 제21조): `customOrderConsentObtained = true`일 때만. 개별 거래마다 서면 동의가 필요하다.
+- `DAMAGED_BY_CUSTOMER`(`L-08`): 고지·동의 조건 없이 사람이 판정한다.
 
 **Python은 이 값을 문장으로 바꿀 뿐, 다시 계산하거나 뒤집지 않는다.**
 
@@ -410,8 +411,9 @@ CustomerStage        IN_PROGRESS · AI_PROCESSING · WAITING_APPROVAL · AGENT_R
 ### 7.1 취소 실행 API 계약
 
 - 취소 요청 본문: `orderId`, `policyVersionId`, `idempotencyKey`, `reason`. MVP는 출고 전 결제 완료 주문의 전체 취소다. 서버가 대상 품목·수량·금액을 고정한다.
-- 거래 결정 본문: `decision` (`APPROVED` 또는 `REJECTED`), `reason`. 담당 상담사는 `requiredAuthority = AGENT`인 자신의 Case만, 운영 관리자 권한은 `MANAGER` 결정을 수행한다. 동일 결정 재요청은 기존 결과를 반환하고 반대 결정은 충돌로 거절한다.
-- 요청·결정·대사 응답: `taskId`, `claimId`, `approvalId`, `requiredAuthority`, `taskStatus`, `approvalStatus`, `attempts`, `errorCode`, `expiresAt`.
+- 거래 결정 본문: `decision` (`APPROVED` 또는 `REJECTED`), `reasonCode`, `reason`. **거절에는 `reasonCode`가 필수**이며 허용값은 `ALREADY_SHIPPED`(이미 출고, 반품 안내로) · `ORDER_NOT_MATCHED`(본인 주문 아님·주문 미식별) · `DUPLICATE_REQUEST`(중복 요청) · `EXCLUSION_APPLIES`(LEGAL-DEADLINES 배제 사유 해당, `reason`에 근거 메모 필수)다. 없으면 `REJECTION_REASON_REQUIRED`, 허용값이 아니면 `INVALID_REJECTION_REASON`(400). 위임 한도 초과는 결정자를 정할 뿐 거절 사유가 아니다(ADR-049). 승인에는 `reasonCode`를 쓰지 않는다. 담당 상담사는 `requiredAuthority = AGENT`인 자신의 Case만, 운영 관리자 권한은 `MANAGER` 결정을 수행한다. 동일 결정 재요청은 기존 결과를 반환하고 반대 결정은 충돌로 거절한다.
+- 요청·결정·대사 응답: `taskId`, `claimId`, `approvalId`, `requiredAuthority`, `taskStatus`, `approvalStatus`, `attempts`, `errorCode`, `expiresAt`, `rejectionReasonCode`, `withdrawalDeclaredOn`, `refundDueOn`, `refundOverdue`.
+- 환급 기한(ADR-049, LEGAL `L-17`): 출고 전 전체 취소는 재화를 공급하지 않은 상태의 청약철회이므로 청약철회를 한 날부터 3영업일 안에 환급한다. `withdrawalDeclaredOn`은 고객이 취소 의사를 보낸 메시지의 조직 현지 날짜(`L-07` 발송 기준. AX 경로는 분석한 메시지, 상담사 요청은 그 시점까지의 마지막 고객 메시지), `refundDueOn`은 그 다음 날부터 세어 3번째 영업일(조직 영업일 달력)이다. 요청 시점에 고정한다. 모의 커머스는 취소와 환급을 함께 처리한다고 보고 취소 Tool 성공 시각을 환급 완료로 본다. `refundOverdue`는 성공일이 기한보다 늦거나, 아직 성공하지 않았는데 오늘이 기한을 넘긴 경우이며 거절된 요청은 false다. 콘솔 상담 목록 요약에도 같은 값(`refundDueOn`, `refundOverdue`)을 싣고, 기한 초과 Case는 행동 Queue 상단에 둔다.
 - `requiredAuthority`는 요청 시점에 Java가 정해 고정한다. MVP 1 기준: 주문 금액이 조직 설정 `agent_cancellation_limit_krw`(데모 100,000원) 이하이면 `AGENT`(표준 전체 취소, S-1~S-6), 초과하면 `MANAGER`(A-2 위임 한도 초과). 사유는 `approvals.authority_reason`(`STANDARD_CANCELLATION` · `AGENT_LIMIT_EXCEEDED`)에 남긴다.
 - `AGENT` 결정은 그 Case의 담당자만 한다. 담당자가 없으면 누구도 결정하지 못하고 팀장이 먼저 배정한다. `MANAGER` 결정은 운영 관리자 권한만 한다. 권한이 다른 결정은 `PERMISSION_DENIED`(403)로 막는다. 결과 확인·재시도(`reconcile`)는 팀장 또는 담당자가 한다.
 - AX 경로의 `R3_APPROVAL` 응답도 `requiredAuthority`를 돌려준다. `AGENT`이고 담당자가 있으면 다음 처리자는 담당 상담사, 그 밖에는 팀장이다.

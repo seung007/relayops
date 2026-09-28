@@ -205,7 +205,7 @@ public final class WithdrawalJudge {
     }
 
     /**
-     * L-18 지연배상금: 환급 기한 다음 날부터 환급한 날까지 연 15%. 원 미만은 버린다(문서에 규정이 없어 사업자가 더 받는 쪽으로 반올림하지 않는다).
+     * L-18 지연배상금: 환급 기한 다음 날부터 환급한 날까지 연 15%. 원 미만은 현재 버린다. 문서에 규정 없음, MVP 2에서 결정(LEGAL 12절).
      */
     public static long lateInterest(long refundAmount, LocalDate refundDueAt, LocalDate refundedOn) {
         long delayDays = Math.max(0, ChronoUnit.DAYS.between(refundDueAt, refundedOn));

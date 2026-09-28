@@ -121,7 +121,12 @@ def main() -> int:
         open_case(page, "예외 승인 대기", f"UI exc {RUN}")
         if shots:
             page.screenshot(path=str(shots / "2-manager-exception-approval.png"))
-        page.locator(".context-section.approval").get_by_role("button", name="거절").click()
+        # ADR-049: 거절은 법정 문서 기준 사유 코드를 고른 뒤에만 가능하다
+        box = page.locator(".context-section.approval")
+        expect(box.get_by_role("button", name="거절")).to_be_disabled()
+        box.get_by_label("거절 사유").select_option("DUPLICATE_REQUEST")
+        box.get_by_label("메모", exact=True).fill("같은 주문의 중복 요청")
+        box.get_by_role("button", name="거절").click()
         for _ in range(20):
             if sql(f"SELECT status FROM approvals WHERE id={exception_approval}") == "REJECTED":
                 break
@@ -130,6 +135,7 @@ def main() -> int:
             raise AssertionError("팀장 거절이 기록되지 않음")
         order_status = sql(f"SELECT o.status FROM orders o JOIN customers c ON c.id=o.customer_id WHERE c.id={exception_customer}")
         assert order_status == "PAID", order_status
+        assert sql(f"SELECT rejection_reason_code FROM approvals WHERE id={exception_approval}") == "DUPLICATE_REQUEST"
         browser.close()
 
     if errors:

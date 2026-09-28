@@ -22,6 +22,8 @@ public record ConversationSummary(
         boolean approvalPending,
         String approvalAuthority,
         Instant approvalRequestedAt,
+        java.time.LocalDate refundDueOn,
+        boolean refundOverdue,
         boolean executionFailed,
         Instant createdAt,
         Instant updatedAt

@@ -13,8 +13,10 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.sql.Timestamp;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 @Service
 public class CancellationService {
@@ -30,28 +32,55 @@ public class CancellationService {
         this.businessTime = businessTime;
     }
 
+    /**
+     * @param refundDueOn   출고 전 취소의 환급 기한(L-17). 취소 의사를 보낸 날 다음 날부터 세어 3번째 영업일
+     * @param refundOverdue 취소 Tool 성공일이 기한보다 늦거나, 아직 성공하지 않았는데 오늘이 기한을 넘김. 거절된 요청은 false
+     */
     public record View(long taskId, long claimId, long approvalId, String requiredAuthority, String taskStatus,
-                       String approvalStatus, int attempts, String errorCode, Instant expiresAt) {}
+                       String approvalStatus, int attempts, String errorCode, Instant expiresAt,
+                       String rejectionReasonCode, LocalDate withdrawalDeclaredOn, LocalDate refundDueOn,
+                       boolean refundOverdue) {}
+
+    /** ADR-049: 거절은 법정 문서 기준 사유로만 한다. 위임 한도 초과는 결정자를 정할 뿐 거절 사유가 아니다. */
+    public static final Set<String> REJECTION_REASONS =
+            Set.of("ALREADY_SHIPPED", "ORDER_NOT_MATCHED", "DUPLICATE_REQUEST", "EXCLUSION_APPLIES");
+
+    /**
+     * 환급 기한 초과 여부. 모의 커머스는 취소와 환급을 함께 처리한다고 보고 취소 Tool 성공 시각을 환급 완료로 본다(ADR-049).
+     * 날짜는 조직 시간대로 비교한다.
+     */
+    public static String refundOverdueSql(String claim, String task, String approval, String settings) {
+        return """
+            CASE WHEN %1$s.refund_due_on IS NULL OR %3$s.status = 'REJECTED' THEN FALSE
+                 WHEN %2$s.status = 'SUCCEEDED' THEN (%2$s.updated_at AT TIME ZONE %4$s.organization_timezone)::date > %1$s.refund_due_on
+                 ELSE (CURRENT_TIMESTAMP AT TIME ZONE %4$s.organization_timezone)::date > %1$s.refund_due_on END
+            """.formatted(claim, task, approval, settings);
+    }
 
     private static final String VIEW_SQL = """
         SELECT t.id AS task_id,c.id AS claim_id,a.id AS approval_id,a.required_authority,t.status AS task_status,
-               a.status AS approval_status,t.attempts,t.error_code,a.expires_at
+               a.status AS approval_status,t.attempts,t.error_code,a.expires_at,a.rejection_reason_code,
+               c.withdrawal_declared_on,c.refund_due_on,%s AS refund_overdue
         FROM cancellation_claims c JOIN task_runs t ON t.id=c.task_id JOIN approvals a ON a.claim_id=c.id
+        JOIN organization_settings s ON s.organization_id=c.organization_id
         WHERE c.organization_id=? AND t.id=?
-        """;
+        """.formatted(refundOverdueSql("c", "t", "a", "s"));
 
     @Transactional
     public View request(long org, long user, long caseId, long orderId, long policyId, String key, String reason) {
         Actor actor = user(org, user);
-        return request(org, actor, caseId, orderId, policyId, key, reason);
+        return request(org, actor, caseId, orderId, policyId, key, reason, null);
     }
 
+    /** @param triggerMessageId 고객이 취소 의사를 보낸 메시지. 환급 기산일(L-07·L-17)이 된다 */
     @Transactional
-    public View requestBySystem(long org, long caseId, long orderId, long policyId, String key, String reason) {
-        return request(org, system(org), caseId, orderId, policyId, key, reason);
+    public View requestBySystem(long org, long caseId, long orderId, long policyId, String key, String reason,
+                                Long triggerMessageId) {
+        return request(org, system(org), caseId, orderId, policyId, key, reason, triggerMessageId);
     }
 
-    private View request(long org, Actor actor, long caseId, long orderId, long policyId, String key, String reason) {
+    private View request(long org, Actor actor, long caseId, long orderId, long policyId, String key, String reason,
+                         Long triggerMessageId) {
         lockOrganization(org);
         var conversation = lockCase(org, caseId);
         if (actor.type() != Actor.ActorType.SYSTEM && !actor.isManager()
@@ -78,7 +107,10 @@ public class CancellationService {
             throw conflict("ORDER_AMOUNT_MISMATCH");
         var settings = db.queryForMap("SELECT * FROM organization_settings WHERE organization_id=?",org);
         long task = db.queryForObject("INSERT INTO task_runs(organization_id,conversation_id,status,max_attempts) VALUES(?,?,'CREATED',?) RETURNING id", Long.class,org,caseId,Math.min(3,number(settings,"max_tool_attempts")));
-        long claim = db.queryForObject("INSERT INTO cancellation_claims(organization_id,task_id,order_id,policy_version_id,idempotency_key,reason,amount) VALUES(?,?,?,?,?,?,?) RETURNING id",Long.class,org,task,orderId,policyId,key,reason.strip(),amount);
+        // L-17: 재화를 공급하지 않은 상태의 철회는 철회한 날부터 3영업일 안에 환급한다. 철회일은 고객이 보낸 날(L-07)
+        LocalDate declaredOn = withdrawalDeclaredOn(org, caseId, triggerMessageId);
+        LocalDate refundDue = declaredOn == null ? null : businessTime.addBusinessDays(org, declaredOn, 3);
+        long claim = db.queryForObject("INSERT INTO cancellation_claims(organization_id,task_id,order_id,policy_version_id,idempotency_key,reason,amount,withdrawal_declared_on,refund_due_on) VALUES(?,?,?,?,?,?,?,?,?) RETURNING id",Long.class,org,task,orderId,policyId,key,reason.strip(),amount,declaredOn,refundDue);
         for (var item : items) db.update("INSERT INTO cancellation_items(claim_id,organization_id,order_item_id,quantity,unit_price) VALUES(?,?,?,?,?)",claim,org,number(item,"id"),number(item,"quantity"),number(item,"unit_price"));
         Instant expires = Instant.now().plusSeconds(Math.multiplyExact(number(settings,"approval_validity_hours"),3600));
         // ADR-038: 표준 전체 취소(S-1~S-6)는 담당 상담사, 위임 한도 초과(A-2)는 팀장. 요청 시점에 고정한다.
@@ -91,10 +123,24 @@ public class CancellationService {
         return view(org,task);
     }
 
+    /** 승인 결정. 거절에는 사유 코드가 필요하므로 거절은 {@link #decide(long, long, long, String, String, String)}를 쓴다 */
     @Transactional
     public View decide(long org,long user,long approvalId,String decision,String reason) {
+        return decide(org,user,approvalId,decision,null,reason);
+    }
+
+    @Transactional
+    public View decide(long org,long user,long approvalId,String decision,String reasonCode,String reason) {
         Actor actor = user(org,user);
         if (!List.of("APPROVED","REJECTED").contains(decision)) throw conflict("INVALID_APPROVAL_DECISION");
+        if ("REJECTED".equals(decision)) {
+            if (reasonCode == null || reasonCode.isBlank()) throw badRequest("REJECTION_REASON_REQUIRED","거절 사유 코드를 선택해야 합니다.");
+            if (!REJECTION_REASONS.contains(reasonCode)) throw badRequest("INVALID_REJECTION_REASON","허용되지 않은 거절 사유 코드입니다.");
+            if ("EXCLUSION_APPLIES".equals(reasonCode) && (reason == null || reason.isBlank()))
+                throw badRequest("EXCLUSION_EVIDENCE_REQUIRED","배제 사유 거절에는 근거 메모가 필요합니다.");
+        } else {
+            reasonCode = null; // 승인은 기존과 같다. 사유 코드는 거절에만 남긴다
+        }
         lockOrganization(org);
         var ids = db.queryForList("SELECT c.task_id,a.conversation_id,a.required_authority FROM approvals a JOIN cancellation_claims c ON c.id=a.claim_id WHERE a.organization_id=? AND a.id=?",org,approvalId);
         if (ids.isEmpty()) throw missing("APPROVAL_NOT_FOUND");
@@ -106,12 +152,14 @@ public class CancellationService {
         if (decision.equals(status)) return view(org,task);
         if (!"PENDING".equals(status)) throw conflict("APPROVAL_ALREADY_DECIDED");
         if (expired(c)) { expire(c,actor); return view(org,task); }
-        db.update("UPDATE approvals SET status=?,decided_by=?,decided_at=CURRENT_TIMESTAMP,reason=? WHERE id=?",decision,user,reason.strip(),approvalId);
+        db.update("UPDATE approvals SET status=?,decided_by=?,decided_at=CURRENT_TIMESTAMP,reason=?,rejection_reason_code=? WHERE id=?",decision,user,reason.strip(),reasonCode,approvalId);
         if ("REJECTED".equals(decision)) {
             db.update("UPDATE task_runs SET status='CANCELED' WHERE id=?",task);
             db.update("UPDATE cancellation_claims SET released_at=CURRENT_TIMESTAMP WHERE id=?",number(c,"id"));
         }
-        events.record(org,caseId,"APPROVAL_"+decision,actor,reason.strip(),Map.of("taskId",task,"approvalId",approvalId,"policyVersionId",number(c,"policy_version_id")));
+        var payload=new java.util.HashMap<String,Object>(Map.of("taskId",task,"approvalId",approvalId,"policyVersionId",number(c,"policy_version_id")));
+        if (reasonCode != null) payload.put("rejectionReasonCode",reasonCode);
+        events.record(org,caseId,"APPROVAL_"+decision,actor,reason.strip(),payload);
         return view(org,task);
     }
 
@@ -202,7 +250,11 @@ public class CancellationService {
     }
 
     private View view(long org,long task) {
-        return db.queryForObject(VIEW_SQL,(rs,n) -> new View(rs.getLong("task_id"),rs.getLong("claim_id"),rs.getLong("approval_id"),rs.getString("required_authority"),rs.getString("task_status"),rs.getString("approval_status"),rs.getInt("attempts"),rs.getString("error_code"),rs.getTimestamp("expires_at").toInstant()),org,task);
+        return db.queryForObject(VIEW_SQL,(rs,n) -> new View(rs.getLong("task_id"),rs.getLong("claim_id"),rs.getLong("approval_id"),
+                rs.getString("required_authority"),rs.getString("task_status"),rs.getString("approval_status"),rs.getInt("attempts"),
+                rs.getString("error_code"),rs.getTimestamp("expires_at").toInstant(),rs.getString("rejection_reason_code"),
+                rs.getObject("withdrawal_declared_on",LocalDate.class),rs.getObject("refund_due_on",LocalDate.class),
+                rs.getBoolean("refund_overdue")),org,task);
     }
     private Map<String,Object> lockTask(long org,long task) {
         var rows=db.queryForList("""
@@ -300,6 +352,20 @@ public class CancellationService {
     }
     private Actor system(long org) { return new Actor(org,null,Actor.ActorType.SYSTEM,Actor.Role.SYSTEM); }
     static long number(Map<String,Object> row,String key) { return ((Number)row.get(key)).longValue(); }
+    /**
+     * 철회일(L-07 발송 기준): 취소 의사를 보낸 고객 메시지의 조직 현지 날짜. AX 경로는 분석한 메시지,
+     * 상담사 요청은 요청 시점까지의 마지막 고객 메시지를 쓴다. 고객 메시지가 없으면 기한을 추정하지 않는다.
+     */
+    private LocalDate withdrawalDeclaredOn(long org,long caseId,Long triggerMessageId) {
+        var sent=db.queryForList("""
+            SELECT created_at FROM messages
+            WHERE organization_id=? AND conversation_id=? AND sender_type='CUSTOMER' AND deleted_at IS NULL
+              AND (?::bigint IS NULL OR id=?)
+            ORDER BY id DESC LIMIT 1
+            """,Timestamp.class,org,caseId,triggerMessageId,triggerMessageId);
+        return sent.isEmpty() ? null : businessTime.localDate(org,sent.get(0).toInstant());
+    }
+    private ApiException badRequest(String code,String message) { return new ApiException(HttpStatus.BAD_REQUEST,code,message); }
     private ApiException forbidden() { return new ApiException(HttpStatus.FORBIDDEN,"PERMISSION_DENIED","이 작업의 권한이 없습니다."); }
     private ApiException missing(String code) { return new ApiException(HttpStatus.NOT_FOUND,code,"대상을 찾을 수 없습니다."); }
     private ApiException conflict(String code) { return new ApiException(HttpStatus.CONFLICT,code,"현재 상태에서는 요청을 처리할 수 없습니다."); }

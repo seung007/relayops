@@ -1,5 +1,6 @@
 package com.relayops.conversation;
 
+import com.relayops.commerce.CancellationService;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
@@ -428,6 +429,7 @@ public class ConversationRepository {
                                    WHERE a.organization_id = c.organization_id
                                      AND a.conversation_id = c.id AND a.status = 'PENDING'
                                ) AS approval_requested_at,
+                               refund.refund_due_on, COALESCE(refund.refund_overdue, FALSE) AS refund_overdue,
                                EXISTS (
                                    SELECT 1 FROM task_runs t
                                    WHERE t.organization_id = c.organization_id
@@ -461,6 +463,17 @@ public class ConversationRepository {
                             WHERE ar.organization_id = c.organization_id AND ar.conversation_id = c.id
                             ORDER BY ar.id DESC LIMIT 1
                         ) latest_analysis ON TRUE
+                        LEFT JOIN LATERAL (
+                            -- ADR-049 A-2: 거절되지 않은 마지막 출고 전 취소의 환급 기한. 승인 만료·Tool 실패로 넘어간 Case에도 남는다
+                            SELECT cc.refund_due_on, """ + CancellationService.refundOverdueSql("cc", "t", "a", "s") + """
+                                   AS refund_overdue
+                            FROM cancellation_claims cc
+                            JOIN task_runs t ON t.id = cc.task_id AND t.organization_id = cc.organization_id
+                            JOIN approvals a ON a.claim_id = cc.id
+                            JOIN organization_settings s ON s.organization_id = cc.organization_id
+                            WHERE t.organization_id = c.organization_id AND t.conversation_id = c.id AND a.status <> 'REJECTED'
+                            ORDER BY cc.id DESC LIMIT 1
+                        ) refund ON TRUE
                         WHERE c.organization_id = :organizationId
                         ORDER BY CASE c.priority WHEN 'HIGH' THEN 0 WHEN 'NORMAL' THEN 1 ELSE 2 END,
                                  c.next_response_due_at NULLS LAST, c.updated_at DESC
@@ -478,6 +491,7 @@ public class ConversationRepository {
                         rs.getBoolean("response_required"), rs.getBoolean("ai_processing"),
                         rs.getBoolean("approval_pending"), rs.getString("approval_authority"),
                         rs.getTimestamp("approval_requested_at") == null ? null : rs.getTimestamp("approval_requested_at").toInstant(),
+                        rs.getObject("refund_due_on", java.time.LocalDate.class), rs.getBoolean("refund_overdue"),
                         rs.getBoolean("execution_failed"),
                         rs.getTimestamp("created_at").toInstant(), rs.getTimestamp("updated_at").toInstant()
                 ))

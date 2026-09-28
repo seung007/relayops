@@ -64,6 +64,8 @@ export type Summary = {
   aiProcessing: boolean;
   approvalPending: boolean;
   approvalAuthority?: "AGENT" | "MANAGER";
+  refundDueOn?: string;
+  refundOverdue: boolean;
   executionFailed: boolean;
   updatedAt: string;
 };
@@ -85,7 +87,13 @@ export type Cancellation = {
   attempts: number;
   errorCode?: string;
   expiresAt: string;
+  rejectionReasonCode?: RejectionReasonCode;
+  withdrawalDeclaredOn?: string;
+  refundDueOn?: string;
+  refundOverdue: boolean;
 };
+// ADR-049: 출고 전 전체 취소의 거절은 법정 문서 기준 사유로만 한다
+export type RejectionReasonCode = "ALREADY_SHIPPED" | "ORDER_NOT_MATCHED" | "DUPLICATE_REQUEST" | "EXCLUSION_APPLIES";
 export type Commerce = {
   orders: Array<Record<string, unknown>>;
   cancellations: Cancellation[];

@@ -56,9 +56,18 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 .case-top strong { font-size: 14px; }
 .case-top time { font-size: 11px; color: var(--muted); white-space: nowrap; }
 .case-subject { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; }
-.case-meta { display: flex; align-items: center; gap: 6px; font-size: 11px; }
+.case-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; font-size: 11px; }
+.case-meta i { white-space: nowrap; }
 .case-meta i { font-style: normal; color: var(--red); font-weight: 700; }
 .case-meta i.overdue { padding: 1px 6px; border-radius: 3px; background: var(--red); color: white; }
+.case-meta i.refund { color: var(--amber); }
+.refund-due { margin: 8px 0 0; font-size: 12px; font-weight: 700; color: var(--ink); }
+.refund-due.overdue { color: var(--red); }
+.refund-due span { font-weight: 400; color: var(--muted); }
+.reject-form { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; padding-top: 10px; border-top: 1px dashed var(--line); }
+.reject-form label { font-size: 12px; color: var(--muted); }
+.reject-form input, .reject-form select { width: 100%; height: 34px; padding: 0 8px; border: 1px solid var(--line); border-radius: 4px; background: white; }
+.reject-form button:disabled { opacity: .5; cursor: not-allowed; }
 .case-meta em { width: 7px; height: 7px; background: #e14b43; border-radius: 50%; margin-left: auto; }
 .status { display: inline-flex; align-items: center; min-height: 22px; padding: 2px 7px; border-radius: 4px; font-size: 11px; font-weight: 800; background: #edf1ef; color: #4c5852; white-space: nowrap; }
 .status-in_progress { background: #e8f4ee; color: #206646; }

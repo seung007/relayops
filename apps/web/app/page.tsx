@@ -9,7 +9,7 @@ import { FormEvent, ReactNode, useCallback, useEffect, useMemo, useState } from 
 import { api, setConsoleActor } from "@/lib/api";
 import type {
   AgentAssist, Cancellation, ConsoleBootstrap, ConversationDetail, CustomerBootstrap, CustomerDetail,
-  CustomerMessage, InquiryType, Member, Message, QueueKey,
+  CustomerMessage, InquiryType, Member, Message, QueueKey, RejectionReasonCode,
 } from "@/lib/contracts";
 
 // REQUIREMENTS 3.4: 다음 행동이 있는 Queue 6종과, 다음 행동이 없는 보조 필터를 나눠 보인다
@@ -99,7 +99,7 @@ function QueuePanel({ data, queue, setQueue, type, setType, selected, setSelecte
       {cases.map(item => <button key={item.id} onClick={() => setSelected(item.id)} className={`case-row ${selected === item.id ? "selected" : ""}`}>
         <span className="case-top"><strong>{item.customerName}</strong><time>{time(item.updatedAt)}</time></span>
         <span className="case-subject">{item.subject}</span>
-        <span className="case-meta"><StatusPill status={item.status} />{item.responseOverdue && <i className="overdue">기한 초과</i>}{item.responseRequired && <i>응답 필요</i>}{item.approvalAuthority && <i>{item.approvalAuthority === "AGENT" ? "상담사 실행 확인" : "팀장 예외 승인"}</i>}{item.unread && <em aria-label="안 읽음" />}</span>
+        <span className="case-meta"><StatusPill status={item.status} />{item.responseOverdue && <i className="overdue">기한 초과</i>}{item.refundOverdue && <i className="overdue">환급 기한 초과</i>}{item.refundDueOn && !item.refundOverdue && <i className="refund">환급 {dateLabel(item.refundDueOn)}까지</i>}{item.responseRequired && <i>응답 필요</i>}{item.approvalAuthority && <i>{item.approvalAuthority === "AGENT" ? "상담사 실행 확인" : "팀장 예외 승인"}</i>}{item.unread && <em aria-label="안 읽음" />}</span>
       </button>)}
       {!cases.length && <div className="empty-small">이 상담함에는 Case가 없습니다.</div>}
     </div>
@@ -271,6 +271,8 @@ function ContextPanel({ detail, data, changed, reload, onInsertDraft, className 
   const c = detail.conversation;
   const commerce = detail.commerce;
   const pending = commerce?.cancellations?.find(item => item.approvalStatus === "PENDING");
+  // 승인 만료·Tool 실패로 넘어간 Case에도 환급 기한을 보여 준다(ADR-049). 거절된 요청은 환급 의무 대상이 아니다
+  const lastRefund = [...(commerce?.cancellations ?? [])].reverse().find(item => item.approvalStatus !== "REJECTED" && item.refundDueOn);
   async function updateStatus(status: string) {
     const extra = status === "SNOOZED" ? { waitReason: "고객 추가 정보 대기", snoozeUntil: new Date(Date.now() + 48 * 3600_000).toISOString() } : {};
     changed(await api.status(c.id, status, `콘솔에서 ${statusLabel[status]} 상태로 변경`, extra)); reload();
@@ -306,13 +308,57 @@ function canDecide(approval: Cancellation, user: Member | undefined, assignedUse
   return assignedUserId !== undefined && assignedUserId !== null && user.id === assignedUserId;
 }
 
+// ADR-049: 거절은 법정 문서 기준 사유로만 한다. 위임 한도 초과는 결정자를 정할 뿐 거절 사유가 아니다
+const rejectionReasons: Array<{ code: RejectionReasonCode; label: string }> = [
+  { code: "ALREADY_SHIPPED", label: "이미 출고됨 (반품 안내로)" },
+  { code: "ORDER_NOT_MATCHED", label: "본인 주문 아님·주문 미식별" },
+  { code: "DUPLICATE_REQUEST", label: "중복 요청" },
+  { code: "EXCLUSION_APPLIES", label: "법정 배제 사유 해당 (근거 메모 필수)" },
+];
+
+function dateLabel(value?: string) {
+  if (!value) return "";
+  const [, month, day] = value.split("-");
+  return `${Number(month)}월 ${Number(day)}일`;
+}
+
+// LEGAL L-17: 출고 전 취소는 취소 의사를 보낸 날부터 3영업일 안에 환급한다. 계산은 Java가 한다
+function RefundDue({ cancellation }: { cancellation: Cancellation }) {
+  if (!cancellation.refundDueOn) return null;
+  return <p className={`refund-due ${cancellation.refundOverdue ? "overdue" : ""}`}>
+    환급 기한 {dateLabel(cancellation.refundDueOn)}{cancellation.refundOverdue ? " · 기한 초과" : ""}
+    <span> (취소 의사 {dateLabel(cancellation.withdrawalDeclaredOn)} 기준 3영업일)</span>
+  </p>;
+}
+
 function ApprovalBox({ approval, canDecide, onDone }: { approval: Cancellation; canDecide: boolean; onDone: () => void }) {
+  const [reasonCode, setReasonCode] = useState<RejectionReasonCode | "">("");
+  const [memo, setMemo] = useState("");
+  const [error, setError] = useState("");
   const manager = approval.requiredAuthority === "MANAGER";
   const title = manager ? "팀장 예외 승인 필요" : "담당 상담사 실행 확인 필요";
   const guide = manager ? "상담사 위임 한도를 넘는 거래입니다. 팀장이 결정합니다." : "표준 전체 취소입니다. 이 Case의 담당 상담사가 주문 상태와 정책을 확인한 뒤 실행합니다.";
+  async function decide(decision: "APPROVED" | "REJECTED") {
+    try {
+      await api.decide(approval.approvalId, decision, decision === "REJECTED" && reasonCode ? { reasonCode, memo } : undefined);
+      onDone();
+    } catch (e) { setError((e as Error).message); }
+  }
   return <section className="context-section approval"><h2>{title}</h2><p>{guide}</p>
+    <RefundDue cancellation={approval} />
     {canDecide
-      ? <div><button className="danger" onClick={async () => { await api.decide(approval.approvalId, "REJECTED"); onDone(); }}>거절</button><button className="primary" onClick={async () => { await api.decide(approval.approvalId, "APPROVED"); onDone(); }}>{manager ? "승인 후 실행" : "확인 후 실행"}</button></div>
+      ? <>
+        <div><button className="primary" onClick={() => decide("APPROVED")}>{manager ? "승인 후 실행" : "확인 후 실행"}</button></div>
+        <div className="reject-form">
+          <label>거절 사유<select value={reasonCode} onChange={e => setReasonCode(e.target.value as RejectionReasonCode | "")}>
+            <option value="">선택</option>
+            {rejectionReasons.map(item => <option key={item.code} value={item.code}>{item.label}</option>)}
+          </select></label>
+          <label>메모<input value={memo} onChange={e => setMemo(e.target.value)} placeholder={reasonCode === "EXCLUSION_APPLIES" ? "배제 근거(고지·동의 기록 등)" : "고객 안내에 쓸 사유"} /></label>
+          <button className="danger" disabled={!reasonCode || !memo.trim()} onClick={() => decide("REJECTED")}>거절</button>
+        </div>
+        {error && <p className="muted">{error}</p>}
+      </>
       : <p className="muted">{manager ? "팀장 권한이 필요합니다." : "담당 상담사를 배정하면 그 상담사가 결정할 수 있습니다."}</p>}
   </section>;
 }

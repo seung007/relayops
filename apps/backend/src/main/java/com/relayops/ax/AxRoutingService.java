@@ -453,7 +453,7 @@ public class AxRoutingService {
                     ? shorten("ax-cancel-" + providerRunId, 120) : context.idempotencyKey();
             CancellationService.View view = cancellations.requestBySystem(
                     organizationId, context.conversation().id(), context.orderId(),
-                    evidence.policyVersionId(), key, "AX 고위험 주문 취소 승인 요청");
+                    evidence.policyVersionId(), key, "AX 고위험 주문 취소 승인 요청", context.triggerMessageId());
             taskId = view.taskId();
             approvalId = view.approvalId();
             requiredAuthority = view.requiredAuthority();

@@ -448,14 +448,18 @@ public class ConversationService {
         }).toList();
         // FR-008: 거래 결정은 오래 기다린 순으로 처리한다
         if (queue == QueueKey.EXECUTION_CONFIRMATION || queue == QueueKey.EXCEPTION_APPROVAL) {
-            return matched.stream().sorted(Comparator.comparing(ConversationSummary::approvalRequestedAt,
+            matched = matched.stream().sorted(Comparator.comparing(ConversationSummary::approvalRequestedAt,
                     Comparator.nullsLast(Comparator.naturalOrder()))).toList();
         }
-        // FR-103: 응답 기한이 지난 Case를 사람 응답 필요 상단에 둔다. 나머지 순서(우선순위·기한)는 유지한다
-        if (queue == QueueKey.HUMAN_RESPONSE_REQUIRED) {
-            return matched.stream().sorted(Comparator.comparing(item -> !item.responseOverdue())).toList();
+        // FR-103·ADR-049: 응답 기한이나 환급 기한(L-17)을 넘긴 Case를 행동 Queue 상단에 둔다. 나머지 순서는 유지한다
+        if (queue != QueueKey.ALL && queue != QueueKey.UNREAD && queue != QueueKey.CLOSED) {
+            matched = matched.stream().sorted(Comparator.comparing(item -> !overdue(item))).toList();
         }
         return matched;
+    }
+
+    private static boolean overdue(ConversationSummary item) {
+        return item.responseOverdue() || item.refundOverdue();
     }
 
     /** FR-119 문의 유형 보조 필터. 최신 분석 의도로 나누며 Queue 필터와 함께 쓴다. */

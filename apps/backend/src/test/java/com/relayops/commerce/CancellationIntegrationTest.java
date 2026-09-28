@@ -144,7 +144,7 @@ class CancellationIntegrationTest {
 
     @Test void rejectedAndExpiredRequestsCannotExecute() {
         var v=request();
-        service.decide(1,1,v.approvalId(),"REJECTED","Do not cancel");
+        service.decide(1,1,v.approvalId(),"REJECTED","DUPLICATE_REQUEST","Do not cancel");
         assertThat(service.run(1,v.taskId(),1L).taskStatus()).isEqualTo("CANCELED");
         assertThatThrownBy(() -> service.decide(1,1,v.approvalId(),"APPROVED","changed mind")).isInstanceOf(ApiException.class);
         assertThat(calls()).isZero();
@@ -311,7 +311,7 @@ class CancellationIntegrationTest {
 
     @Test void rejectionAllowsANewRequestWithoutOverwritingOldApproval() {
         var original=request();
-        service.decide(1,1,original.approvalId(),"REJECTED","Customer reconsidering");
+        service.decide(1,1,original.approvalId(),"REJECTED","ORDER_NOT_MATCHED","Customer reconsidering");
         var next=service.request(1,1,caseId,1,1,"new-key","Customer confirmed again");
         assertThat(next.claimId()).isNotEqualTo(original.claimId());
         assertThat(next.approvalStatus()).isEqualTo("PENDING");
@@ -319,7 +319,7 @@ class CancellationIntegrationTest {
     }
 
     private String decideRace(CancellationService.View v,String decision) {
-        try { return service.decide(1,1,v.approvalId(),decision,"race").approvalStatus(); }
+        try { return service.decide(1,1,v.approvalId(),decision,"REJECTED".equals(decision) ? "DUPLICATE_REQUEST" : null,"race").approvalStatus(); }
         catch(ApiException conflict) { return "CONFLICT"; }
     }
     private CancellationService.View request() { return service.request(1,1,caseId,1,1,"key","reason"); }

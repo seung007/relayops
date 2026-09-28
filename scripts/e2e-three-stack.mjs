@@ -55,8 +55,9 @@ const customer = (id) => ({
 const console_ = (actor) => ({
   assign: (caseId, assigneeId) => call("PATCH", `/console/conversations/${caseId}/assignee`, { "X-Actor-Id": String(actor) },
     { assigneeId, reason: "E2E 배정" }),
-  decide: (approvalId, decision) => call("POST", `/console/approvals/${approvalId}/decision`, { "X-Actor-Id": String(actor) },
-    { decision, reason: decision === "APPROVED" ? "정책과 주문 상태 확인" : "E2E 거절 사유" }),
+  // ADR-049: 거절은 법정 문서 기준 사유 코드가 필요하다
+  decide: (approvalId, decision, reasonCode) => call("POST", `/console/approvals/${approvalId}/decision`, { "X-Actor-Id": String(actor) },
+    { decision, reasonCode, reason: decision === "APPROVED" ? "정책과 주문 상태 확인" : "E2E 거절 사유" }),
   reconcile: (taskId) => call("POST", `/console/task-runs/${taskId}/reconcile`, { "X-Actor-Id": String(actor) }),
   detail: (caseId) => call("GET", `/console/conversations/${caseId}`, { "X-Actor-Id": String(actor) }),
 });
@@ -212,7 +213,10 @@ const scenarios = [
     await new Promise((resolve) => setTimeout(resolve, 2500));
     const state = orderState(orderId);
     expect(state.calls === 0 && state.orderStatus === "PAID" && state.mockStatus === "READY", JSON.stringify(state));
-    return `Case ${caseId} 승인 대기(AGENT), Tool 호출 0`;
+    // LEGAL L-17: 출고 전 취소는 취소 의사를 보낸 날부터 3영업일 안에 환급한다
+    const [declared, due] = sql(`SELECT withdrawal_declared_on, refund_due_on FROM cancellation_claims c JOIN approvals a ON a.claim_id=c.id WHERE a.id=${approval.id}`)[0];
+    expect(declared && due && due > declared, `환급 기한 ${declared} → ${due}`);
+    return `Case ${caseId} 승인 대기(AGENT), Tool 호출 0, 환급 기한 ${due}`;
   }],
   ["E2E-03·10", "담당 상담사 실행 확인 → 같은 멱등키로 한 번만 실행, 중복 결정·재조회에도 재실행 없음", async () => {
     const { caseId, orderId, approval } = await cancellationRequested("e03", 30000);
@@ -240,14 +244,16 @@ const scenarios = [
     await console_(MANAGER).assign(caseId, AGENT);
     const byAgent = await console_(AGENT).decide(approval.id, "APPROVED");
     expect(byAgent.status === 403, `상담사 결정 ${byAgent.status}`);
-    const byManager = await console_(MANAGER).decide(approval.id, "REJECTED");
+    const withoutCode = await console_(MANAGER).decide(approval.id, "REJECTED");
+    expect(withoutCode.status === 400, `사유 코드 없는 거절 ${withoutCode.status}`);
+    const byManager = await console_(MANAGER).decide(approval.id, "REJECTED", "DUPLICATE_REQUEST");
     expect(byManager.status === 200, `팀장 거절 ${byManager.status}`);
     await new Promise((resolve) => setTimeout(resolve, 2000));
-    const [status, reason] = sql(`SELECT status, reason FROM approvals WHERE id=${approval.id}`)[0];
+    const [status, reason, code] = sql(`SELECT status, reason, rejection_reason_code FROM approvals WHERE id=${approval.id}`)[0];
     const state = orderState(orderId);
-    expect(status === "REJECTED" && reason === "E2E 거절 사유", `${status} ${reason}`);
+    expect(status === "REJECTED" && reason === "E2E 거절 사유" && code === "DUPLICATE_REQUEST", `${status} ${reason} ${code}`);
     expect(state.calls === 0 && state.orderStatus === "PAID", JSON.stringify(state));
-    return `상담사 403, 팀장 거절, 주문 PAID 유지`;
+    return `상담사 403, 사유 코드 없는 거절 400, 팀장 거절(${code}), 주문 PAID 유지`;
   }],
   ["E2E-09", "Tool timeout → 최대 3회 시도, 시도 횟수·오류 코드 기록", async () => {
     const { caseId, orderId, approval } = await cancellationRequested("e09", 30000, "RETRY_ALWAYS");

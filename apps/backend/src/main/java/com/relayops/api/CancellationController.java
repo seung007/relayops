@@ -22,7 +22,7 @@ public class CancellationController {
     @PostMapping("/approvals/{id}/decision")
     CancellationService.View decide(@RequestHeader("X-Organization-Id") long org,
             @RequestHeader("X-Actor-Id") long user,@PathVariable long id,@Valid @RequestBody Decision body) {
-        var decided=service.decide(org,user,id,body.decision(),body.reason());
+        var decided=service.decide(org,user,id,body.decision(),body.reasonCode(),body.reason());
         // The decision commits first. The durable task can be resumed if execution is interrupted.
         return "APPROVED".equals(decided.approvalStatus()) ? service.run(org,decided.taskId(),user) : decided;
     }
@@ -35,5 +35,6 @@ public class CancellationController {
 
     public record Request(@Positive long orderId,@Positive long policyVersionId,
                           @NotBlank @Size(max=120) String idempotencyKey,@NotBlank @Size(max=300) String reason) {}
-    public record Decision(@NotBlank String decision,@NotBlank @Size(max=300) String reason) {}
+    /** @param reasonCode 거절 사유 코드(ADR-049). 거절에만 필수이며 승인에는 쓰지 않는다 */
+    public record Decision(@NotBlank String decision,@Size(max=30) String reasonCode,@NotBlank @Size(max=300) String reason) {}
 }
