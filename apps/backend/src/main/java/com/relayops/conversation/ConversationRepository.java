@@ -402,7 +402,8 @@ public class ConversationRepository {
                                latest_analysis.intent,
                                COALESCE(latest_message.id, 0) > COALESCE(cr.last_read_message_id, 0) AS unread,
                                c.status = 'IN_PROGRESS' AND (
-                                   c.handoff_reason IS NOT NULL OR
+                                   -- AX-ROUTE: TOOL_FAILURE는 실행 실패 Queue에서 다룬다
+                                   (c.handoff_reason IS NOT NULL AND c.handoff_reason <> 'TOOL_FAILURE') OR
                                    COALESCE(latest_customer.id, 0) > COALESCE(latest_public_response.id, 0)
                                ) AS response_required,
                                EXISTS (

@@ -4,6 +4,12 @@
 
 ## Unreleased
 
+### Tool 실패·승인 만료의 Case 이관 (FR-116, AX-ROUTE R2·R4)
+
+- 지금까지는 감사 이벤트만 남고 Case가 이관되지 않았음. Tool 영구 실패·결과 미확인·재시도 한도 도달은 `TOOL_FAILURE`, 승인 만료는 `APPROVAL_EXPIRED`로 이관: 자동 행동 차단(`HUMAN_ONLY`), 다음 책임자·첫 응답 기한, SYSTEM 기록, `CONVERSATION_ESCALATED` Audit·`conversation.escalated` Outbox. 재시도가 남은 실패는 이관하지 않고, 같은 사유로 이미 넘어간 Case에는 기록을 겹치지 않음.
+- AX-ROUTE 표대로 `TOOL_FAILURE`는 실행 실패 Queue에만 두고 사람 응답 필요 조건에서 뺌.
+- 검증(2026-09-28): Java 86건(기존 재시도·영구 실패·회복·만료 시나리오에 이관 기대값 추가), E2E-09에 `TOOL_FAILURE` 확인 추가.
+
 ### 행동 Queue 분리와 문의 유형 필터 (FR-002·FR-003·FR-008·FR-117·FR-119)
 
 - REQUIREMENTS 3.4대로 `승인 대기` 하나를 `실행 확인`(상담사 권한)·`예외 승인 대기`(팀장 권한)로 나누고 승인 요청이 오래된 순으로 정렬. `안 읽음` 필터 추가. `전체`·`안 읽음`·`종료`는 행동 Queue가 아닌 보조 필터로 화면에서 분리.

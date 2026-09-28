@@ -3,6 +3,7 @@ package com.relayops.commerce;
 import com.relayops.api.Actor;
 import com.relayops.api.ApiException;
 import com.relayops.audit.AuditOutboxRepository;
+import com.relayops.conversation.BusinessTimeService;
 import com.relayops.conversation.ConversationRepository;
 import com.relayops.conversation.ConversationStatus;
 import org.springframework.http.HttpStatus;
@@ -21,9 +22,12 @@ public class CancellationService {
     private final ConversationRepository conversations;
     private final AuditOutboxRepository events;
     private final CommerceAdapter commerce;
+    private final BusinessTimeService businessTime;
 
-    public CancellationService(JdbcTemplate db, ConversationRepository conversations, AuditOutboxRepository events, CommerceAdapter commerce) {
+    public CancellationService(JdbcTemplate db, ConversationRepository conversations, AuditOutboxRepository events,
+                               CommerceAdapter commerce, BusinessTimeService businessTime) {
         this.db = db; this.conversations = conversations; this.events = events; this.commerce = commerce;
+        this.businessTime = businessTime;
     }
 
     public record View(long taskId, long claimId, long approvalId, String requiredAuthority, String taskStatus,
@@ -247,12 +251,33 @@ public class CancellationService {
         db.update("UPDATE task_runs SET status='CANCELED',error_code='APPROVAL_EXPIRED',retryable=FALSE,next_attempt_at=NULL WHERE id=?",number(c,"task_id"));
         db.update("UPDATE cancellation_claims SET released_at=CURRENT_TIMESTAMP WHERE id=?",number(c,"id"));
         events.record(actor.organizationId(),number(c,"conversation_id"),"APPROVAL_EXPIRED",actor,"APPROVAL_EXPIRED",Map.of("taskId",number(c,"task_id")));
+        escalate(c,"APPROVAL_EXPIRED",actor); // REQUIREMENTS 거래 결정: 만료 승인은 실행하지 않고 이관한다
     }
     private void fail(Map<String,Object> c,String code,boolean retry,Actor actor) {
         int attempts=db.queryForObject("SELECT attempts FROM task_runs WHERE id=?",Integer.class,number(c,"task_id"));
         Timestamp next=retry && attempts<number(c,"max_attempts") ? Timestamp.from(Instant.now().plusSeconds(1L << Math.min(attempts-1,8))) : null;
         db.update("UPDATE task_runs SET status='FAILED',error_code=?,retryable=?,next_attempt_at=?,updated_at=CURRENT_TIMESTAMP WHERE id=?",code,retry,next,number(c,"task_id"));
         events.record(actor.organizationId(),number(c,"conversation_id"),"TASK_FAILED",actor,code,Map.of("taskId",number(c,"task_id"),"attempts",attempts,"retryScheduled",next!=null));
+        // 재시도가 남아 있으면 아직 실패가 아니다. 영구 실패와 결과 미확인만 사람에게 넘긴다 (AX-ROUTE TOOL_FAILURE)
+        if (next == null) escalate(c,"TOOL_FAILURE",actor);
+    }
+    /**
+     * AX-ROUTE R2·R4 이관: 자동 행동을 막고 다음 책임자·응답 기한을 정한 뒤 SYSTEM 기록과 CONVERSATION_ESCALATED를 남긴다.
+     * 같은 사유로 이미 넘어간 Case에는 기록을 겹쳐 남기지 않는다. 종료된 Case는 바꾸지 않는다.
+     */
+    private void escalate(Map<String,Object> c,String reasonCode,Actor actor) {
+        long org=actor.organizationId(), caseId=number(c,"conversation_id");
+        int changed=db.update("""
+            UPDATE conversations SET automation_mode='HUMAN_ONLY', auto_reply_blocked=TRUE, handoff_reason=?,
+                next_actor=CASE WHEN assigned_user_id IS NULL THEN 'TEAM_LEAD' ELSE 'AGENT' END,
+                next_response_due_at=?, version=version+1, updated_at=CURRENT_TIMESTAMP
+            WHERE organization_id=? AND id=? AND status<>'CLOSED' AND handoff_reason IS DISTINCT FROM ?
+            """,reasonCode,Timestamp.from(businessTime.firstHumanResponseDueAt(org,Instant.now())),org,caseId,reasonCode);
+        if (changed != 1) return;
+        db.update("INSERT INTO messages(organization_id,conversation_id,sender_type,sender_id,generated_by,is_internal,body) VALUES(?,?,'SYSTEM',NULL,'HUMAN',TRUE,?)",
+                org,caseId,"사람 응답 필요: "+reasonCode+" (취소 Task #"+number(c,"task_id")+")");
+        events.record(org,caseId,"CONVERSATION_ESCALATED","conversation.escalated",actor,reasonCode,
+                Map.of("reasonCode",reasonCode,"taskId",number(c,"task_id")));
     }
     private void succeed(Map<String,Object> c,Actor actor) {
         long org=actor.organizationId(),order=number(c,"order_id"),task=number(c,"task_id");

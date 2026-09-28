@@ -196,6 +196,8 @@ class CancellationIntegrationTest {
             assertThat(failed.attempts()).isEqualTo(i);
             assertThat(failed.taskStatus()).isEqualTo("FAILED");
             assertThat(failed.errorCode()).isEqualTo("MOCK_TIMEOUT_BEFORE_APPLY");
+            // 재시도가 남아 있는 동안은 실패로 넘기지 않는다
+            if (i < 3) assertThat(handoff()).isNull();
             service.run(1,v.taskId(),1L);
             assertThat(calls()).isEqualTo(i);
             due(v.taskId());
@@ -204,6 +206,8 @@ class CancellationIntegrationTest {
         assertThat(calls()).isEqualTo(3);
         assertThat(state()).isEqualTo("PAID");
         assertThat(service.dueTasks()).isEmpty();
+        assertThat(handoff()).isEqualTo("TOOL_FAILURE"); // AX-ROUTE: 재시도 한도 도달은 Tool 실패 이관
+        assertThat(escalations()).isEqualTo(1);
     }
 
     @Test void transientFailureRecoversFromDurableDueTask() {
@@ -215,6 +219,7 @@ class CancellationIntegrationTest {
         new CancellationWorker(service).poll();
         assertThat(service.run(1,v.taskId(),1L).taskStatus()).isEqualTo("SUCCEEDED");
         assertThat(calls()).isEqualTo(2);
+        assertThat(handoff()).isNull(); // 회복된 일시 실패는 사람에게 넘기지 않는다
     }
 
     @Test void permanentFailureIsNotRetried() {
@@ -223,6 +228,9 @@ class CancellationIntegrationTest {
         for(int i=0;i<3;i++) service.run(1,v.taskId(),1L);
         assertThat(calls()).isEqualTo(1);
         assertThat(state()).isEqualTo("PAID");
+        assertThat(handoff()).isEqualTo("TOOL_FAILURE");
+        assertThat(escalations()).isEqualTo(1); // 같은 실패를 다시 조회해도 이관 기록을 겹쳐 남기지 않는다
+        assertThat(db.queryForObject("SELECT count(*) FROM messages WHERE conversation_id=? AND sender_type='SYSTEM' AND body LIKE '%TOOL_FAILURE%'",Integer.class,caseId)).isEqualTo(1);
     }
 
     @Test void responseLossIsReconciledWithoutSecondCancel() {
@@ -288,6 +296,9 @@ class CancellationIntegrationTest {
         new CancellationWorker(service).poll();
         assertThat(service.run(1,v.taskId(),1L).approvalStatus()).isEqualTo("EXPIRED");
         assertThat(calls()).isZero();
+        assertThat(handoff()).isEqualTo("APPROVAL_EXPIRED"); // 만료 승인은 실행하지 않고 이관한다
+        assertThat(db.queryForObject("SELECT automation_mode FROM conversations WHERE id=?",String.class,caseId)).isEqualTo("HUMAN_ONLY");
+        assertThat(db.queryForObject("SELECT count(*) FROM outbox_events WHERE event_type='conversation.escalated'",Integer.class)).isEqualTo(1);
     }
 
     @Test void databaseRejectsMutatingApprovalEvidenceAndSkippingTaskStates() {
@@ -315,6 +326,8 @@ class CancellationIntegrationTest {
     private CancellationService.View approve() {
         var v=request(); return service.decide(1,1,v.approvalId(),"APPROVED","Verified");
     }
+    private String handoff() { return db.queryForObject("SELECT handoff_reason FROM conversations WHERE id=?",String.class,caseId); }
+    private int escalations() { return db.queryForObject("SELECT count(*) FROM audit_events WHERE event_type='CONVERSATION_ESCALATED'",Integer.class); }
     private void fault(String mode) { db.update("UPDATE mock_commerce_orders SET fault_mode=? WHERE order_id=1",mode); }
     private void due(long task) { db.update("UPDATE task_runs SET next_attempt_at=CURRENT_TIMESTAMP-INTERVAL '1 second' WHERE id=?",task); }
     private String state() { return db.queryForObject("SELECT status FROM orders WHERE id=1",String.class); }

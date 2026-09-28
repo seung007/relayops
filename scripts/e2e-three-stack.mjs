@@ -262,7 +262,10 @@ const scenarios = [
     const tools = one(`SELECT count(*) FROM tool_executions e JOIN cancellation_claims c ON c.task_id=e.task_id WHERE c.order_id=${orderId}`);
     expect(Number(task[1]) === 3 && orderState(orderId).calls === 3, `시도 ${task[1]}, 호출 ${orderState(orderId).calls}`);
     expect(task[2] !== "", "오류 코드 없음");
-    return `${task[0]} 시도 ${task[1]} 오류 ${task[2]}, Tool 기록 ${tools}`;
+    // AX-ROUTE: 재시도 한도에 도달한 Tool 실패는 TOOL_FAILURE로 사람에게 넘긴다
+    const handoff = one(`SELECT coalesce(handoff_reason,'') FROM conversations WHERE id=${caseId}`);
+    expect(handoff === "TOOL_FAILURE", `이관 사유 ${handoff}`);
+    return `${task[0]} 시도 ${task[1]} 오류 ${task[2]}, Tool 기록 ${tools}, ${handoff} 이관`;
   }],
   ["FR-104·105", "상담 보조: 이관·승인 Case의 콘솔 상세에 사유·근거·거래 변경·요약·다음 행동·초안, 고객 API 미노출, 자동 전송 없음", async () => {
     // 사람 연결 요청 → 이관. 초안은 상담사 화면에만 있고 고객에게 나가지 않는다
