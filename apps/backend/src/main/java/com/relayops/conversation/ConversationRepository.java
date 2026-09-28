@@ -399,6 +399,7 @@ public class ConversationRepository {
                         SELECT c.id, c.customer_id, cu.name AS customer_name, c.subject, c.status,
                                c.priority, c.assigned_user_id, u.display_name AS assignee_name,
                                c.next_actor, c.next_response_due_at, c.handoff_reason,
+                               c.status = 'IN_PROGRESS' AND c.next_response_due_at < CURRENT_TIMESTAMP AS response_overdue,
                                latest_analysis.intent,
                                COALESCE(latest_message.id, 0) > COALESCE(cr.last_read_message_id, 0) AS unread,
                                c.status = 'IN_PROGRESS' AND (
@@ -472,6 +473,7 @@ public class ConversationRepository {
                         rs.getString("priority"), rs.getObject("assigned_user_id", Long.class),
                         rs.getString("assignee_name"), rs.getString("next_actor"),
                         rs.getTimestamp("next_response_due_at") == null ? null : rs.getTimestamp("next_response_due_at").toInstant(),
+                        rs.getBoolean("response_overdue"),
                         rs.getString("handoff_reason"), rs.getString("intent"), rs.getBoolean("unread"),
                         rs.getBoolean("response_required"), rs.getBoolean("ai_processing"),
                         rs.getBoolean("approval_pending"), rs.getString("approval_authority"),

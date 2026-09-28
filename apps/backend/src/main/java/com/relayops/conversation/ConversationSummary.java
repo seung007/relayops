@@ -13,6 +13,7 @@ public record ConversationSummary(
         String assigneeName,
         String nextActor,
         Instant nextResponseDueAt,
+        boolean responseOverdue,
         String handoffReason,
         String intent,
         boolean unread,

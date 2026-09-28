@@ -4,6 +4,11 @@
 
 ## Unreleased
 
+### 응답 기한 초과 표시 (FR-103 일부)
+
+- 진행 중이고 첫 응답 기한이 지난 Case를 `responseOverdue`로 내려 `사람 응답 필요` Queue 상단에 두고 목록에 `기한 초과` 배지 표시. 나머지 정렬(우선순위·기한)은 유지. 지연 안내 문구·재배정 이력은 기록 방식을 정해야 해 남김.
+- 검증(2026-09-28): Java 87건, web tsc.
+
 ### Tool 실패·승인 만료의 Case 이관 (FR-116, AX-ROUTE R2·R4)
 
 - 지금까지는 감사 이벤트만 남고 Case가 이관되지 않았음. Tool 영구 실패·결과 미확인·재시도 한도 도달은 `TOOL_FAILURE`, 승인 만료는 `APPROVAL_EXPIRED`로 이관: 자동 행동 차단(`HUMAN_ONLY`), 다음 책임자·첫 응답 기한, SYSTEM 기록, `CONVERSATION_ESCALATED` Audit·`conversation.escalated` Outbox. 재시도가 남은 실패는 이관하지 않고, 같은 사유로 이미 넘어간 Case에는 기록을 겹치지 않음.

@@ -99,7 +99,7 @@ function QueuePanel({ data, queue, setQueue, type, setType, selected, setSelecte
       {cases.map(item => <button key={item.id} onClick={() => setSelected(item.id)} className={`case-row ${selected === item.id ? "selected" : ""}`}>
         <span className="case-top"><strong>{item.customerName}</strong><time>{time(item.updatedAt)}</time></span>
         <span className="case-subject">{item.subject}</span>
-        <span className="case-meta"><StatusPill status={item.status} />{item.responseRequired && <i>응답 필요</i>}{item.approvalAuthority && <i>{item.approvalAuthority === "AGENT" ? "상담사 실행 확인" : "팀장 예외 승인"}</i>}{item.unread && <em aria-label="안 읽음" />}</span>
+        <span className="case-meta"><StatusPill status={item.status} />{item.responseOverdue && <i className="overdue">기한 초과</i>}{item.responseRequired && <i>응답 필요</i>}{item.approvalAuthority && <i>{item.approvalAuthority === "AGENT" ? "상담사 실행 확인" : "팀장 예외 승인"}</i>}{item.unread && <em aria-label="안 읽음" />}</span>
       </button>)}
       {!cases.length && <div className="empty-small">이 상담함에는 Case가 없습니다.</div>}
     </div>

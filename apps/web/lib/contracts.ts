@@ -56,6 +56,7 @@ export type Summary = {
   assigneeName?: string;
   nextActor: string;
   nextResponseDueAt?: string;
+  responseOverdue: boolean;
   handoffReason?: string;
   intent?: string;
   unread: boolean;

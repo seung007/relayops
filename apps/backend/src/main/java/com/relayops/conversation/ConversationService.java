@@ -451,6 +451,10 @@ public class ConversationService {
             return matched.stream().sorted(Comparator.comparing(ConversationSummary::approvalRequestedAt,
                     Comparator.nullsLast(Comparator.naturalOrder()))).toList();
         }
+        // FR-103: 응답 기한이 지난 Case를 사람 응답 필요 상단에 둔다. 나머지 순서(우선순위·기한)는 유지한다
+        if (queue == QueueKey.HUMAN_RESPONSE_REQUIRED) {
+            return matched.stream().sorted(Comparator.comparing(item -> !item.responseOverdue())).toList();
+        }
         return matched;
     }
 

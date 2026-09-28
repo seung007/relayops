@@ -58,6 +58,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 .case-subject { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; }
 .case-meta { display: flex; align-items: center; gap: 6px; font-size: 11px; }
 .case-meta i { font-style: normal; color: var(--red); font-weight: 700; }
+.case-meta i.overdue { padding: 1px 6px; border-radius: 3px; background: var(--red); color: white; }
 .case-meta em { width: 7px; height: 7px; background: #e14b43; border-radius: 50%; margin-left: auto; }
 .status { display: inline-flex; align-items: center; min-height: 22px; padding: 2px 7px; border-radius: 4px; font-size: 11px; font-weight: 800; background: #edf1ef; color: #4c5852; white-space: nowrap; }
 .status-in_progress { background: #e8f4ee; color: #206646; }

@@ -316,6 +316,23 @@ class ConversationLedgerIntegrationTest {
     }
 
     @Test
+    void overdueCasesComeFirstInHumanResponseQueue() throws Exception { // FR-103
+        long onTime = createCase();
+        long overdue = createCase();
+        jdbc.update("UPDATE conversations SET priority='HIGH', next_response_due_at=CURRENT_TIMESTAMP + INTERVAL '1 hour' WHERE id=?", onTime);
+        jdbc.update("UPDATE conversations SET priority='NORMAL', next_response_due_at=CURRENT_TIMESTAMP - INTERVAL '5 minutes' WHERE id=?", overdue);
+
+        mvc.perform(get("/api/console/bootstrap")
+                        .header("X-Organization-Id", 1).header("X-Actor-Id", 1)
+                        .param("queue", "HUMAN_RESPONSE_REQUIRED"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.conversations[0].id").value(overdue))
+                .andExpect(jsonPath("$.conversations[0].responseOverdue").value(true))
+                .andExpect(jsonPath("$.conversations[1].id").value(onTime))
+                .andExpect(jsonPath("$.conversations[1].responseOverdue").value(false));
+    }
+
+    @Test
     void inquiryTypeFilterCombinesWithQueues() throws Exception { // FR-119
         long shipping = createCase();
         long cancellation = createCase();
