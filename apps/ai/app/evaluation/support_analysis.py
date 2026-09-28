@@ -34,7 +34,7 @@ ORDER_FIELDS = ("orderNumber", "status", "paymentStatus", "financialStatus", "fu
 
 
 class QuotaExceeded(Exception):
-    """호출 한도 초과. 사례 결과가 아니라 실행 환경의 제약이다."""
+    """호출 한도 초과나 네트워크 연결 실패. 사례 결과가 아니라 실행 환경의 문제다."""
 
 
 def to_request(case: dict[str, Any]) -> tuple[AnalyzeRequest, list[Evidence]]:
@@ -66,8 +66,12 @@ def to_request(case: dict[str, Any]) -> tuple[AnalyzeRequest, list[Evidence]]:
 
 
 def _is_quota(error: Exception) -> bool:
+    # 한도 초과, 연결 실패(DNS·접속 거부), Google 쪽 과부하(503)·마감 초과(504)는 모델의 답이 아니므로
+    # 기록하지 않고 멈춘다. 틀린 답·형식 위반·내용 검사 실패만 사례 결과로 남긴다.
     text = f"{type(error).__name__} {error}"
-    return "RESOURCE_EXHAUSTED" in text or "RateLimit" in text or " 429" in text
+    return any(marker in text for marker in (
+        "RESOURCE_EXHAUSTED", "RateLimit", " 429", "ConnectError", "getaddrinfo", "ConnectionRefused",
+        "UNAVAILABLE", "DEADLINE_EXCEEDED", " 503", " 504"))
 
 
 def evaluate_case(provider: Any, case: dict[str, Any]) -> dict[str, Any]:
