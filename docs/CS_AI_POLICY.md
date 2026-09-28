@@ -160,6 +160,8 @@
 
 유형별 상세(플랫폼별 처리 방식, 조문)는 근거 엑셀의 유형별대응·분쟁단계 시트를 따름.
 
+**구현 위치:** 이 표는 `apps/backend/src/main/resources/config/agent-reference-knowledge.yaml`로 옮겨 상담사 화면의 AI 상담 보조 영역에 표시함. `분쟁 확대 전체`는 `LEGAL_REVIEW_REQUIRED` 이관에 붙임(ADR-048). 문구는 이 절이 원본이며, 고칠 때는 여기를 먼저 고치고 YAML을 맞춤.
+
 ---
 
 ## 5. 검증 방법 [계획]

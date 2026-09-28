@@ -203,7 +203,10 @@ class ConversationLedgerIntegrationTest {
                         .content("{\"resolved\":false,\"reason\":\"배송 위치가 다릅니다.\"}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.conversation.status").value("IN_PROGRESS"))
-                .andExpect(jsonPath("$.conversation.autoReplyBlocked").value(true));
+                // 자동 답변 차단은 내부 상태라 고객 응답에는 싣지 않고 원장에서 확인한다 (DOMAIN 5-1)
+                .andExpect(jsonPath("$.conversation.autoReplyBlocked").doesNotExist());
+        assertThat(jdbc.queryForObject("SELECT auto_reply_blocked FROM conversations WHERE id=?", Boolean.class, caseId))
+                .isTrue();
     }
 
     @Test

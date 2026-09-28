@@ -50,7 +50,17 @@ const console_ = (actor) => ({
   decide: (approvalId, decision) => call("POST", `/console/approvals/${approvalId}/decision`, { "X-Actor-Id": String(actor) },
     { decision, reason: decision === "APPROVED" ? "정책과 주문 상태 확인" : "E2E 거절 사유" }),
   reconcile: (taskId) => call("POST", `/console/task-runs/${taskId}/reconcile`, { "X-Actor-Id": String(actor) }),
+  detail: (caseId) => call("GET", `/console/conversations/${caseId}`, { "X-Actor-Id": String(actor) }),
 });
+
+// DOMAIN 5-1: 고객 API에는 이관 사유 코드·자동화 상태·상담 보조·상담사 신원이 없어야 한다.
+const CUSTOMER_HIDDEN = ["agentAssist", "handoffReason", "reasonCode", "automationMode", "autoReplyBlocked",
+  "nextActor", "assignedUserId", "senderId", "analysisRunId", "draftResponse", "pendingTransactions", "requiredAuthority"];
+function expectCustomerSafe(detailJson, extra = []) {
+  const text = JSON.stringify(detailJson);
+  const leaked = [...CUSTOMER_HIDDEN, ...extra].filter((word) => word && text.includes(word));
+  expect(leaked.length === 0, `고객 API 노출: ${leaked.join(", ")}`);
+}
 
 async function waitFor(label, check, timeoutMs = 20000) {
   const started = Date.now();
@@ -130,6 +140,7 @@ const scenarios = [
     const detail = await customer(customerId).detail(caseId);
     expect(detail.json.messages.some((m) => m.generatedBy === "AI" && !m.internal), "고객 화면에 AI 답변 없음");
     expect(!detail.json.messages.some((m) => m.internal), "고객 화면에 내부 메모 노출");
+    expectCustomerSafe(detail.json);
     const resolved = await customer(customerId).resolve(caseId, true);
     expect(resolved.status === 200, `해결 확인 실패 ${resolved.status}`);
     const row = caseRow(caseId);
@@ -245,6 +256,32 @@ const scenarios = [
     expect(task[2] !== "", "오류 코드 없음");
     return `${task[0]} 시도 ${task[1]} 오류 ${task[2]}, Tool 기록 ${tools}`;
   }],
+  ["FR-104·105", "상담 보조: 이관·승인 Case의 콘솔 상세에 사유·근거·거래 변경·요약·다음 행동·초안, 고객 API 미노출, 자동 전송 없음", async () => {
+    // 사람 연결 요청 → 이관. 초안은 상담사 화면에만 있고 고객에게 나가지 않는다
+    const f = fixture("f104");
+    const created = await customer(f.customerId).create("상담사 연결해 주세요. 주문한 상품 언제 발송되나요?");
+    const handoffCase = created.json.conversation.id;
+    const handoff = await waitFor("이관 기록", () => { const r = latestRun(handoffCase); return r?.disposition === "HANDOFF" && r; });
+    expect(handoff.reason === "HUMAN_REQUESTED", `이관 사유 ${handoff.reason}`);
+    const assist = (await console_(MANAGER).detail(handoffCase)).json.agentAssist;
+    expect(assist?.reasonCode === "HUMAN_REQUESTED", `상담 보조 이관 사유 ${assist?.reasonCode}`);
+    expect(assist.summary && assist.recommendedAction, "요약·다음 행동 추천 없음");
+    expect(Array.isArray(assist.evidence) && Array.isArray(assist.uncertainties) && Array.isArray(assist.referenceKnowledge),
+      "근거·불확실한 지점·참고 지식 목록 없음");
+    expect(assist.draftResponse || assist.draftUnavailableReason, "초안 또는 초안 없음 사유가 없음");
+    expect(aiPublicCount(handoffCase) === 0, "이관 Case에 AI 답변이 자동 전송됨");
+    const customerView = await customer(f.customerId).detail(handoffCase);
+    expectCustomerSafe(customerView.json, [assist.summary, assist.draftResponse]);
+
+    // 표준 전체 취소 → 변경될 거래 상태와 담당 상담사 실행 확인
+    const c = await cancellationRequested("f105", 30000);
+    const cancelAssist = (await console_(MANAGER).detail(c.caseId)).json.agentAssist;
+    const tx = cancelAssist?.pendingTransactions?.[0];
+    expect(cancelAssist?.route === "R3_APPROVAL" && tx?.requiredAuthority === "AGENT", `거래 ${cancelAssist?.route} ${tx?.requiredAuthority}`);
+    expect(tx.changes.some((x) => x.target === "ORDER" && x.from === "PAID" && x.to === "CANCELED"), JSON.stringify(tx.changes));
+    expectCustomerSafe((await customer(c.customerId).detail(c.caseId)).json, [cancelAssist.summary]);
+    return `이관 Case ${handoffCase}(초안 ${assist.draftResponse ? "있음" : "없음"}, 불확실 ${assist.uncertainties.length}), 취소 Case ${c.caseId} ORDER PAID→CANCELED, 고객 API 미노출`;
+  }],
   ["FR-108·113", "문의 → Case → AI 분석 연결, 실행별 원장(Provider·모델·프롬프트·요약·스냅샷)", async () => {
     const { caseId } = await autoAnswered("f108");
     const [provider, model, prompt, summary, snapshot, duration] = sql(`SELECT provider, model, prompt_version, summary,
@@ -291,7 +328,11 @@ const scenarios = [
     expect(analysis.disposition === "FAILURE" || analysis.reason === "PROVIDER_FAILURE", `${analysis.disposition} ${analysis.reason}`);
     expect(analysis.failureStage === "PROVIDER", `실패 단계 ${analysis.failureStage}`);
     expect(aiPublicCount(caseId) === 0 && orderState(f.orderId).calls === 0, "실패 후 답변 또는 거래 변경");
-    return `Case ${caseId} ${analysis.reason} (${analysis.failureStage})`;
+    // R4 상담 보조는 초안 없이 확인된 맥락과 실패 사유만 준다
+    const assist = (await console_(MANAGER).detail(caseId)).json.agentAssist;
+    expect(assist?.route === "R4_FAILURE" && !assist.draftResponse && !assist.summary, `R4 상담 보조 ${JSON.stringify(assist)}`);
+    expect(assist.orderFacts?.orderId === f.orderId, "확인된 주문 맥락 없음");
+    return `Case ${caseId} ${analysis.reason} (${analysis.failureStage}), 상담 보조 초안 없음`;
   }, { manual: true }],
 ];
 

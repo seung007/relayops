@@ -5,11 +5,11 @@ import {
   MessageSquareText, Package, Pencil, RefreshCw, Search, Send, ShieldCheck,
   Star, Trash2, UserRound, UsersRound, X,
 } from "lucide-react";
-import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
+import { FormEvent, ReactNode, useCallback, useEffect, useMemo, useState } from "react";
 import { api, setConsoleActor } from "@/lib/api";
 import type {
-  Cancellation, ConsoleBootstrap, ConversationDetail, CustomerBootstrap,
-  Member, Message, QueueKey, Summary,
+  AgentAssist, Cancellation, ConsoleBootstrap, ConversationDetail, CustomerBootstrap, CustomerDetail,
+  CustomerMessage, Member, Message, QueueKey,
 } from "@/lib/contracts";
 
 const queues: Array<{ key: QueueKey; label: string }> = [
@@ -93,7 +93,7 @@ function MessageBubble({ message, actorId, onChanged }: { message: Message; acto
   async function save() { onChanged(await api.editMessage(message.id, body)); setEditing(false); }
   return <article className={`message ${message.senderType.toLowerCase()} ${message.internal ? "internal" : ""}`}>
     <div className="message-label">
-      <strong>{message.senderType === "CUSTOMER" ? "고객" : message.generatedBy === "AI" ? "AI 자동 응답" : message.senderType === "SYSTEM" ? "시스템" : "상담사"}</strong>
+      <strong>{message.senderType === "CUSTOMER" ? "고객" : message.generatedBy === "AI" ? "AI 답변" : message.senderType === "SYSTEM" ? "시스템" : "상담사"}</strong>
       <time>{time(message.createdAt)}</time>{message.editedAt && <span>수정됨</span>}
       {mine && <button title="메시지 수정" onClick={() => setEditing(true)}><Pencil size={14} /></button>}
       {canDelete && <button title="메시지 삭제" onClick={async () => { if (confirm("메시지를 삭제할까요? 이력은 감사 로그에 남습니다.")) onChanged(await api.deleteMessage(message.id)); }}><Trash2 size={14} /></button>}
@@ -103,9 +103,23 @@ function MessageBubble({ message, actorId, onChanged }: { message: Message; acto
   </article>;
 }
 
-function ConversationPanel({ detail, actorId, onChanged, className = "" }: { detail: ConversationDetail | null; actorId: number; onChanged: (d: ConversationDetail) => void; className?: string }) {
+// 고객 화면 작성자 표시는 용어집 6절 대응표를 따른다. AI가 쓴 답변을 사람이 쓴 것처럼 보이게 하지 않는다.
+function CustomerMessageBubble({ message }: { message: CustomerMessage }) {
+  const author = message.senderType === "CUSTOMER" ? "나" : message.generatedBy === "AI" ? "AI 답변" : "상담 담당";
+  return <article className={`message ${message.senderType.toLowerCase()}`}>
+    <div className="message-label"><strong>{author}</strong><time>{time(message.createdAt)}</time>{message.editedAt && <span>수정됨</span>}</div>
+    <div className="bubble">{message.body}</div>
+  </article>;
+}
+
+function ConversationPanel({ detail, actorId, onChanged, insert, className = "" }: {
+  detail: ConversationDetail | null; actorId: number; onChanged: (d: ConversationDetail) => void;
+  insert?: { text: string; nonce: number }; className?: string;
+}) {
   const [body, setBody] = useState("");
   const [internal, setInternal] = useState(false);
+  // 초안 넣기는 입력창만 채운다. 전송은 상담사가 고친 뒤 직접 한다 (FR-105)
+  useEffect(() => { if (insert) { setBody(insert.text); setInternal(false); } }, [insert]);
   if (!detail) return <main className={`conversation-panel empty ${className}`}><MessageSquareText /><strong>상담을 선택하세요</strong><span>Case의 대화와 처리 상태를 확인할 수 있습니다.</span></main>;
   const c = detail.conversation;
   async function submit(event: FormEvent) {
@@ -129,9 +143,108 @@ function ConversationPanel({ detail, actorId, onChanged, className = "" }: { det
   </main>;
 }
 
-function ContextPanel({ detail, data, changed, reload, className = "" }: {
+// 용어집 3절 이관 사유 코드. 코드는 그대로 두고 상황을 옆에 적는다.
+const reasonLabel: Record<string, string> = {
+  NO_POLICY_EVIDENCE: "승인·시행 중 정책 근거 없음", LOW_CONFIDENCE: "확신도 임계값 미달",
+  UNCLASSIFIED: "의도가 기타이거나 분류 불가", MISSING_CONTEXT: "고객·주문 특정 실패",
+  INVALID_AI_OUTPUT: "AI 응답 계약 위반", PROVIDER_FAILURE: "AI 서비스 오류·시간 초과",
+  TOOL_FAILURE: "Tool 영구 실패 또는 결과 미확인", APPROVAL_EXPIRED: "승인 유효기간 경과",
+  PERMISSION_DENIED: "행위자 권한 없음", CUSTOMER_REJECTED_RESOLUTION: "고객이 해결되지 않음 선택",
+  AUTO_REPLY_LIMIT_REACHED: "자동 답변 상한 초과", AUTO_REPLY_SEND_FAILED: "자동 답변 전송 실패",
+  HUMAN_REQUESTED: "고객이 상담사 연결을 요청", REPEATED_WITHOUT_PROGRESS: "같은 의도 반복, 새 정보 없음",
+  AUTO_REPLY_NOT_LANDING: "자동 답변 뒤 고객 회신 반복", NEGATIVE_SENTIMENT: "모욕·위협 또는 회복 뒤 부정 반응 지속",
+  LEGAL_REVIEW_REQUIRED: "기관·절차 표현과 법적 행동 의사", AUTOMATION_EXCLUDED_CUSTOMER: "자동 전송 제외 고객",
+  HUMAN_JUDGMENT_REQUIRED: "유형상 사람 판정 필요", CONTEXT_CHANGED: "분석 뒤 맥락 변경",
+};
+const failureStageLabel: Record<string, string> = {
+  PROVIDER: "AI 서비스 오류", SCHEMA: "응답 형식 오류", CONTENT: "답변 내용 검사 실패", CALL_CONTRACT: "호출 계약 오류",
+};
+const targetLabel: Record<string, string> = { ORDER: "주문", PAYMENT: "결제", FULFILLMENT: "출고" };
+const factLabel: Record<string, string> = {
+  PAID: "결제 완료", REFUNDED: "환불", CANCELED: "취소됨", READY: "출고 준비", SHIPPED: "출고됨", DELIVERED: "배송 완료",
+};
+
+// 다음 행동은 답변·실행 확인·예외 승인 요청·고객 대기 중 하나로 보여준다 (설계서 v4 5절). 실제 권한은 Java가 정한 값이다.
+function nextActionLabel(assist: AgentAssist) {
+  const authority = assist.pendingTransactions[0]?.requiredAuthority;
+  switch (assist.recommendedAction) {
+    case "ANSWER_WITH_ORDER_STATUS": return "답변: 확인된 주문 상태 안내";
+    case "ANSWER_WITH_POLICY": return "답변: 정책 안내";
+    case "ASK_CUSTOMER_INFO": return "고객 대기: 식별 정보 요청";
+    case "REQUEST_CANCELLATION_APPROVAL":
+      return authority === "MANAGER" ? "예외 승인 요청: 팀장 결정" : authority === "AGENT" ? "실행 확인: 표준 전체 취소" : "실행 확인 또는 예외 승인 요청";
+    case "ESCALATE": return "답변: 사람 판단 뒤 안내";
+    default: return assist.recommendedAction ?? "";
+  }
+}
+
+function AssistBlock({ title, children }: { title: string; children: ReactNode }) {
+  return <li><h3>{title}</h3>{children}</li>;
+}
+
+// 표시 순서: 이관 사유 → 근거 → 변경될 거래 상태 → 불확실한 지점 → 요약 → 다음 행동 추천 → 참고 지식 → 답변 초안
+// 긴 생성문보다 판단에 필요한 사실을 먼저 둔다 (DOMAIN 7절 원칙 6). R4는 확인된 맥락과 실패 사유만 온다.
+function AgentAssistSection({ assist, canInsert, onInsertDraft }: { assist: AgentAssist; canInsert: boolean; onInsertDraft: (text: string) => void }) {
+  const order = assist.orderFacts;
+  const reason = assist.reasonCode
+    ? `${assist.reasonCode} · ${reasonLabel[assist.reasonCode] ?? ""}`
+    : assist.route === "R3_APPROVAL" ? "거래 변경: 사람 결정 필요" : assist.route;
+  return <section className="context-section assist" aria-label="AI 상담 보조"><h2><Bot size={16} /> AI 상담 보조</h2>
+    <ol className="assist-list">
+      <AssistBlock title="이관 사유">
+        <p className="assist-reason">{reason}</p>
+        {assist.failureStage && <p className="muted">실패 단계: {failureStageLabel[assist.failureStage] ?? assist.failureStage}</p>}
+        {assist.csType && <p className="muted">문의 유형 제안: {assist.csType}{assist.csTypeName ? ` ${assist.csTypeName}` : ""}</p>}
+      </AssistBlock>
+      <AssistBlock title="근거">
+        {order ? <dl className="assist-facts">
+          <dt>주문</dt><dd>{order.orderNumber} · {Number(order.amount).toLocaleString()}원 · {factLabel[order.orderStatus] ?? order.orderStatus}</dd>
+          {order.paymentStatus && <><dt>결제</dt><dd>{factLabel[order.paymentStatus] ?? order.paymentStatus}</dd></>}
+          {order.fulfillmentStatus && <><dt>출고</dt><dd>{factLabel[order.fulfillmentStatus] ?? order.fulfillmentStatus}{order.expectedShipDate ? ` · 발송 예정 ${order.expectedShipDate}` : ""}{order.carrier ? ` · ${order.carrier}` : ""}{order.trackingNumber ? ` ${order.trackingNumber}` : ""}</dd></>}
+        </dl> : <p className="muted">확인된 주문 사실 없음</p>}
+        {assist.evidence.map(item => <div className="assist-evidence" key={`${item.policyVersionId}-${item.sourceRef}`}>
+          <strong>{item.policyCode ?? `정책 #${item.policyId}`} v{item.version} · {item.title}</strong>
+          {!item.currentlyValid && <em>현재 원본과 다름</em>}
+          <blockquote>{item.excerpt}</blockquote>
+        </div>)}
+        {assist.route !== "R4_FAILURE" && !assist.evidence.length && <p className="muted">인용한 정책 없음</p>}
+      </AssistBlock>
+      <AssistBlock title="변경될 거래 상태">
+        {assist.pendingTransactions.length ? assist.pendingTransactions.map(tx => <div key={tx.approvalId} className="assist-transaction">
+          <strong>전체 주문 취소 · {tx.orderNumber} · {Number(tx.amount).toLocaleString()}원</strong>
+          <span>{tx.requiredAuthority === "MANAGER" ? "팀장 예외 승인" : "담당 상담사 실행 확인"} · {tx.approvalStatus === "PENDING" ? "결정 대기" : "실행 대기"}</span>
+          <ul>{tx.changes.map(change => <li key={change.target}>{targetLabel[change.target]}: {factLabel[change.from ?? ""] ?? change.from ?? "없음"} → {factLabel[change.to] ?? change.to}</li>)}</ul>
+        </div>) : <p className="muted">대기 중인 거래 변경 없음</p>}
+      </AssistBlock>
+      <AssistBlock title="불확실한 지점">
+        {assist.uncertainties.length ? <ul className="assist-uncertain">{assist.uncertainties.map(item => <li key={item.code}>{item.detail}</li>)}</ul>
+          : <p className="muted">원장에서 확인하지 못한 값 없음</p>}
+      </AssistBlock>
+      {assist.summary && <AssistBlock title="상담 요약"><p>{assist.summary}</p><p className="muted">요약은 원문을 대신하지 않음. 대화 창의 고객 메시지와 대조</p></AssistBlock>}
+      {assist.recommendedAction && <AssistBlock title="다음 행동 추천"><p className="assist-next">{nextActionLabel(assist)}</p></AssistBlock>}
+      {assist.referenceKnowledge.length > 0 && <AssistBlock title="상담사 참고 지식">
+        {assist.referenceKnowledge.map(item => <dl key={item.id} className="assist-facts">
+          <dt>유형 묶음</dt><dd>{item.name}{item.csTypes.length ? ` (${item.csTypes.join("·")})` : ""}</dd>
+          <dt>확인할 증빙</dt><dd>{item.evidence}</dd>
+          <dt>기준</dt><dd>{item.standard}</dd>
+          <dt>다음 절차</dt><dd>{item.nextSteps}</dd>
+        </dl>)}
+        <p className="muted">고객에게 보내지 않음. 조항 번호·권리 판정을 답변에 넣지 않음</p>
+      </AssistBlock>}
+      <AssistBlock title="답변 초안">
+        {assist.draftResponse ? <>
+          <p className="assist-draft">{assist.draftResponse}</p>
+          {canInsert && <button type="button" onClick={() => onInsertDraft(assist.draftResponse ?? "")}>초안 넣기</button>}
+          <p className="muted">입력창만 채움. 고쳐서 직접 전송</p>
+        </> : <p className="muted">{assist.draftUnavailableReason ?? "초안 없음"}</p>}
+      </AssistBlock>
+    </ol>
+  </section>;
+}
+
+function ContextPanel({ detail, data, changed, reload, onInsertDraft, className = "" }: {
   detail: ConversationDetail | null; data: ConsoleBootstrap | null;
-  changed: (d: ConversationDetail) => void; reload: () => void; className?: string;
+  changed: (d: ConversationDetail) => void; reload: () => void; onInsertDraft: (text: string) => void; className?: string;
 }) {
   if (!detail) return <aside className={`context-panel empty ${className}`}><ShieldCheck /><strong>업무 맥락</strong><span>주문, 정책과 승인 업무가 여기에 표시됩니다.</span></aside>;
   const c = detail.conversation;
@@ -153,7 +266,9 @@ function ContextPanel({ detail, data, changed, reload, className = "" }: {
         {c.status === "SNOOZED" && <button onClick={() => updateStatus("IN_PROGRESS")}>상담 재개</button>}
       </div>
     </section>
-    {c.handoffReason && <section className="context-section warning"><h2>사람 이관</h2><p>{c.handoffReason}</p></section>}
+    {detail.agentAssist
+      ? <AgentAssistSection assist={detail.agentAssist} canInsert={c.status !== "CLOSED"} onInsertDraft={onInsertDraft} />
+      : c.handoffReason && <section className="context-section warning"><h2>사람 이관</h2><p>{c.handoffReason} · {reasonLabel[c.handoffReason] ?? ""}</p></section>}
     <section className="context-section"><h2>주문 정보</h2>
       {(commerce?.orders ?? []).map(order => <div className="order-line" key={String(order.id)}><Package size={18} /><div><strong>{String(order.order_number)}</strong><span>{String(order.status)} · {Number(order.amount).toLocaleString()}원</span></div></div>)}
       {!commerce?.orders?.length && <p className="muted">연결된 주문이 없습니다.</p>}
@@ -186,6 +301,7 @@ function ConsoleView({ onError }: { onError: (e: string) => void }) {
   const [data, setData] = useState<ConsoleBootstrap | null>(null);
   const [selected, setSelected] = useState<number>();
   const [detail, setDetail] = useState<ConversationDetail | null>(null);
+  const [draftInsert, setDraftInsert] = useState<{ text: string; nonce: number }>();
   const [mobilePane, setMobilePane] = useState<"list" | "conversation" | "context">("list");
   const [actorId, setActorId] = useState(1);
   const loadList = useCallback(async () => {
@@ -202,15 +318,15 @@ function ConsoleView({ onError }: { onError: (e: string) => void }) {
   return <div className="workspace console-grid">
     <div className="mobile-switcher"><button className={mobilePane === "list" ? "active" : ""} onClick={() => setMobilePane("list")}>목록</button><button className={mobilePane === "conversation" ? "active" : ""} onClick={() => setMobilePane("conversation")}>대화</button><button className={mobilePane === "context" ? "active" : ""} onClick={() => setMobilePane("context")}>업무</button></div>
     <QueuePanel className={mobilePane !== "list" ? "mobile-hidden" : ""} data={data} queue={queue} setQueue={setQueue} selected={selected} setSelected={id => { setSelected(id); setMobilePane("conversation"); }} reload={loadList} actorId={actorId} setActorId={id => { setConsoleActor(id); setActorId(id); }} />
-    <ConversationPanel className={mobilePane !== "conversation" ? "mobile-hidden" : ""} detail={detail} actorId={data?.currentUser.id ?? 1} onChanged={d => { setDetail({ ...d, commerce: detail?.commerce }); void loadList(); }} />
-    <ContextPanel className={mobilePane !== "context" ? "mobile-hidden" : ""} detail={detail} data={data} changed={d => setDetail({ ...d, commerce: detail?.commerce })} reload={async () => { await loadList(); await loadDetail(); }} />
+    <ConversationPanel className={mobilePane !== "conversation" ? "mobile-hidden" : ""} detail={detail} actorId={data?.currentUser.id ?? 1} insert={draftInsert} onChanged={d => { setDetail({ ...d, commerce: detail?.commerce, agentAssist: detail?.agentAssist }); void loadList(); }} />
+    <ContextPanel className={mobilePane !== "context" ? "mobile-hidden" : ""} detail={detail} data={data} changed={d => setDetail({ ...d, commerce: detail?.commerce, agentAssist: detail?.agentAssist })} reload={async () => { await loadList(); await loadDetail(); }} onInsertDraft={text => { setDraftInsert({ text, nonce: Date.now() }); setMobilePane("conversation"); }} />
   </div>;
 }
 
 function CustomerView({ onError }: { onError: (e: string) => void }) {
   const [data, setData] = useState<CustomerBootstrap | null>(null);
   const [selected, setSelected] = useState<number>();
-  const [detail, setDetail] = useState<ConversationDetail | null>(null);
+  const [detail, setDetail] = useState<CustomerDetail | null>(null);
   const [subject, setSubject] = useState(""); const [message, setMessage] = useState(""); const [reply, setReply] = useState("");
   const [score, setScore] = useState(0); const [sent, setSent] = useState(false);
   const [mobilePane, setMobilePane] = useState<"start" | "detail">("start");
@@ -230,7 +346,7 @@ function CustomerView({ onError }: { onError: (e: string) => void }) {
       {!detail ? <div className="empty"><MessageSquareText /><strong>문의 내용을 선택하세요</strong></div> : <>
         <header className="customer-head"><div><span>문의 #{detail.conversation.id}</span><h1>{detail.conversation.subject}</h1></div><StatusPill status={detail.conversation.status} /></header>
         <div className="customer-progress"><span className="done"><Check />접수</span><i /><span className={detail.conversation.status !== "IN_PROGRESS" ? "done" : "current"}><Bot />처리</span><i /><span className={["RESOLVED", "CLOSED"].includes(detail.conversation.status) ? "done" : ""}><ShieldCheck />해결 확인</span></div>
-        <div className="customer-messages">{detail.messages.filter(m => !m.internal && m.senderType !== "SYSTEM").map(m => <MessageBubble key={m.id} message={m} actorId={-1} onChanged={() => undefined} />)}</div>
+        <div className="customer-messages">{detail.messages.map(m => <CustomerMessageBubble key={m.id} message={m} />)}</div>
         {detail.conversation.status === "IN_PROGRESS" || detail.conversation.status === "SNOOZED" ? <form className="customer-reply" onSubmit={async e => { e.preventDefault(); if (!reply.trim()) return; try { const next = await api.customerMessage(detail.conversation.id, reply); setDetail(next); setReply(""); } catch (error) { onError((error as Error).message); } }}><input value={reply} onChange={e => setReply(e.target.value)} placeholder="추가 내용을 입력하세요" /><button aria-label="메시지 보내기"><Send size={18} /></button></form> : null}
         {detail.conversation.status === "RESOLVED" && <div className="resolution-box"><strong>문의가 해결되었나요?</strong><p>해결 여부를 알려주시면 상담을 정확하게 마무리할 수 있습니다.</p><div><button onClick={async () => { try { setDetail(await api.resolve(detail.conversation.id, false, "추가 확인이 필요합니다.")); await load(); } catch (e) { onError((e as Error).message); } }}>아직 해결되지 않았어요</button><button className="primary" onClick={async () => { try { setDetail(await api.resolve(detail.conversation.id, true)); await load(); } catch (e) { onError((e as Error).message); } }}>해결됐어요</button></div></div>}
         {detail.conversation.status === "CLOSED" && !sent && <div className="satisfaction"><strong>이번 상담은 어떠셨나요?</strong><div>{[1,2,3,4,5].map(value => <button key={value} onClick={() => setScore(value)} className={value <= score ? "active" : ""} aria-label={`${value}점`}><Star size={24} /></button>)}</div><button disabled={!score} onClick={async () => { try { await api.satisfaction(detail.conversation.id, score, ""); setSent(true); } catch (e) { onError((e as Error).message); } }}>평가 보내기</button></div>}

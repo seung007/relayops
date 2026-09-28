@@ -4,6 +4,16 @@
 
 ## Unreleased
 
+### 상담사 화면 AI 상담 보조 영역 (FR-104·FR-105, ADR-048)
+
+- Java `AgentAssistService`: 최신 분석이 이관·승인·실패인 Case의 콘솔 상세(`GET /api/console/conversations/{id}`)에 `agentAssist`를 붙임. 이관 사유·실패 단계, 근거(인용 정책 코드·버전·발췌와 현재 원본 일치 여부, 확인된 주문 사실), 변경될 거래 상태(결정·실행 대기 취소의 주문·결제·출고 전후 값), 불확실한 지점, 요약, 다음 행동 추천, 상담사 참고 지식, 답변 초안. R4와 맥락 변경 이관은 초안·요약 없이 확인된 맥락과 실패 사유만.
+- 불확실한 지점은 AI 추정 없이 Java가 원장에서 계산(주문 미연결·근거 없음·원본 불일치·유형 미분류·확신도 미달·유형별 안내 필수값 누락·맥락 변경·AI 실패). CONTRACTS 4.1 변경 없음.
+- 상담사 참고 지식: CS_AI_POLICY 4절 표를 `config/agent-reference-knowledge.yaml`로 옮기고 기동 시 검증(`AgentReferenceKnowledge`).
+- 고객 API 결함 수정: 고객 상세·접수·회신·해결 응답이 원장 레코드를 그대로 내보내 `handoffReason`·`automationMode`·`autoReplyBlocked`·`nextActor`·상담사 `senderId`가 나가던 문제. 공개 필드 전용 `CustomerConversationView`로 분리(DOMAIN 5-1, CONTRACTS 3.2). 고객 API의 `autoReplyBlocked`를 확인하던 기존 시험 1건은 같은 불변 조건을 원장에서 확인하도록 옮김.
+- Web: 업무 패널에 `AI 상담 보조` 영역을 설계서 v4 5절 순서로 추가. `초안 넣기`는 입력창만 채우고 전송은 상담사가 함. 고객 화면 작성자 표시를 용어집 6절대로 `나`·`상담 담당`·`AI 답변`으로, 콘솔의 `AI 자동 응답` 표시도 `AI 답변`으로 교체. REQUIREMENTS·UBIQUITOUS-LANGUAGE 6절 문구 수정.
+- 시험: `AgentAssistIntegrationTest` 6건(상세 포함, 고객 API 미노출, 원장 기반 불확실한 지점, 거래 변경, R4 초안 없음, 참고 지식 표 검증). E2E `FR-104·105` 시나리오 추가, E2E-13에 고객 API 미노출, E2E-08에 R4 초안 없음, 고객 화면 E2E에 `AI 답변` 표시 확인.
+- 검증(2026-09-28, 로컬 Docker PostgreSQL): Java 82건, Python 12건, web tsc·프로덕션 빌드, 세 스택 E2E 13개 + 수동 E2E-07·08 통과, 고객 화면 브라우저 E2E 통과, 콘솔 초안 넣기(입력창만 채움·전송 없음) Playwright 확인. 모두 Local Baseline이며 실제 LLM 결과 아님.
+
 ### AI 역할 명확화 (ADR-047, 설계서 리뷰 피드백)
 
 - 리뷰 피드백 "메일링 초안 지원인지 상담 보조인지 불명확"에 대응. 설계 결정은 바꾸지 않고 표현과 누락을 보완.

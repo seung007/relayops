@@ -1,6 +1,6 @@
 # RelayOps AI 인수인계
 
-마지막 갱신: 2026-09-23 (ADR-044 반영)
+마지막 갱신: 2026-09-28 (ADR-048 상담 보조 영역 반영)
 현재 단계: **MVP 1 목표 스택의 첫 통합 구현 뒤 역할별 거래 결정 설계를 확정했다. 코드 반영과 PostgreSQL 기반 공식 E2E 검증이 남아 있다.**
 
 Claude Code 진입 규칙은 루트 `CLAUDE.md`에 정리했다. 과거 세션의 Windows 셸 장애를 현재 제약으로 재사용하지 말고 Node·Java·Gradle·Docker를 직접 확인한다. 이번 확인에서는 Claude Code 2.1.259, Node 24.15.0, npm 11.12.1, Java 17, Gradle 8.14.5와 Docker Compose 설정 해석이 가능했다. Docker 사용자 설정 파일 접근 경고는 별도로 남아 있다. 이 프로젝트 폴더는 Git 저장소가 아니므로 `git status` 실패를 연결 문제로 표현하지 않는다.
@@ -40,19 +40,19 @@ MVP 1의 고객 중심 AX 상담 운영에 집중한다. 후속 확장 범위는
 
 CS 유형 경로 표(ADR-043)는 2026-09-23 반영했고 Java 경로 시험 22건이 PostgreSQL에서 통과했다. 같은 날 종료 Case 담당 정보 갱신 결함을 고쳤고, `.\gradlew.bat test` 전체 52건 통과를 확인했다(2026-09-23).
 
-CONTRACTS 4.2.1·4.2.2와 요약·메시지 ID·`ESCALATED` 검토 대기 3건은 2026-09-23 확정·반영했다(ADR-044). 취소 결정 역할 분리(ADR-038)는 2026-09-25 Java·DB에 반영했다. Java 전체 64건이 2026-09-27 PostgreSQL 컨테이너에서 통과했다. 콘솔 작업자 전환과 권한 표시도 반영했다. 같은 유형 안의 안내 분기(ADR-045)도 2026-09-27 반영했다(Java 67건·Python 12건 통과). 정책 문구 6개 시드(V9)와 유예 종결(FR-121, V10)도 반영했다. 세 스택 E2E(FR-124)는 `AC-E2E-01`~`13`이 Local Baseline으로 통과했다(Java 76건·Python 12건). 설계서 리뷰 피드백에 따라 AI의 두 역할(직접 안내·상담 보조)을 원본 문서와 MVP 1 설계서 v4에 명시했다(ADR-047). 다음은 상담사 화면의 상담 보조 영역 구현(FR-104·FR-105)과 실제 Gemini 평가다.
+CONTRACTS 4.2.1·4.2.2와 요약·메시지 ID·`ESCALATED` 검토 대기 3건은 2026-09-23 확정·반영했다(ADR-044). 취소 결정 역할 분리(ADR-038)는 2026-09-25 Java·DB에 반영했다. Java 전체 64건이 2026-09-27 PostgreSQL 컨테이너에서 통과했다. 콘솔 작업자 전환과 권한 표시도 반영했다. 같은 유형 안의 안내 분기(ADR-045)도 2026-09-27 반영했다(Java 67건·Python 12건 통과). 정책 문구 6개 시드(V9)와 유예 종결(FR-121, V10)도 반영했다. 세 스택 E2E(FR-124)는 `AC-E2E-01`~`13`이 Local Baseline으로 통과했다(Java 76건·Python 12건). 설계서 리뷰 피드백에 따라 AI의 두 역할(직접 안내·상담 보조)을 원본 문서와 MVP 1 설계서 v4에 명시했다(ADR-047). 상담사 화면의 AI 상담 보조 영역(FR-104·FR-105)은 2026-09-28 반영했다(ADR-048). 불확실한 지점은 Java 원장 계산, 참고 지식은 Java YAML, 고객 API는 공개 필드 전용 응답, 고객 화면 AI 표시는 `AI 답변`이다. 로컬 Docker PostgreSQL에서 Java 82건·Python 12건·web tsc·세 스택 E2E(수동 07·08 포함)·고객 화면 E2E가 Local Baseline으로 통과했다. 다음 한 단계는 실제 Gemini 평가(상담 요약·초안 품질 포함)다.
 
-그다음 기존 관리자 전용 취소 결정을 `상담사 표준 실행 확인 / 팀장 예외 승인`으로 분리하고 AI 검사·권한 테스트와 PostgreSQL E2E, 실제 Gemini 평가를 진행한다. LangGraph 제거·자동 재생성·후속 MVP 확장은 이 작업의 선행 조건이 아니다.
+그다음 근거 노드의 질문 관련성·답변 내용 검사(FR-106)를 진행한다. LangGraph 제거·자동 재생성·후속 MVP 확장은 이 작업의 선행 조건이 아니다.
 
 검증 순서는 TEST-PLAN 4.2, 고객 역할 과업은 FORMATIVE_USABILITY_TEST 과업 7, 결과 해석은 METRICS 2-6을 따른다. 고객 미해결·무응답·AI 단독 처리 후 확인·사람 처리 후 해결·만족도를 구분하며 새 설문 UI를 추가하지 않는다.
 
 현재 코드에는 다음이 들어 있다.
 
-- Java: 상담 목록·사용자별 읽음·담당 배정·Queue·메시지 수정/소프트 삭제·만족도·운영시간 응답 목표. 취소 결정은 현재 관리자 전용이라 최신 역할 설계와 차이가 있음
+- Java: 상담 목록·사용자별 읽음·담당 배정·Queue·메시지 수정/소프트 삭제·만족도·운영시간 응답 목표. 취소 결정은 상담사 실행 확인·팀장 예외 승인으로 분리(ADR-038). 콘솔 상세의 상담 보조(`agentAssist`)와 공개 필드 전용 고객 응답(ADR-048)
 - CS 유형 경로 표: Python `csType` 제안 → Java `config/cs-route-map.yaml` 판정(R4 → R3 → 표 → R1), `HUMAN_JUDGMENT_REQUIRED`, URGENT 우선순위. Java 경로 시험 통과
 - Python: FastAPI, SQLite FTS 기반 RAG, Local Baseline·Gemini Provider, LangGraph 최대 1회 재검색. 근거 노드는 결과 존재 여부만 분기하며 질문 관련성·답변 내용 검사는 남음
 - 통합: Java가 승인·시행 중 정책과 상담·주문 맥락을 Python에 전달하고 결과를 AX 게이트로 판정
-- Next.js: 상담 목록·대화·업무 3분할 콘솔, 문의 접수·추가 회신·해결 확인·만족도 고객 화면, 모바일 작업 탭
+- Next.js: 상담 목록·대화·업무 3분할 콘솔(업무 패널에 AI 상담 보조 영역·초안 넣기), 문의 접수·추가 회신·해결 확인·만족도 고객 화면, 모바일 작업 탭
 
 검증 완료는 Java 컴파일, Python 테스트 4개, Node 참조 회귀 41개, Next.js TypeScript 검사·프로덕션 빌드와 데스크톱·390px 브라우저 레이아웃이다. 문서 검사는 Python·Next.js·Playwright 생성 캐시를 입력에서 제외한다. Docker API가 응답하지 않아 신규 Flyway V4와 Java PostgreSQL 통합 테스트, 실제 서비스 E2E는 아직 통과로 기록하지 않는다. Gemini 실제 호출도 API 키 설정 전이다.
 

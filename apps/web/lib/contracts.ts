@@ -87,7 +87,55 @@ export type Commerce = {
   cancellations: Cancellation[];
   policies: Array<Record<string, unknown>>;
 };
-export type ConversationDetail = { conversation: Conversation; messages: Message[]; commerce?: Commerce };
+// 상담 보조(ADR-047). 콘솔 상세에만 오고 고객 API에는 없다.
+export type AssistEvidence = {
+  policyId: number; policyCode?: string; title: string; policyVersionId: number; version: number;
+  sourceRef: string; excerpt: string; currentlyValid: boolean;
+};
+export type AssistOrderFacts = {
+  orderId: number; orderNumber: string; orderStatus: string; amount: number; paymentStatus?: string;
+  fulfillmentStatus?: string; expectedShipDate?: string; carrier?: string; trackingNumber?: string; shippedAt?: string;
+};
+export type AssistStateChange = { target: "ORDER" | "PAYMENT" | "FULFILLMENT"; from?: string; to: string };
+export type AssistPendingTransaction = {
+  operation: "FULL_ORDER_CANCELLATION"; approvalId: number; orderNumber: string; amount: number;
+  requiredAuthority: "AGENT" | "MANAGER"; approvalStatus: string; taskStatus: string; expiresAt: string;
+  changes: AssistStateChange[];
+};
+export type AssistReferenceKnowledge = {
+  id: string; name: string; csTypes: string[]; evidence: string; standard: string; nextSteps: string;
+};
+export type AgentAssist = {
+  analysisRunId: number;
+  analyzedAt?: string;
+  route: "R2_INSUFFICIENT" | "R3_APPROVAL" | "R4_FAILURE";
+  disposition: "HANDOFF" | "APPROVAL" | "FAILURE";
+  reasonCode?: string;
+  failureStage?: string;
+  csType?: string;
+  csTypeName?: string;
+  evidence: AssistEvidence[];
+  orderFacts?: AssistOrderFacts;
+  pendingTransactions: AssistPendingTransaction[];
+  uncertainties: Array<{ code: string; detail: string }>;
+  summary?: string;
+  recommendedAction?: string;
+  referenceKnowledge: AssistReferenceKnowledge[];
+  draftResponse?: string;
+  draftUnavailableReason?: string;
+};
+export type ConversationDetail = { conversation: Conversation; messages: Message[]; commerce?: Commerce; agentAssist?: AgentAssist };
+
+// 고객 API는 공개 필드만 준다 (DOMAIN 5-1). 이관 사유·자동화 모드·담당자·상담사 신원이 없다.
+export type CustomerConversation = {
+  id: number; relatedConversationId?: number; subject: string; status: CaseStatus;
+  resolutionOutcome?: string; createdAt: string; updatedAt: string;
+};
+export type CustomerMessage = {
+  id: number; senderType: "CUSTOMER" | "AGENT"; generatedBy: "AI" | "HUMAN"; body: string;
+  editedAt?: string; deletedAt?: string; createdAt: string;
+};
+export type CustomerDetail = { conversation: CustomerConversation; messages: CustomerMessage[] };
 export type CustomerBootstrap = {
   customer: Record<string, unknown>;
   conversations: Array<Record<string, unknown>>;

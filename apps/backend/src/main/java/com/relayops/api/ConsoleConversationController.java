@@ -1,7 +1,9 @@
 package com.relayops.api;
 
+import com.relayops.ax.AgentAssistService;
 import com.relayops.conversation.ConversationService;
 import com.relayops.commerce.CancellationService;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import com.relayops.conversation.ConversationStatus;
 import com.relayops.conversation.ResolutionOutcome;
@@ -26,10 +28,13 @@ import java.time.Instant;
 public class ConsoleConversationController {
     private final ConversationService service;
     private final CancellationService cancellations;
+    private final AgentAssistService agentAssist;
 
-    public ConsoleConversationController(ConversationService service, CancellationService cancellations) {
+    public ConsoleConversationController(ConversationService service, CancellationService cancellations,
+                                         AgentAssistService agentAssist) {
         this.service = service;
         this.cancellations = cancellations;
+        this.agentAssist = agentAssist;
     }
 
     @GetMapping("/bootstrap")
@@ -53,8 +58,13 @@ public class ConsoleConversationController {
             @RequestHeader("X-Actor-Id") long actorId,
             @PathVariable long conversationId) {
         var detail = service.consoleDetail(organizationId, actorId, conversationId);
-        return Map.of("conversation", detail.conversation(), "messages", detail.messages(),
-                "commerce", cancellations.context(organizationId, conversationId));
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("conversation", detail.conversation());
+        body.put("messages", detail.messages());
+        body.put("commerce", cancellations.context(organizationId, conversationId));
+        // 상담 보조는 상담사 콘솔에만 싣는다. 고객 상세 API에는 넣지 않는다 (DOMAIN 5-1)
+        body.put("agentAssist", agentAssist.latest(organizationId, conversationId));
+        return body;
     }
 
     @PatchMapping("/conversations/{conversationId}/status")

@@ -83,7 +83,7 @@ MVP 1의 결제 완료·출고 전 전체 주문 취소는 모든 표준 조건�
 
 이관 시 자동 행동을 차단하고 SYSTEM 기록, `CONVERSATION_ESCALATED` Audit, `conversation.escalated` Outbox를 남긴다.
 
-자동 답변이 전송되면 사람 답변과 구분되도록 `messages.generated_by = 'AI'`와 근거 분석 실행 ID를 남기고, 고객 화면에도 `AI 자동 응답`으로 표시한다. 자동 답변 문장에 내부 상태 코드를 노출하지 않는다.
+자동 답변이 전송되면 사람 답변과 구분되도록 `messages.generated_by = 'AI'`와 근거 분석 실행 ID를 남기고, 고객 화면에도 `AI 답변`으로 표시한다(ADR-048). 자동 답변 문장에 내부 상태 코드를 노출하지 않는다.
 
 ### 3.2 Case 생명주기 규칙
 

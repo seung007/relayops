@@ -1,4 +1,4 @@
-import type { ConsoleBootstrap, ConversationDetail, CustomerBootstrap, QueueKey } from "./contracts";
+import type { ConsoleBootstrap, ConversationDetail, CustomerBootstrap, CustomerDetail, QueueKey } from "./contracts";
 
 // 데모 콘솔의 작업자. 역할별 결정(ADR-038)을 화면에서 시연하려고 바꿀 수 있게 한다. 권한 검사는 Java가 한다.
 let consoleActorId = 1;
@@ -36,15 +36,15 @@ export const api = {
     method: "POST", headers: consoleHeaders(), body: JSON.stringify({ decision, reason: decision === "APPROVED" ? "정책과 주문 상태 확인" : "승인 조건 미충족" }),
   }),
   customerBootstrap: () => request<CustomerBootstrap>("/customer/conversations/bootstrap", { headers: customerHeaders }),
-  customerDetail: (id: number) => request<ConversationDetail>(`/customer/conversations/${id}`, { headers: customerHeaders }),
+  customerDetail: (id: number) => request<CustomerDetail>(`/customer/conversations/${id}`, { headers: customerHeaders }),
   // 종료된 Case를 보다가 새로 문의하면 그 Case를 관련 Case로 넘긴다(FR-109). 연결 가능 여부는 Java가 판단한다.
-  createCase: (subject: string, message: string, relatedConversationId?: number) => request<ConversationDetail>("/customer/conversations", {
+  createCase: (subject: string, message: string, relatedConversationId?: number) => request<CustomerDetail>("/customer/conversations", {
     method: "POST", headers: customerHeaders, body: JSON.stringify({ subject, message, relatedConversationId }),
   }),
-  customerMessage: (id: number, body: string) => request<ConversationDetail>(`/customer/conversations/${id}/messages`, {
+  customerMessage: (id: number, body: string) => request<CustomerDetail>(`/customer/conversations/${id}/messages`, {
     method: "POST", headers: customerHeaders, body: JSON.stringify({ body }),
   }),
-  resolve: (id: number, resolved: boolean, reason?: string) => request<ConversationDetail>(`/customer/conversations/${id}/resolution`, {
+  resolve: (id: number, resolved: boolean, reason?: string) => request<CustomerDetail>(`/customer/conversations/${id}/resolution`, {
     method: "POST", headers: customerHeaders, body: JSON.stringify({ resolved, reason }),
   }),
   satisfaction: (id: number, score: number, comment: string) => request(`/customer/conversations/${id}/satisfaction`, {

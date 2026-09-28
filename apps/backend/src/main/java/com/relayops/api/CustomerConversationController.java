@@ -31,37 +31,40 @@ public class CustomerConversationController {
     }
 
     @PostMapping
-    ConversationService.ConversationDetail create(
+    CustomerConversationView create(
             @RequestHeader("X-Organization-Id") long organizationId,
             @RequestHeader("X-Customer-Id") long customerId,
             @Valid @RequestBody CreateConversationRequest request) {
-        return service.create(organizationId, customerId, request.subject(), request.message(), request.relatedConversationId());
+        return CustomerConversationView.of(service.create(organizationId, customerId, request.subject(),
+                request.message(), request.relatedConversationId()));
     }
 
     @GetMapping("/{conversationId}")
-    ConversationService.ConversationDetail detail(
+    CustomerConversationView detail(
             @RequestHeader("X-Organization-Id") long organizationId,
             @RequestHeader("X-Customer-Id") long customerId,
             @PathVariable long conversationId) {
-        return service.customerDetail(organizationId, customerId, conversationId);
+        return CustomerConversationView.of(service.customerDetail(organizationId, customerId, conversationId));
     }
 
     @PostMapping("/{conversationId}/messages")
-    ConversationService.ConversationDetail addMessage(
+    CustomerConversationView addMessage(
             @RequestHeader("X-Organization-Id") long organizationId,
             @RequestHeader("X-Customer-Id") long customerId,
             @PathVariable long conversationId,
             @Valid @RequestBody MessageRequest request) {
-        return service.addCustomerMessage(organizationId, customerId, conversationId, request.body());
+        return CustomerConversationView.of(service.addCustomerMessage(organizationId, customerId, conversationId,
+                request.body()));
     }
 
     @PostMapping("/{conversationId}/resolution")
-    ConversationService.ConversationDetail resolution(
+    CustomerConversationView resolution(
             @RequestHeader("X-Organization-Id") long organizationId,
             @RequestHeader("X-Customer-Id") long customerId,
             @PathVariable long conversationId,
             @Valid @RequestBody ResolutionRequest request) {
-        return service.confirmResolution(organizationId, customerId, conversationId, request.resolved(), request.reason());
+        return CustomerConversationView.of(service.confirmResolution(organizationId, customerId, conversationId,
+                request.resolved(), request.reason()));
     }
 
     @PostMapping("/{conversationId}/satisfaction")

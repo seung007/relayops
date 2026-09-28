@@ -41,6 +41,10 @@ def main() -> int:
         page.get_by_text("발송 예정일은").first.wait_for(timeout=15000)
         waited = time.time() - started
         page.get_by_text("문의가 해결되었나요?").wait_for(timeout=5000)
+        # ADR-047: 금지어 "자동 응답" 대신 "AI 답변"으로 AI 작성임을 밝힌다
+        page.locator(".customer-messages").get_by_text("AI 답변", exact=True).first.wait_for(timeout=5000)
+        if page.get_by_text("자동 응답").count() > 0:
+            errors.append("고객 화면에 금지어 '자동 응답' 표시")
         if shots:
             page.screenshot(path=str(shots / "1-ai-answer.png"))
 

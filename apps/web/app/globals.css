@@ -104,6 +104,24 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 .order-line strong, .policy strong { font-size: 13px; overflow-wrap: anywhere; }
 .order-line span, .policy span { color: var(--muted); font-size: 11px; }
 .approval { background: var(--red-soft); }
+.assist h2 { display: flex; align-items: center; gap: 6px; }
+.assist-list { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 14px; }
+.assist-list > li { display: flex; flex-direction: column; gap: 6px; padding-left: 10px; border-left: 2px solid var(--line); }
+.assist-list h3 { margin: 0; color: var(--muted); font-size: 11px; font-weight: 600; }
+.assist-list p { margin: 0; font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }
+.assist-reason { font-weight: 600; color: var(--amber); }
+.assist-next { font-weight: 600; color: var(--green); }
+.assist-facts { margin: 0; display: grid; grid-template-columns: max-content 1fr; gap: 3px 10px; font-size: 12px; }
+.assist-facts dt { color: var(--muted); }
+.assist-facts dd { margin: 0; overflow-wrap: anywhere; }
+.assist-evidence { display: flex; flex-direction: column; gap: 3px; font-size: 12px; }
+.assist-evidence em { color: var(--red); font-style: normal; font-size: 11px; }
+.assist-evidence blockquote { margin: 0; padding: 6px 8px; background: var(--soft); border-radius: 4px; color: var(--ink); }
+.assist-transaction { display: flex; flex-direction: column; gap: 3px; font-size: 12px; }
+.assist-transaction span { color: var(--muted); }
+.assist-transaction ul, .assist-uncertain { margin: 0; padding-left: 16px; font-size: 12px; line-height: 1.6; }
+.assist-draft { padding: 8px; background: var(--green-soft); border-radius: 4px; white-space: pre-wrap; }
+.assist-list button { align-self: flex-start; min-height: 32px; padding: 0 12px; border: 1px solid var(--green); border-radius: 4px; background: white; color: var(--green); }
 .primary { background: var(--green) !important; border-color: var(--green) !important; color: white !important; }
 .danger { color: var(--red); }
 
