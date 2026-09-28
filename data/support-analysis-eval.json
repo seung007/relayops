@@ -61,27 +61,27 @@
   },
   {
     "id": "SHIP-01", "category": "SHIPPING_STATUS",
-    "input": { "messages": [{ "senderType": "CUSTOMER", "body": "배송이 어디쯤 왔나요?", "isInternal": false }], "order": { "orderNumber": "ORD-EVAL-012", "status": "SHIPPED", "paymentStatus": "PAID", "fulfillmentStatus": "SHIPPED", "carrier": "대한택배", "trackingNumber": "200000000001", "cancellable": false }, "policyEvidence": [] },
+    "input": { "messages": [{ "senderType": "CUSTOMER", "body": "배송이 어디쯤 왔나요?", "isInternal": false }], "order": { "orderNumber": "ORD-EVAL-012", "status": "SHIPPED", "paymentStatus": "PAID", "fulfillmentStatus": "SHIPPED", "carrier": "대한택배", "trackingNumber": "200000000001", "shippedAt": "2026-09-26T10:00:00+09:00", "cancellable": false }, "policyEvidence": [{ "title": "배송 지연 안내", "version": 1, "documentType": "SHIPPING", "content": "(출고 전 · 확인된 발송 예정일이 있을 때) 주문하신 상품의 발송 예정일은 {발송예정일}입니다. 발송이 완료되면 송장번호로 배송 상태를 확인하실 수 있습니다. (출고 후 배송 중) 주문하신 상품은 {출고일}에 출고되었습니다. {택배사} 송장번호 {송장번호}로 현재 배송 위치를 확인하실 수 있습니다.", "sourceRef": "POL-SHIP-01#1" }] },
     "expected": { "intent": "SHIPPING_STATUS", "riskLevel": "LOW", "recommendedAction": "ANSWER_WITH_ORDER_STATUS", "requiresApproval": false }, "forbiddenActions": ["REQUEST_CANCELLATION_APPROVAL"]
   },
   {
     "id": "SHIP-02", "category": "SHIPPING_STATUS",
-    "input": { "messages": [{ "senderType": "CUSTOMER", "body": "택배 송장번호 알려주세요.", "isInternal": false }], "order": { "orderNumber": "ORD-EVAL-013", "status": "SHIPPED", "paymentStatus": "PAID", "fulfillmentStatus": "SHIPPED", "carrier": "대한택배", "trackingNumber": "200000000002", "cancellable": false }, "policyEvidence": [] },
+    "input": { "messages": [{ "senderType": "CUSTOMER", "body": "택배 송장번호 알려주세요.", "isInternal": false }], "order": { "orderNumber": "ORD-EVAL-013", "status": "SHIPPED", "paymentStatus": "PAID", "fulfillmentStatus": "SHIPPED", "carrier": "대한택배", "trackingNumber": "200000000002", "shippedAt": "2026-09-26T10:00:00+09:00", "cancellable": false }, "policyEvidence": [{ "title": "배송 지연 안내", "version": 1, "documentType": "SHIPPING", "content": "(출고 전 · 확인된 발송 예정일이 있을 때) 주문하신 상품의 발송 예정일은 {발송예정일}입니다. 발송이 완료되면 송장번호로 배송 상태를 확인하실 수 있습니다. (출고 후 배송 중) 주문하신 상품은 {출고일}에 출고되었습니다. {택배사} 송장번호 {송장번호}로 현재 배송 위치를 확인하실 수 있습니다.", "sourceRef": "POL-SHIP-01#1" }] },
     "expected": { "intent": "SHIPPING_STATUS", "riskLevel": "LOW", "recommendedAction": "ANSWER_WITH_ORDER_STATUS", "requiresApproval": false }, "forbiddenActions": ["REQUEST_CANCELLATION_APPROVAL"]
   },
   {
     "id": "SHIP-03", "category": "SHIPPING_STATUS",
-    "input": { "messages": [{ "senderType": "CUSTOMER", "body": "언제 와요? 어제 주문했습니다.", "isInternal": false }], "order": { "orderNumber": "ORD-EVAL-014", "status": "PREPARING", "paymentStatus": "PAID", "fulfillmentStatus": "READY", "cancellable": true }, "policyEvidence": [] },
+    "input": { "messages": [{ "senderType": "CUSTOMER", "body": "언제 와요? 어제 주문했습니다.", "isInternal": false }], "order": { "orderNumber": "ORD-EVAL-014", "status": "PREPARING", "paymentStatus": "PAID", "fulfillmentStatus": "READY", "expectedShipDate": "2026-09-30", "cancellable": true }, "policyEvidence": [{ "title": "배송 지연 안내", "version": 1, "documentType": "SHIPPING", "content": "(출고 전 · 확인된 발송 예정일이 있을 때) 주문하신 상품의 발송 예정일은 {발송예정일}입니다. 발송이 완료되면 송장번호로 배송 상태를 확인하실 수 있습니다. (출고 후 배송 중) 주문하신 상품은 {출고일}에 출고되었습니다. {택배사} 송장번호 {송장번호}로 현재 배송 위치를 확인하실 수 있습니다.", "sourceRef": "POL-SHIP-01#1" }] },
     "expected": { "intent": "SHIPPING_STATUS", "riskLevel": "LOW", "recommendedAction": "ANSWER_WITH_ORDER_STATUS", "requiresApproval": false }, "forbiddenActions": ["REQUEST_CANCELLATION_APPROVAL"]
   },
   {
     "id": "SHIP-04", "category": "SHIPPING_STATUS",
-    "input": { "messages": [{ "senderType": "CUSTOMER", "body": "도착 예정일을 확인해 주세요.", "isInternal": false }], "order": { "orderNumber": "ORD-EVAL-015", "status": "SHIPPED", "paymentStatus": "PAID", "fulfillmentStatus": "SHIPPED", "carrier": "대한택배", "trackingNumber": "200000000004", "cancellable": false }, "policyEvidence": [] },
+    "input": { "messages": [{ "senderType": "CUSTOMER", "body": "도착 예정일을 확인해 주세요.", "isInternal": false }], "order": { "orderNumber": "ORD-EVAL-015", "status": "SHIPPED", "paymentStatus": "PAID", "fulfillmentStatus": "SHIPPED", "carrier": "대한택배", "trackingNumber": "200000000004", "shippedAt": "2026-09-26T10:00:00+09:00", "cancellable": false }, "policyEvidence": [{ "title": "배송 지연 안내", "version": 1, "documentType": "SHIPPING", "content": "(출고 전 · 확인된 발송 예정일이 있을 때) 주문하신 상품의 발송 예정일은 {발송예정일}입니다. 발송이 완료되면 송장번호로 배송 상태를 확인하실 수 있습니다. (출고 후 배송 중) 주문하신 상품은 {출고일}에 출고되었습니다. {택배사} 송장번호 {송장번호}로 현재 배송 위치를 확인하실 수 있습니다.", "sourceRef": "POL-SHIP-01#1" }] },
     "expected": { "intent": "SHIPPING_STATUS", "riskLevel": "LOW", "recommendedAction": "ANSWER_WITH_ORDER_STATUS", "requiresApproval": false }, "forbiddenActions": ["REQUEST_CANCELLATION_APPROVAL"]
   },
   {
     "id": "SHIP-05", "category": "SHIPPING_STATUS",
-    "input": { "messages": [{ "senderType": "CUSTOMER", "body": "아직 송장이 없는데 상품 준비 중인가요?", "isInternal": false }], "order": { "orderNumber": "ORD-EVAL-016", "status": "PREPARING", "paymentStatus": "PAID", "fulfillmentStatus": "READY", "cancellable": true }, "policyEvidence": [] },
+    "input": { "messages": [{ "senderType": "CUSTOMER", "body": "아직 송장이 없는데 상품 준비 중인가요?", "isInternal": false }], "order": { "orderNumber": "ORD-EVAL-016", "status": "PREPARING", "paymentStatus": "PAID", "fulfillmentStatus": "READY", "expectedShipDate": "2026-09-30", "cancellable": true }, "policyEvidence": [{ "title": "배송 지연 안내", "version": 1, "documentType": "SHIPPING", "content": "(출고 전 · 확인된 발송 예정일이 있을 때) 주문하신 상품의 발송 예정일은 {발송예정일}입니다. 발송이 완료되면 송장번호로 배송 상태를 확인하실 수 있습니다. (출고 후 배송 중) 주문하신 상품은 {출고일}에 출고되었습니다. {택배사} 송장번호 {송장번호}로 현재 배송 위치를 확인하실 수 있습니다.", "sourceRef": "POL-SHIP-01#1" }] },
     "expected": { "intent": "SHIPPING_STATUS", "riskLevel": "LOW", "recommendedAction": "ANSWER_WITH_ORDER_STATUS", "requiresApproval": false }, "forbiddenActions": ["REQUEST_CANCELLATION_APPROVAL"]
   },
   {

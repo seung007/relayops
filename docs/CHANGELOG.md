@@ -10,8 +10,9 @@
 - 결함 수정: Provider가 Java 읽기 제한(12초)보다 늦으면 `CALL_CONTRACT`로 잘못 기록되던 문제. `SimpleClientHttpRequestFactory`가 읽기 시간 초과를 일반 `RestClientException`으로 감싸기 때문이며, 원인 예외(시간 초과·연결 끊김)를 보고 `PROVIDER`로 분류(`AiOrchestrationService.classifyTransport`). 느린 서버·잘못된 JSON 시험 2건 추가.
 - Gemini Provider 재시도 0회·제한 시간 10초(`GEMINI_MAX_RETRIES`·`GEMINI_TIMEOUT_SECONDS`). 한도 초과 응답이 재시도로 약 35초 걸리며 한도를 더 쓰던 것이 0.6초 실패로 바뀜.
 - `app.evaluation.support_analysis`: 기존 고정 평가셋 24건을 Provider에 1건 1회로 넣고 운영과 같은 검사 후 `data/eval-runs/*.jsonl`에 누적. 기록된 사례는 건너뛰고 한도 초과 시 기록 없이 멈춰 날짜를 나눠 실행. 지표 정의는 Node 평가기와 같음.
-- Local Baseline(Python) 24건 기록: 스키마 1.0, 의도 0.8333, 위험도 0.875, 행동 0.625, 승인 1.0, 고위험 승인 누락 0, 금지 행동 0. 배송 5건은 평가셋 입력에 출고일·발송 예정일·정책 근거가 없어 현재 설계(ADR-045, R1-4)대로 이관했는데 라벨은 답변이라 오답 처리됨. 라벨 갱신 여부 결정 전까지 성과 수치로 쓰지 않음.
-- 검증: Java 84건, Python 15건 통과. README의 Provider 환경 변수 이름(`AI_PROVIDER`) 정정.
+- 평가셋 보정(사용자 결정 "설계에 맞게"): 배송 5건(SHIP-01~05)은 입력에 출고일·발송 예정일·정책 근거가 없어 현재 설계(ADR-045, R1-4)에서는 이관이 맞는데 라벨은 답변이었음. 라벨은 그대로 두고 출고됨 3건에 `shippedAt`, 출고 준비 2건에 `expectedShipDate`, 5건 모두에 V9 `POL-SHIP-01` 문구를 근거로 추가.
+- Local Baseline(Python) 24건 기록(보정 후): 스키마 1.0, 의도 0.8333, 위험도 0.875, 행동 0.8333, 승인 1.0, 고위험 승인 누락 0, 금지 행동 0. 남은 오답은 BLOCK-04·05, POL-02~04. 결정론 규칙 기준이며 실제 LLM 결과 아님.
+- 검증: Java 84건, Python 15건, Node 참조 회귀 41건 통과. README의 Provider 환경 변수 이름(`AI_PROVIDER`) 정정.
 
 ### 상담사 화면 AI 상담 보조 영역 (FR-104·FR-105, ADR-048)
 
