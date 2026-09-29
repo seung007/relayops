@@ -6,3 +6,4 @@ test-data/
 apps/backend/.gradle/
 apps/backend/build/
 apps/ai/data/
+apps/ai/.env
