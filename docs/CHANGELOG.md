@@ -22,7 +22,8 @@
 - Java 120건(Testcontainers PostgreSQL, actuator 추가 뒤), Python 21건, web tsc·빌드, Node 참조 회귀 41건, `docs:check` 통과. actionlint·shellcheck 진단 0건
 - `docs:lint`: 이번 변경 파일의 새 진단 0건. 기존 오류 28건·경고 7건은 수집 원문·조사 문서에서 발생
 - `bootstrap-env.sh`: 특수문자(`$`·`!`·공백) 비밀번호로 만든 `.env`를 Compose로 읽은 Caddy에서 맞는 비밀번호 200·틀린 비밀번호 401, 파일 권한 600, 기존 `.env` 유지, 빈 비밀번호 실패. 첫 시험에서 Caddy가 줄바꿈 없는 표준 입력을 읽지 못하는 문제를 찾아 수정
-- 미실행: GitHub Actions 실제 실행(아직 push 전), EC2 실배포, `server-setup.sh`의 Ubuntu 24.04 패키지 설치(Docker Hub 요청 한도로 컨테이너 시험 못 함)
+- GitHub Actions 첫 실행(2026-10-05): Java 작업만 실패. `apps/backend/gradlew`가 실행 권한 없이(100644) 저장돼 리눅스 러너에서 `Permission denied` → 100755로 수정. 같은 커밋의 깨끗한 사본을 CI 명령 그대로 실행해 Java 120건·jar, Python 21건, web 타입 검사·빌드, Node 41건·`docs:check` 통과 확인
+- 미실행: EC2 실배포(사용자 결정으로 보류), `server-setup.sh`의 Ubuntu 24.04 패키지 설치
 
 ### 실제 Gemini 평가 중간 결과 (6/24건, 제품 코드 변경 없음)
 
