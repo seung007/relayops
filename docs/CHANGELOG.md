@@ -4,6 +4,26 @@
 
 ## Unreleased
 
+### CI/CD와 비공개 데모 서버 배포 구성 (ADR-050, 업무 API·DB 변경 없음)
+
+- CI `.github/workflows/ci.yml`: PR·`main` 반영마다 Java 테스트·jar, Python 테스트(Local Baseline), web 타입 검사·빌드, Node 참조 회귀·`docs:check`를 병렬 실행. `docs:lint`는 수집 원문의 기존 오류 때문에 실패 조건에서 제외.
+- CD `.github/workflows/deploy.yml`: CI 성공 시 이미지 3개를 GHCR(커밋 SHA 7자리·`latest`)에 올리고 SSH로 서버 `deploy.sh` 실행. 새 서버면 Docker 설치(`server-setup.sh`)와 `.env` 생성(`bootstrap-env.sh`, DB 비밀번호 서버 생성·검토자 비밀번호는 해시만 저장)을 처음 한 번 자동 수행. 서버 비밀값이 없으면 이미지까지만.
+- 이미지: `apps/backend`·`apps/ai`·`apps/web` Dockerfile·`.dockerignore`. jar는 CI에서 빌드, 세 이미지 비루트 실행.
+- 서버 구성 `deploy/`: Compose(PostgreSQL·ai·backend·web·Caddy), Caddy 기본 인증·자동 HTTPS, `deploy.sh`(상태 확인 실패 시 직전 TAG로 되돌림), `server-setup.sh`, `.env.example`. 서버 기본 AI는 Local Baseline, Gemini 키는 두지 않음.
+- backend: `spring-boot-starter-actuator`, `health`만 노출(세부 숨김, readiness에 DB 포함).
+- 공개 배포가 아니라 기본 인증 뒤의 비공개 데모로 정함. 인증·조직 격리·사용량 제한(NFR-005) Gate는 그대로 남음.
+- 운영 문서 `docs/DEPLOYMENT.md`(서버 준비·비밀값·GitHub 설정·배포·되돌림·장애 시험).
+
+### Verified
+
+- 2026-10-05 클라우드 작업 환경 로컬 Docker: 다섯 컨테이너 healthy, 인증 없음·틀림 401과 올바른 인증 200, `/actuator/health` UP, 배송 문의 Local Baseline 응답, AI 컨테이너 중지 시 새 상담 `PROVIDER_FAILURE` 이관
+- 정상 배포 24초, 교체 중 502 12.6초(0.5초 간격 측정, 무중단 아님)
+- 실패 배포 시험: 상태 확인에 실패하는 backend 이미지로 배포 → 실패 판정 2분 34초, 되돌림 33초, 종료 코드 1, TAG·사이트 200 복구. 첫 시험에서 `docker compose up` 실패 코드 때문에 되돌림 전에 끝나는 결함을 찾아 수정
+- Java 120건(Testcontainers PostgreSQL, actuator 추가 뒤), Python 21건, web tsc·빌드, Node 참조 회귀 41건, `docs:check` 통과. actionlint·shellcheck 진단 0건
+- `docs:lint`: 이번 변경 파일의 새 진단 0건. 기존 오류 28건·경고 7건은 수집 원문·조사 문서에서 발생
+- `bootstrap-env.sh`: 특수문자(`$`·`!`·공백) 비밀번호로 만든 `.env`를 Compose로 읽은 Caddy에서 맞는 비밀번호 200·틀린 비밀번호 401, 파일 권한 600, 기존 `.env` 유지, 빈 비밀번호 실패. 첫 시험에서 Caddy가 줄바꿈 없는 표준 입력을 읽지 못하는 문제를 찾아 수정
+- 미실행: GitHub Actions 실제 실행(아직 push 전), EC2 실배포, `server-setup.sh`의 Ubuntu 24.04 패키지 설치(Docker Hub 요청 한도로 컨테이너 시험 못 함)
+
 ### 실제 Gemini 평가 중간 결과 (6/24건, 제품 코드 변경 없음)
 
 - 평가 하네스 `app.evaluation.support_analysis`, 프롬프트 v3, 무료 등급. 설정 모델 `gemini-3.7-flash`는 9회 모두 503·504로 0건이어서 평가 전용으로 `gemini-3.8-flash`를 사용했다. 운영 `GEMINI_MODEL`·시간 제한 10초는 바꾸지 않고 평가에서만 60초로 실행했다.

@@ -7,3 +7,6 @@ apps/backend/.gradle/
 apps/backend/build/
 apps/ai/data/
 apps/ai/.env
+
+# 배포 서버 비밀값
+deploy/.env

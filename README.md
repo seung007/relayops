@@ -45,6 +45,12 @@ cd ../web
 npm run build
 ```
 
+## CI/CD와 데모 서버
+
+- CI: PR과 `main` 반영마다 GitHub Actions가 Java·Python·web 검사와 Node 참조 회귀를 병렬로 실행합니다(`.github/workflows/ci.yml`).
+- CD: CI가 통과하면 이미지 3개를 GHCR에 올리고 EC2 1대의 Docker Compose 구성(`deploy/`)으로 배포합니다. 상태 확인에 실패하면 직전 버전으로 자동 되돌립니다.
+- 데모 서버는 기본 인증 뒤의 비공개 환경입니다. 절차는 `docs/DEPLOYMENT.md`, 구성 선택 이유와 측정은 `docs/DECISIONS.md` ADR-050에 있습니다.
+
 ## Node 참조 구현 실행
 
 Node.js 22.5 이상이 필요하며 외부 패키지 설치는 없습니다.

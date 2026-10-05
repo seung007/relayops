@@ -14,6 +14,18 @@ spring:
 server:
   port: ${RELAYOPS_BACKEND_PORT:8080}
 
+# 배포 상태 확인용. health만 공개하고 세부 정보는 숨긴다(DB 연결 포함 판정).
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      show-details: never
+
 relayops:
   ai:
     enabled: ${RELAYOPS_AI_ENABLED:false}

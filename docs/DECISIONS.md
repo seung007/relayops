@@ -847,3 +847,58 @@ ADR-038의 승인 구조(상담사 실행 확인·팀장 예외 승인, 승인 �
 - DB: V12 `approvals.rejection_reason_code`(새 거절 행에만 필수), `cancellation_claims.withdrawal_declared_on`·`refund_due_on`. V13 공휴일 시드
 - 계약: CONTRACTS 7.1 결정 본문 `reasonCode`, 응답 `rejectionReasonCode`·`withdrawalDeclaredOn`·`refundDueOn`·`refundOverdue`. Python 계약은 바뀌지 않는다
 - 화면: 승인 상자 거절 사유 선택·메모, 환급 기한 표시, 목록 `환급 기한 초과` 배지
+
+## ADR-050: 비공개 데모 서버를 단일 VM과 Docker Compose로 배포한다
+
+- 상태: 채택 (사용자 요청 2026-10-05). 로컬 Docker로 배포·되돌림 검증, EC2 실배포는 서버 준비 뒤
+- 근거: REQUIREMENTS NFR-005·5절 마지막 줄(공개 배포 Gate), DOMAIN 9-6(합성 데이터), AX-ROUTE `PROVIDER_FAILURE`, 아래 측정
+
+### 배경
+
+세 스택과 PostgreSQL을 사람이 순서대로 띄워야만 실행할 수 있었고, 시험도 사람이 직접 돌렸다. 검토자가 접속해 볼 실행 환경이 없었다. 반면 현재 코드는 `organization_id = 1` 고정과 화면 작업자 전환으로 동작하므로, 인증·조직 격리·사용량 제한(NFR-005)을 통과하지 않은 상태로 공개하면 기존 요구사항을 어긴다.
+
+### 결정
+
+1. **CI.** GitHub Actions가 PR과 `main` 반영마다 네 작업을 병렬로 돌린다. Java 테스트(Testcontainers PostgreSQL)·jar 빌드, Python 테스트(Local Baseline), web 타입 검사·빌드, Node 참조 회귀와 `docs:check`. `docs:lint`는 수집 원문의 기존 오류가 남아 있어 실패 조건에서 뺀다. 기존 오류가 0건이 되면 추가한다.
+2. **이미지.** 서비스별 Dockerfile 3개. Java jar는 CI에서 빌드해 JRE 이미지에 복사하고 빌드 도구를 운영 이미지에 넣지 않는다. 세 이미지 모두 비루트 사용자로 실행한다. GHCR에 커밋 SHA 7자리와 `latest`로 올린다.
+3. **실행 환경.** EC2 1대에 Docker Compose로 PostgreSQL·ai·backend·web·Caddy를 올린다. 로컬 실행과 같은 구성이라 차이가 적고, 1대 규모에 필요한 것보다 큰 운영 도구를 들이지 않는다.
+
+| 대안 | 판단 |
+|---|---|
+| Cloud Run·App Runner | 서비스 3개를 따로 올리고 관리형 DB를 별도로 붙여야 한다. 요청이 없을 때 내려가면 Java 시작 시간이 첫 응답에 그대로 보인다 |
+| ECS Fargate + RDS | 부하분산기·작업 정의·네트워크 설정이 1대 데모 규모보다 크다 |
+| Kubernetes(EKS·k3s) | 여러 노드의 배치·자동 복구가 목적인 도구다. 1대·서비스 3개에서는 학습 목적 외 이점이 작다. 같은 이미지로 k3s 매니페스트를 작성해 비교하는 학습 단계는 후속으로 둔다 |
+| **단일 VM + Compose** | **채택.** 비용과 설정이 가장 작다. 대신 배포 중 짧은 중단이 있다(아래 측정) |
+
+4. **접근 제한.** Caddy 기본 인증 뒤에만 서비스를 둔다. HTTPS 인증서는 Caddy가 자동 발급한다(도메인 없이 `<공인IP>.sslip.io`). 이 서버는 인증 정보를 받은 검토자만 보는 **비공개 데모**이며 공개 배포 Gate 통과로 기록하지 않는다. 데이터는 시드된 합성 데이터만 쓴다.
+5. **AI Provider.** 서버 기본값은 Local Baseline이다. 운영 모델·시간 제한이 미결정이고 사용량 제한 Gate 전이므로 Gemini 키를 서버에 두지 않는다.
+6. **CD.** CI 성공 → 이미지 빌드·푸시 → SSH로 서버의 `deploy.sh <TAG>` 실행. 스크립트는 새 TAG로 교체한 뒤 ai·backend·web이 모두 healthy가 될 때까지 기다리고, 실패하면 직전 TAG로 되돌리고 실패 코드로 끝난다. 서버 비밀값이 없으면 이미지 푸시까지만 한다.
+   새 서버는 사람이 접속하지 않아도 되게 한다. CD가 Docker가 없으면 `server-setup.sh`를, `.env`가 없으면 `bootstrap-env.sh`를 실행한다. DB 비밀번호는 서버에서 생성하고, 검토자 비밀번호는 저장소 비밀값을 SSH 표준 입력으로 받아 해시만 저장한다.
+   GitHub 호스팅 러너는 접속 IP가 고정되지 않으므로 SSH 22번을 전체에 열고 키 인증만 허용한다(Ubuntu 이미지 기본값). 접속 출발지를 제한하려면 자체 러너나 AWS Systems Manager로 바꿔야 하며 보류 항목으로 둔다.
+7. **상태 확인.** backend는 Spring Actuator `health`만 노출하고 세부 정보를 숨긴다. readiness에 DB 연결이 포함되므로 DB를 못 쓰는 backend는 healthy가 되지 않는다.
+
+### 측정 (2026-10-05, 클라우드 작업 환경의 로컬 Docker, Local Baseline)
+
+| 항목 | 결과 |
+|---|---|
+| 정상 배포 | 스크립트 24초. 0.5초 간격 요청에서 502가 12.6초 이어짐 → **무중단 배포가 아니다** |
+| 실패 배포(상태 확인에 실패하는 backend 이미지) | 실패 판정 2분 34초(backend `start_period` 40초 + 10초×12회), 되돌림 33초, 종료 코드 1, TAG·사이트 응답 200 복구 |
+| 시험 중 발견한 결함 | 의존 서비스가 unhealthy이면 `docker compose up`이 실패 코드를 내고 `set -e`가 되돌림 전에 스크립트를 끝냈다. `up` 결과 대신 상태 확인으로 판정하도록 수정 |
+| AI 컨테이너 중지 | 새 상담이 `PROVIDER_FAILURE`로 사람에게 이관됨. 기존 AX 게이트가 배포 구성에서도 동작 |
+| 접근 제한 | 인증 없음·틀림 401, 올바른 인증 200 |
+| 대기 메모리 | backend 225MiB, ai 76MiB, web 66MiB, PostgreSQL 55MiB, Caddy 12MiB(합계 약 434MiB) |
+| 시험 | Java 120건, Python 21건, web 타입 검사·빌드 통과. actionlint·shellcheck 진단 0건 |
+
+### 보류
+
+1. 무중단 배포(Caddy 대상 전환 방식의 블루/그린)
+2. k3s 학습 단계와 Compose 비교
+3. DB 정기 백업. 데모 데이터는 시드로 다시 만들 수 있어 보류한다
+4. web 이미지 크기(785MB) 축소. Next.js standalone 출력으로 줄일 수 있다
+5. 공개 배포 Gate(NFR-005)
+6. SSH 출발지 제한(자체 러너 또는 Systems Manager)
+
+### 영향
+
+- 새 파일: `.github/workflows/ci.yml`·`deploy.yml`, `apps/*/Dockerfile`·`.dockerignore`, `deploy/`(Compose·Caddyfile·`.env.example`·`deploy.sh`·`server-setup.sh`·`bootstrap-env.sh`), `docs/DEPLOYMENT.md`
+- 변경: backend `spring-boot-starter-actuator` 추가와 `management` 설정. 업무 API·DB·계약 변경 없음

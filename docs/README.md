@@ -49,6 +49,7 @@
 | `RETRIEVAL_EVALUATION.md` | 정책 검색 평가 방법과 실측 |
 | `FORMATIVE_USABILITY_TEST.md` | 형성 사용성 평가 스크립트와 결과 양식 |
 | `BENCHMARK-EVIDENCE.md` | 외부 기업 사례의 근거 수준·적용 가능 범위·RelayOps 반영 경계 |
+| `DEPLOYMENT.md` | 비공개 데모 서버 준비·배포·되돌림·장애 시험 절차. 구성 선택 이유는 ADR-050 |
 | `AI_WORKFLOW.md` | 컨텍스트 패킷, 스킬 라우팅, 토큰 가드 |
 | `AUTOMATION.md` | lifecycle Hook과 자동 실행 지점 |
 | `AUTO_LOG.md` | Hook이 남기는 파일 단위 흔적 |

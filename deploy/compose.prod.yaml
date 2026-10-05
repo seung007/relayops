@@ -1,0 +1,97 @@
+# RelayOps 데모 환경 배포 구성 (서버 1대 + Docker Compose).
+# 서버에서: docker compose -f compose.prod.yaml --env-file .env up -d
+# 이미지는 CD가 GHCR에 올린 것을 쓰고, 로컬 검증 때만 build 항목으로 직접 만든다.
+name: relayops
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: relayops
+      POSTGRES_USER: relayops
+      POSTGRES_PASSWORD: ${RELAYOPS_DB_PASSWORD:?RELAYOPS_DB_PASSWORD 필요}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U relayops -d relayops"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  ai:
+    image: ghcr.io/${GHCR_OWNER:-seung007}/relayops-ai:${TAG:-latest}
+    build: ../apps/ai
+    restart: unless-stopped
+    environment:
+      AI_PROVIDER: ${AI_PROVIDER:-local}   # 비공개 데모는 Local Baseline(ADR-050). gemini로 바꾸면 GEMINI_API_KEY 필요
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GEMINI_MODEL: ${GEMINI_MODEL:-gemini-3.7-flash}
+      RELAYOPS_POLICY_INDEX_PATH: /data/policy-index.db
+    volumes:
+      - aidata:/data
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  backend:
+    image: ghcr.io/${GHCR_OWNER:-seung007}/relayops-backend:${TAG:-latest}
+    build: ../apps/backend
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      RELAYOPS_DB_URL: jdbc:postgresql://postgres:5432/relayops
+      RELAYOPS_DB_USERNAME: relayops
+      RELAYOPS_DB_PASSWORD: ${RELAYOPS_DB_PASSWORD:?RELAYOPS_DB_PASSWORD 필요}
+      RELAYOPS_AI_ENABLED: "true"
+      RELAYOPS_AI_BASE_URL: http://ai:8000
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8080/actuator/health/readiness || exit 1"]
+      interval: 10s
+      timeout: 5s
+      start_period: 40s
+      retries: 12
+
+  web:
+    image: ghcr.io/${GHCR_OWNER:-seung007}/relayops-web:${TAG:-latest}
+    build:
+      context: ../apps/web
+      args:
+        RELAYOPS_BACKEND_URL: http://backend:8080
+    restart: unless-stopped
+    depends_on:
+      backend:
+        condition: service_healthy
+    environment:
+      RELAYOPS_BACKEND_URL: http://backend:8080
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://localhost:3000/').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on:
+      web:
+        condition: service_healthy
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      SITE_ADDRESS: ${SITE_ADDRESS:-:80}          # 예: 3-35-1-2.sslip.io → 자동 HTTPS
+      BASIC_AUTH_USER: ${BASIC_AUTH_USER:-demo}
+      BASIC_AUTH_HASH: ${BASIC_AUTH_HASH:?BASIC_AUTH_HASH 필요 (caddy hash-password로 생성)}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddydata:/data
+
+volumes:
+  pgdata:
+  aidata:
+  caddydata:
