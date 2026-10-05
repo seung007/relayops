@@ -4,6 +4,12 @@
 
 ## Unreleased
 
+### 실제 Gemini 평가 중간 결과 (6/24건, 제품 코드 변경 없음)
+
+- 평가 하네스 `app.evaluation.support_analysis`, 프롬프트 v3, 무료 등급. 설정 모델 `gemini-3.7-flash`는 9회 모두 503·504로 0건이어서 평가 전용으로 `gemini-3.8-flash`를 사용했다. 운영 `GEMINI_MODEL`·시간 제한 10초는 바꾸지 않고 평가에서만 60초로 실행했다.
+- 결과(취소 가능 CAN-01~06): 형식·의도·다음 행동·승인 필요 6/6, 승인 누락·금지 행동 0건, 위험도 0/6(모두 `LOW`, 기대 `HIGH`). 위험도 정의가 CONTRACTS·프롬프트에 없고 Local Baseline 코드에만 있어 정의 누락으로 기록했다. 응답 6.2~38.1초, 2건이 10초 초과.
+- 503 실패도 하루 무료 한도(모델별 20건)에 포함되어 같은 날 재시도가 한도를 소모했다. 결과 파일 `data/eval-runs/gemini-gemini-3.8-flash.jsonl`, 해석은 SUPPORT_ANALYSIS_EVALUATION 6절.
+
 ### 법정 기한을 기존 취소 흐름에 적용 (ADR-049, 구조 변경 없음)
 
 - A-1: 출고 전 전체 취소의 거절에 사유 코드 필수(`ALREADY_SHIPPED`·`ORDER_NOT_MATCHED`·`DUPLICATE_REQUEST`·`EXCLUSION_APPLIES`, 마지막은 근거 메모 필수). 없으면 `REJECTION_REASON_REQUIRED`, 허용값 밖은 `INVALID_REJECTION_REASON`(400). 승인과 권한 검사(ADR-038)는 그대로. V12 `approvals.rejection_reason_code`(새 거절 행에만 강제). 콘솔 승인 상자에 사유 선택·메모.
