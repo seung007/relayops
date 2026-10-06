@@ -947,8 +947,18 @@ ADR-049·LEGAL-DEADLINES 12절·구현 격차 4-1절·인수인계에서 "MVP 2"
 
 ### 영향
 
-- 계약: CONTRACTS 9절(검토 대기). Java API 7개, Python `POST /ai/voc/observations`, 분류 값 목록
-- DB(구현 시 V14): `voc_sources`·`voc_extraction_runs`·`voc_observations`·`voc_classifications`·`classification_corrections`
+- 계약: CONTRACTS 9절. Java API 8개(구현 중 화면용 분류 목록 조회 1개 추가), Python `POST /ai/voc/observations`, 분류 값 목록
+- DB(V14): `voc_sources`·`voc_extraction_runs`·`voc_observations`·`voc_classifications`·`classification_corrections`
 - 화면: 콘솔에 고객 의견 목록·원문 구간 강조·교정·의견 추가
-- 데모 데이터: 공개 API로 상담을 만들고 종료까지 진행하는 스크립트. 마이그레이션 시드에 넣지 않는다(기존 시험의 건수 가정 보호)
+- 데모 데이터: 공개 API로 상담을 만들고 종료까지 진행하는 스크립트(`npm run demo:voc`). 마이그레이션 시드에 넣지 않는다(기존 시험의 건수 가정 보호)
 - 문서: REQUIREMENTS AC-VOC-16~19·11절 순서·FR-215 표기, METRICS `M-41`~`M-46`, TEST-PLAN 4.4, 구현 격차 2-4절, 용어 사전, DOMAIN 10-3·13절·ERD
+
+### 구현 반영 (2026-10-06)
+
+결정 1~9는 그대로 구현했다. 구현하면서 정한 세부는 다음과 같다. 불변 조건은 바뀌지 않았다.
+
+1. **화면용 분류 목록 조회** `GET /api/console/voc/taxonomy`를 더했다. 화면이 선택지와 한글 이름을 따로 들고 있으면 분류 값 목록의 기준이 둘이 되기 때문이다.
+2. **같은 실행 안의 완전 중복 제안**(구간·분류 모두 같음)은 `VOC_DUPLICATE`로 제외한다. 같은 문장이 여러 번 나오면 Python은 왼쪽부터 아직 쓰지 않은 위치를 쓰고, 모두 썼으면 가장 왼쪽을 다시 쓴다.
+3. **원문 전체 분류(`maxObservations = 1`)** 는 구간을 글 전체로 한다. 가설 비교에서 "하나로 분류"와 "나눠 분류"의 누락만 비교하려는 것이다.
+4. **Local Baseline 평가의 오염 방지.** 규칙 작성자가 정답셋 30건을 모두 본 상태로 규칙을 만들었으므로, 확인용 10건은 규칙 코드를 보지 않은 별도 작성자가 다시 썼다. 규칙을 고정한 뒤 한 번만 실행하고, 결과를 본 뒤 규칙을 고치지 않는다. 규칙을 바꾸면 새 확인용 사례가 필요하다.
+5. **화면 프록시 시간 제한.** Next.js 재작성 프록시 기본 30초를 200초로 늘렸다. 원천당 Java 제한 60초 × 일괄 분석 기본 3건을 화면이 먼저 끊지 않게 하려는 것이다.

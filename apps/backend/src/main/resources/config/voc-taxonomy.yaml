@@ -1,0 +1,55 @@
+# VOC 분류 값 목록 (ADR-051, CONTRACTS 9.5). 값의 뜻과 예시의 단일 기준.
+# 목록을 바꾸면 version을 올린다. 이전 버전으로 저장된 분류는 그대로 둔다.
+# 헷갈리는 경계는 note에 적는다. 사람 정답(정답셋)과 AI 지시문이 같은 기준을 쓴다.
+version: voc-taxonomy-v1
+polarities:
+  POSITIVE: { name: "긍정", note: "만족·칭찬. 예: 맛있어요, 빨리 왔어요" }
+  NEGATIVE: { name: "부정", note: "불만·문제 제기. 예: 늦어요, 터졌어요. '나쁘지 않아요'는 긍정" }
+  NEUTRAL:  { name: "중립", note: "평가 없는 사실·요청. 예: 사이즈가 어떻게 되나요" }
+subjects:
+  PRODUCT:
+    name: "상품"
+    note: "상품 자체. 배송 중 상품이 깨졌어도 상품이 망가진 것이면 PRODUCT/DEFECT"
+    attributes:
+      QUALITY: { name: "품질·맛·성능", example: "맛은 좋은데" }
+      SIZE_FIT: { name: "사이즈·크기", example: "생각보다 작아요" }
+      DEFECT: { name: "불량·파손", example: "전원이 안 켜져요" }
+      DESCRIPTION_MISMATCH: { name: "설명과 다름", example: "사진이랑 색이 달라요" }
+      PRICE: { name: "가격", example: "가격 대비 괜찮아요" }
+  PACKAGING:
+    name: "포장"
+    note: "포장재 상태. 내용물이 멀쩡해도 포장이 터지거나 새면 PACKAGING/DAMAGE"
+    attributes:
+      DAMAGE: { name: "포장 파손·샘", example: "포장이 터져서 왔어요" }
+      EXCESS: { name: "과대 포장", example: "박스가 너무 커요" }
+  DELIVERY:
+    name: "배송"
+    attributes:
+      DELAY: { name: "지연", example: "일주일째 안 와요" }
+      WRONG_ITEM: { name: "오배송", example: "다른 상품이 왔어요" }
+      MISSING_ITEM: { name: "구성품 누락", example: "하나가 빠져 있어요" }
+      TRACKING: { name: "배송 조회·안내", example: "송장 조회가 안 돼요" }
+  ORDER:
+    name: "주문·결제"
+    attributes:
+      CANCELLATION: { name: "취소 절차", example: "취소 버튼이 안 보여요" }
+      PAYMENT: { name: "결제", example: "결제가 두 번 됐어요" }
+      ORDER_CHANGE: { name: "주문·배송지 변경", example: "주소를 바꾸고 싶어요" }
+  SERVICE:
+    name: "상담·응대"
+    attributes:
+      RESPONSE_TIME: { name: "응답 속도", example: "답변이 너무 늦어요" }
+      ACCURACY: { name: "안내 정확성", example: "안내받은 내용이랑 달라요" }
+      ATTITUDE: { name: "응대 태도", example: "친절하게 알려주셔서 감사해요" }
+      REPEAT_EXPLANATION: { name: "같은 설명 반복", example: "몇 번이나 설명했는데요" }
+  POLICY:
+    name: "정책"
+    attributes:
+      RETURN_EXCHANGE: { name: "교환·반품 규정", example: "왜 반품이 안 되나요" }
+      REFUND: { name: "환불 시점·금액", example: "환불이 아직 안 들어왔어요" }
+      SHIPPING_FEE: { name: "배송비", example: "반품비가 너무 비싸요" }
+  OTHER:
+    name: "기타"
+    note: "위 어디에도 맞지 않는 의견"
+    attributes:
+      GENERAL: { name: "기타", example: "그냥 그래요" }

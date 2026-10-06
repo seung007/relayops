@@ -4,11 +4,15 @@ from functools import lru_cache
 
 from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
+from langchain_core.exceptions import OutputParserException
+from pydantic import ValidationError
 
 from app.analysis.checks import CheckFailure
 from app.analysis.providers import build_provider
 from app.contracts import AnalyzeRequest, AnalysisResponse, PolicySyncRequest
 from app.retrieval import PolicyIndex
+from app.voc import VocRequest, VocResponse, build_voc_provider
+from app.voc.providers import VocProvider
 from app.workflow import AnalysisWorkflow
 
 app = FastAPI(title="RelayOps AI", version="0.1.0")
@@ -56,3 +60,27 @@ def analyze(request: AnalyzeRequest, service: AnalysisWorkflow = Depends(workflo
         raise
     except Exception as exception:  # Provider 장애·timeout은 답변 오류와 구분한다
         raise HTTPException(status_code=503, detail={"error": {"code": "PROVIDER_FAILURE"}}) from exception
+
+
+def voc_provider() -> VocProvider:
+    try:
+        return build_voc_provider()
+    except RuntimeError as exception:
+        raise HTTPException(status_code=503, detail={"error": {"code": "PROVIDER_FAILURE"}}) from exception
+
+
+@app.post("/ai/voc/observations", response_model=VocResponse, response_model_by_alias=True)
+def voc_observations(request: VocRequest, provider: VocProvider = Depends(voc_provider)) -> VocResponse | JSONResponse:
+    """CONTRACTS 9.2. Python은 형식만 본다. 원문 구간·분류 값 검사와 저장 여부는 Java가 정한다."""
+    try:
+        result = provider.extract(request)
+    except (ValidationError, OutputParserException) as error:  # 모델 출력이 형식에 맞지 않음 → 422
+        return JSONResponse(status_code=422, content={"error": {
+            "code": "INVALID_AI_OUTPUT", "stage": "SCHEMA", "details": {"message": str(error)[:300]}}})
+    except Exception as exception:  # Provider 장애·시간 초과는 형식 오류와 구분한다
+        raise HTTPException(status_code=503, detail={"error": {"code": "PROVIDER_FAILURE"}}) from exception
+    if len(result.observations) > request.max_observations:
+        return JSONResponse(status_code=422, content={"error": {
+            "code": "INVALID_AI_OUTPUT", "stage": "SCHEMA",
+            "details": {"observations": len(result.observations), "maxObservations": request.max_observations}}})
+    return result

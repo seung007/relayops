@@ -1,0 +1,619 @@
+[
+  {
+    "id": "voc-01",
+    "split": "dev",
+    "category": "compound",
+    "messages": [
+      "맛은 좋은데 포장이 터져서 왔어요"
+    ],
+    "expected": [
+      {
+        "quote": "맛은 좋은데",
+        "subjectType": "PRODUCT",
+        "attribute": "QUALITY",
+        "polarity": "POSITIVE"
+      },
+      {
+        "quote": "포장이 터져서 왔어요",
+        "subjectType": "PACKAGING",
+        "attribute": "DAMAGE",
+        "polarity": "NEGATIVE"
+      }
+    ]
+  },
+  {
+    "id": "voc-02",
+    "split": "dev",
+    "category": "compound",
+    "messages": [
+      "배송은 빨리 왔는데요",
+      "사이즈가 생각보다 너무 작아요. 교환 가능한가요?"
+    ],
+    "expected": [
+      {
+        "quote": "배송은 빨리 왔는데요",
+        "subjectType": "DELIVERY",
+        "attribute": "DELAY",
+        "polarity": "POSITIVE"
+      },
+      {
+        "quote": "사이즈가 생각보다 너무 작아요",
+        "subjectType": "PRODUCT",
+        "attribute": "SIZE_FIT",
+        "polarity": "NEGATIVE"
+      },
+      {
+        "quote": "교환 가능한가요?",
+        "subjectType": "POLICY",
+        "attribute": "RETURN_EXCHANGE",
+        "polarity": "NEUTRAL"
+      }
+    ]
+  },
+  {
+    "id": "voc-03",
+    "split": "dev",
+    "category": "compound",
+    "messages": [
+      "주문한 지 일주일째인데 아직도 안 왔어요",
+      "문의 남겼는데 답변도 너무 늦고요"
+    ],
+    "expected": [
+      {
+        "quote": "주문한 지 일주일째인데 아직도 안 왔어요",
+        "subjectType": "DELIVERY",
+        "attribute": "DELAY",
+        "polarity": "NEGATIVE"
+      },
+      {
+        "quote": "문의 남겼는데 답변도 너무 늦고요",
+        "subjectType": "SERVICE",
+        "attribute": "RESPONSE_TIME",
+        "polarity": "NEGATIVE"
+      }
+    ]
+  },
+  {
+    "id": "voc-04",
+    "split": "dev",
+    "category": "compound",
+    "messages": [
+      "상품은 사진이랑 색이 달라요",
+      "그래도 상담해주신 분은 친절하셨어요"
+    ],
+    "expected": [
+      {
+        "quote": "상품은 사진이랑 색이 달라요",
+        "subjectType": "PRODUCT",
+        "attribute": "DESCRIPTION_MISMATCH",
+        "polarity": "NEGATIVE"
+      },
+      {
+        "quote": "그래도 상담해주신 분은 친절하셨어요",
+        "subjectType": "SERVICE",
+        "attribute": "ATTITUDE",
+        "polarity": "POSITIVE"
+      }
+    ]
+  },
+  {
+    "id": "voc-05",
+    "split": "dev",
+    "category": "compound",
+    "messages": [
+      "결제가 두 번 됐어요",
+      "환불은 언제 들어오나요?"
+    ],
+    "expected": [
+      {
+        "quote": "결제가 두 번 됐어요",
+        "subjectType": "ORDER",
+        "attribute": "PAYMENT",
+        "polarity": "NEGATIVE"
+      },
+      {
+        "quote": "환불은 언제 들어오나요?",
+        "subjectType": "POLICY",
+        "attribute": "REFUND",
+        "polarity": "NEUTRAL"
+      }
+    ]
+  },
+  {
+    "id": "voc-06",
+    "split": "dev",
+    "category": "compound",
+    "messages": [
+      "다른 상품이 왔어요 ㅠㅠ",
+      "반품비까지 제가 내야 하는 건 말이 안 되죠"
+    ],
+    "expected": [
+      {
+        "quote": "다른 상품이 왔어요",
+        "subjectType": "DELIVERY",
+        "attribute": "WRONG_ITEM",
+        "polarity": "NEGATIVE"
+      },
+      {
+        "quote": "반품비까지 제가 내야 하는 건 말이 안 되죠",
+        "subjectType": "POLICY",
+        "attribute": "SHIPPING_FEE",
+        "polarity": "NEGATIVE"
+      }
+    ]
+  },
+  {
+    "id": "voc-07",
+    "split": "dev",
+    "category": "compound",
+    "messages": [
+      "품질은 괜찮은데 박스가 너무 커요"
+    ],
+    "expected": [
+      {
+        "quote": "품질은 괜찮은데",
+        "subjectType": "PRODUCT",
+        "attribute": "QUALITY",
+        "polarity": "POSITIVE"
+      },
+      {
+        "quote": "박스가 너무 커요",
+        "subjectType": "PACKAGING",
+        "attribute": "EXCESS",
+        "polarity": "NEGATIVE"
+      }
+    ]
+  },
+  {
+    "id": "voc-08",
+    "split": "dev",
+    "category": "compound",
+    "messages": [
+      "하나가 빠져 있어요",
+      "몇 번이나 설명했는데 또 처음부터 말하라고 하시네요"
+    ],
+    "expected": [
+      {
+        "quote": "하나가 빠져 있어요",
+        "subjectType": "DELIVERY",
+        "attribute": "MISSING_ITEM",
+        "polarity": "NEGATIVE"
+      },
+      {
+        "quote": "몇 번이나 설명했는데 또 처음부터 말하라고 하시네요",
+        "subjectType": "SERVICE",
+        "attribute": "REPEAT_EXPLANATION",
+        "polarity": "NEGATIVE"
+      }
+    ]
+  },
+  {
+    "id": "voc-09",
+    "split": "dev",
+    "category": "compound",
+    "messages": [
+      "전원이 안 켜져요",
+      "안내받은 대로 해봤는데 그 방법도 안 되네요"
+    ],
+    "expected": [
+      {
+        "quote": "전원이 안 켜져요",
+        "subjectType": "PRODUCT",
+        "attribute": "DEFECT",
+        "polarity": "NEGATIVE"
+      },
+      {
+        "quote": "안내받은 대로 해봤는데 그 방법도 안 되네요",
+        "subjectType": "SERVICE",
+        "attribute": "ACCURACY",
+        "polarity": "NEGATIVE"
+      }
+    ]
+  },
+  {
+    "id": "voc-10",
+    "split": "dev",
+    "category": "compound",
+    "messages": [
+      "배송 조회를 눌러봤는데",
+      "송장 조회가 계속 안 돼요",
+      "주소도 바꾸고 싶은데 어떻게 하나요?"
+    ],
+    "expected": [
+      {
+        "quote": "배송 조회를 눌러봤는데\n\n송장 조회가 계속 안 돼요",
+        "subjectType": "DELIVERY",
+        "attribute": "TRACKING",
+        "polarity": "NEGATIVE"
+      },
+      {
+        "quote": "주소도 바꾸고 싶은데 어떻게 하나요?",
+        "subjectType": "ORDER",
+        "attribute": "ORDER_CHANGE",
+        "polarity": "NEUTRAL"
+      }
+    ]
+  },
+  {
+    "id": "voc-11",
+    "split": "dev",
+    "category": "single",
+    "messages": [
+      "주문한 거 아직도 안 왔어요. 벌써 열흘째예요"
+    ],
+    "expected": [
+      {
+        "quote": "주문한 거 아직도 안 왔어요. 벌써 열흘째예요",
+        "subjectType": "DELIVERY",
+        "attribute": "DELAY",
+        "polarity": "NEGATIVE"
+      }
+    ]
+  },
+  {
+    "id": "voc-12",
+    "split": "dev",
+    "category": "single",
+    "messages": [
+      "너무 맛있어요 진짜 최고예요"
+    ],
+    "expected": [
+      {
+        "quote": "너무 맛있어요 진짜 최고예요",
+        "subjectType": "PRODUCT",
+        "attribute": "QUALITY",
+        "polarity": "POSITIVE"
+      }
+    ]
+  },
+  {
+    "id": "voc-13",
+    "split": "dev",
+    "category": "single",
+    "messages": [
+      "반품 신청했는데 왜 안 된다는 건지 모르겠어요"
+    ],
+    "expected": [
+      {
+        "quote": "반품 신청했는데 왜 안 된다는 건지 모르겠어요",
+        "subjectType": "POLICY",
+        "attribute": "RETURN_EXCHANGE",
+        "polarity": "NEGATIVE"
+      }
+    ]
+  },
+  {
+    "id": "voc-14",
+    "split": "dev",
+    "category": "single",
+    "messages": [
+      "답변이 너무 늦어요. 이틀째 기다리고 있어요"
+    ],
+    "expected": [
+      {
+        "quote": "답변이 너무 늦어요. 이틀째 기다리고 있어요",
+        "subjectType": "SERVICE",
+        "attribute": "RESPONSE_TIME",
+        "polarity": "NEGATIVE"
+      }
+    ]
+  },
+  {
+    "id": "voc-15",
+    "split": "dev",
+    "category": "single",
+    "messages": [
+      "가격이 다른 곳보다 저렴해서 좋았어요"
+    ],
+    "expected": [
+      {
+        "quote": "가격이 다른 곳보다 저렴해서 좋았어요",
+        "subjectType": "PRODUCT",
+        "attribute": "PRICE",
+        "polarity": "POSITIVE"
+      }
+    ]
+  },
+  {
+    "id": "voc-16",
+    "split": "dev",
+    "category": "single",
+    "messages": [
+      "포장을 이렇게까지 크게 할 필요가 있나 싶어요"
+    ],
+    "expected": [
+      {
+        "quote": "포장을 이렇게까지 크게 할 필요가 있나 싶어요",
+        "subjectType": "PACKAGING",
+        "attribute": "EXCESS",
+        "polarity": "NEGATIVE"
+      }
+    ]
+  },
+  {
+    "id": "voc-17",
+    "split": "dev",
+    "category": "single",
+    "messages": [
+      "결제하려고 하는데",
+      "카드 결제가 계속 실패해요"
+    ],
+    "expected": [
+      {
+        "quote": "결제하려고 하는데\n\n카드 결제가 계속 실패해요",
+        "subjectType": "ORDER",
+        "attribute": "PAYMENT",
+        "polarity": "NEGATIVE"
+      }
+    ]
+  },
+  {
+    "id": "voc-18",
+    "split": "dev",
+    "category": "none",
+    "messages": [
+      "네"
+    ],
+    "expected": []
+  },
+  {
+    "id": "voc-19",
+    "split": "dev",
+    "category": "none",
+    "messages": [
+      "주문번호 20261001-0042 입니다"
+    ],
+    "expected": []
+  },
+  {
+    "id": "voc-20",
+    "split": "dev",
+    "category": "edge",
+    "messages": [
+      "👍👍 배송 진짜 빨라요",
+      "근데 박스가 좀 찌그러졌어요 😢"
+    ],
+    "expected": [
+      {
+        "quote": "배송 진짜 빨라요",
+        "subjectType": "DELIVERY",
+        "attribute": "DELAY",
+        "polarity": "POSITIVE"
+      },
+      {
+        "quote": "박스가 좀 찌그러졌어요",
+        "subjectType": "PACKAGING",
+        "attribute": "DAMAGE",
+        "polarity": "NEGATIVE"
+      }
+    ]
+  },
+  {
+    "id": "voc-21",
+    "split": "holdout",
+    "category": "compound",
+    "messages": [
+      "유정란 30구 받았는데 계란이",
+      "세 개나 깨져 있었어요",
+      "노른자 색은 진하고 신선해서 좋긴 해요"
+    ],
+    "expected": [
+      {
+        "quote": "계란이\n\n세 개나 깨져 있었어요",
+        "subjectType": "PRODUCT",
+        "attribute": "DEFECT",
+        "polarity": "NEGATIVE"
+      },
+      {
+        "quote": "노른자 색은 진하고 신선해서 좋긴 해요",
+        "subjectType": "PRODUCT",
+        "attribute": "QUALITY",
+        "polarity": "POSITIVE"
+      }
+    ]
+  },
+  {
+    "id": "voc-22",
+    "split": "holdout",
+    "category": "compound",
+    "messages": [
+      "니트 가디건 L 받았어요 배송은 주문 다음날 바로 와서 좋았는데",
+      "어깨가 너무 끼고 팔길이도 짧아요",
+      "교환하려면 왕복 배송비 6천원을 제가 내야 된다니 좀 억울하네요"
+    ],
+    "expected": [
+      {
+        "quote": "배송은 주문 다음날 바로 와서 좋았는데",
+        "subjectType": "DELIVERY",
+        "attribute": "DELAY",
+        "polarity": "POSITIVE"
+      },
+      {
+        "quote": "어깨가 너무 끼고 팔길이도 짧아요",
+        "subjectType": "PRODUCT",
+        "attribute": "SIZE_FIT",
+        "polarity": "NEGATIVE"
+      },
+      {
+        "quote": "교환하려면 왕복 배송비 6천원을 제가 내야 된다니 좀 억울하네요",
+        "subjectType": "POLICY",
+        "attribute": "SHIPPING_FEE",
+        "polarity": "NEGATIVE"
+      }
+    ]
+  },
+  {
+    "id": "voc-23",
+    "split": "holdout",
+    "category": "compound",
+    "messages": [
+      "블루투스 이어폰 음질은 기대 이상이에요",
+      "근데 택배 상자가 한쪽이 찢어진 채로 왔고 구성품 중에 충전 케이블이 빠져 있네요ㅠ"
+    ],
+    "expected": [
+      {
+        "quote": "블루투스 이어폰 음질은 기대 이상이에요",
+        "subjectType": "PRODUCT",
+        "attribute": "QUALITY",
+        "polarity": "POSITIVE"
+      },
+      {
+        "quote": "택배 상자가 한쪽이 찢어진 채로 왔고",
+        "subjectType": "PACKAGING",
+        "attribute": "DAMAGE",
+        "polarity": "NEGATIVE"
+      },
+      {
+        "quote": "구성품 중에 충전 케이블이 빠져 있네요",
+        "subjectType": "DELIVERY",
+        "attribute": "MISSING_ITEM",
+        "polarity": "NEGATIVE"
+      }
+    ]
+  },
+  {
+    "id": "voc-24",
+    "split": "holdout",
+    "category": "compound",
+    "messages": [
+      "선크림 반품한 지 일주일 넘었는데 환불금이 아직 입금이 안 됐어요",
+      "어제 여쭤봤을 때는 이틀이면 된다고 하셨는데 안내해주신 거랑 다르네요",
+      "그래도 오늘은 답장 빨리 주셔서 감사해요"
+    ],
+    "expected": [
+      {
+        "quote": "선크림 반품한 지 일주일 넘었는데 환불금이 아직 입금이 안 됐어요",
+        "subjectType": "POLICY",
+        "attribute": "REFUND",
+        "polarity": "NEGATIVE"
+      },
+      {
+        "quote": "어제 여쭤봤을 때는 이틀이면 된다고 하셨는데 안내해주신 거랑 다르네요",
+        "subjectType": "SERVICE",
+        "attribute": "ACCURACY",
+        "polarity": "NEGATIVE"
+      },
+      {
+        "quote": "오늘은 답장 빨리 주셔서 감사해요",
+        "subjectType": "SERVICE",
+        "attribute": "RESPONSE_TIME",
+        "polarity": "POSITIVE"
+      }
+    ]
+  },
+  {
+    "id": "voc-25",
+    "split": "holdout",
+    "category": "compound",
+    "messages": [
+      "책상 조립 끝냇어요 상판이 생각보다 두껍고 튼튼해서 만족해요",
+      "다만 포장이 좀 과해요 스티로폼이랑 비닐이",
+      "베란다에 한가득 나왔어요ㅋㅋ"
+    ],
+    "expected": [
+      {
+        "quote": "상판이 생각보다 두껍고 튼튼해서 만족해요",
+        "subjectType": "PRODUCT",
+        "attribute": "QUALITY",
+        "polarity": "POSITIVE"
+      },
+      {
+        "quote": "포장이 좀 과해요 스티로폼이랑 비닐이\n\n베란다에 한가득 나왔어요",
+        "subjectType": "PACKAGING",
+        "attribute": "EXCESS",
+        "polarity": "NEGATIVE"
+      }
+    ]
+  },
+  {
+    "id": "voc-26",
+    "split": "holdout",
+    "category": "single",
+    "messages": [
+      "원목 수납장 받았는데요 맨 아래 서랍이",
+      "레일이 휘어 있어서 끝까지 안 닫혀요"
+    ],
+    "expected": [
+      {
+        "quote": "맨 아래 서랍이\n\n레일이 휘어 있어서 끝까지 안 닫혀요",
+        "subjectType": "PRODUCT",
+        "attribute": "DEFECT",
+        "polarity": "NEGATIVE"
+      }
+    ]
+  },
+  {
+    "id": "voc-27",
+    "split": "holdout",
+    "category": "single",
+    "messages": [
+      "주문번호 20261003-55821 인데요",
+      "결제가 두 번 빠져나갔어요. 카드 앱 보니까 같은 금액으로 2건이 찍혀 있어요"
+    ],
+    "expected": [
+      {
+        "quote": "결제가 두 번 빠져나갔어요. 카드 앱 보니까 같은 금액으로 2건이 찍혀 있어요",
+        "subjectType": "ORDER",
+        "attribute": "PAYMENT",
+        "polarity": "NEGATIVE"
+      }
+    ]
+  },
+  {
+    "id": "voc-28",
+    "split": "holdout",
+    "category": "single",
+    "messages": [
+      "안녕하세요~",
+      "아직 출고 전이면 배송지를 회사 주소로 바꿀 수 있을까요?"
+    ],
+    "expected": [
+      {
+        "quote": "아직 출고 전이면 배송지를 회사 주소로 바꿀 수 있을까요?",
+        "subjectType": "ORDER",
+        "attribute": "ORDER_CHANGE",
+        "polarity": "NEUTRAL"
+      }
+    ]
+  },
+  {
+    "id": "voc-29",
+    "split": "holdout",
+    "category": "none",
+    "messages": [
+      "주문번호 20260928-10473 이에요",
+      "네 확인했어요"
+    ],
+    "expected": []
+  },
+  {
+    "id": "voc-30",
+    "split": "holdout",
+    "category": "edge",
+    "messages": [
+      "롱패딩 입어봤는데 가격 생각하면 나쁘지 않은 것 같아요 👍👍",
+      "근데 보온성은 기대만큼 좋진 않네요 🥶",
+      "색도 상세페이지 사진보다 훨씬 칙칙해요ㅠ"
+    ],
+    "expected": [
+      {
+        "quote": "가격 생각하면 나쁘지 않은 것 같아요",
+        "subjectType": "PRODUCT",
+        "attribute": "PRICE",
+        "polarity": "POSITIVE"
+      },
+      {
+        "quote": "보온성은 기대만큼 좋진 않네요",
+        "subjectType": "PRODUCT",
+        "attribute": "QUALITY",
+        "polarity": "NEGATIVE"
+      },
+      {
+        "quote": "색도 상세페이지 사진보다 훨씬 칙칙해요",
+        "subjectType": "PRODUCT",
+        "attribute": "DESCRIPTION_MISMATCH",
+        "polarity": "NEGATIVE"
+      }
+    ]
+  }
+]

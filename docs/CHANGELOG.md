@@ -4,6 +4,23 @@
 
 ## Unreleased
 
+### MVP 2 첫 조각 구현: 종료 상담 고객 의견 분석 (ADR-051, V14)
+
+- Java: V14(`voc_sources`·`voc_extraction_runs`·`voc_observations`·`voc_classifications`·`classification_corrections`, 원문·원천 열 변경과 의견·분류·교정·실행 기록 수정·삭제를 막는 Trigger), `config/voc-taxonomy.yaml`(기동 시 검증), `VocService`·`VocController` API 8개(CONTRACTS 9.1). 원문 구간 판정은 DB와 분리한 `VocService.evaluate`. 수집·분석은 팀장·운영 관리자, 교정·추가는 담당 상담사까지, 교정·추가는 `audit_events`(`VOC_OBSERVATION`)에 기록.
+- Python: `POST /ai/voc/observations`, Local Baseline `voc-rules-v1`(마디 나누기·도입 마디 붙이기·규칙 분류), Gemini Provider(모델은 인용과 분류만, 구간은 `spans.locate`가 계산, 시간 제한 50초·재시도 없음), 개수 초과 422·Provider 장애 503. PyYAML을 명시 의존성으로 추가.
+- 평가: 정답셋 `data/voc-observation-eval.json` 30건(확인용 10건은 규칙 코드를 보지 않은 별도 작성자가 작성), 하네스 `app.evaluation.voc_observations`(Java 판정 복제, M-44~M-46, 제외 비율, 가설 비교 `--whole`). Local Baseline 확인용 10건: 누락률 36.8%, 과분리율 7.7%, 감정 신호 일치 66.7%(METRICS 3-5). Gemini는 미측정.
+- 화면: 콘솔 왼쪽 막대에 "고객 의견" 추가. 목록·조건, 원문 구간 강조(`Array.from` 코드 포인트), 값 바꾸기·의견 아님·되돌리기, 원문 드래그로 놓친 의견 추가, 분석 기록과 제외 사유, 팀장 전용 수집·분석 버튼, 휴대폰 너비 전환. Next.js 프록시 시간 제한 200초.
+- 데모·시험: `npm run demo:voc`(공개 API로 종료 Case 6건 → 수집·분석), `scripts/e2e-voc-ui.py`. 계약 보완: 화면용 분류 목록 조회 API, `VOC_DUPLICATE`·실행 실패 사유 코드, 원문 전체 분류 시 구간, Python 개수 초과 422.
+- 수정: 분류 값 목록 속성 순서가 Java 요청에서 섞이던 문제(YAML 순서 유지).
+- 독립 검토 반영: 같은 조각의 동시 교정을 행 잠금으로 줄 세움(두 번 누른 "의견 아님"은 409), Gemini 구조화 출력 해석 실패를 503이 아닌 422로, 평가 하네스는 형식 오류를 사례 결과로 남기고 시간 초과는 기록 없이 멈춤, 마지막 페이지 뒤 요청의 전체 건수, 사유 300자를 코드 포인트로 계산, 원문 상자 밖에서 끝난 드래그 처리, 늦게 온 원천 응답 무시, 데모 스크립트 일괄 분석 3건씩, 인코딩하지 않은 `+09:00` 허용.
+- 정리: `.gitignore`에 `__pycache__/`·`apps/web/.next/`·`*.tsbuildinfo`.
+
+### Verified
+
+- 새로 받은 저장소(`git clone`)에서 Java 전체 136건 통과(PostgreSQL 17 컨테이너, VOC 16건 포함), Python 34건 통과(VOC 13건), Node 참조 41건, web `tsc --noEmit`·`next build` 통과. `docs:lint`는 기존 오류 28건·경고 7건 그대로(새 진단 없음).
+- 세 스택(Java·Python Local Baseline·Next.js): 데모 스크립트로 종료 Case 6건 → 원천 6건 → 분석 성공 6건, 고객 의견 화면 E2E 통과, 기존 콘솔 역할별·고객 화면 E2E 재통과.
+- 미실행: 실제 Gemini 의견 분석 평가(무료 한도), 세 스택 E2E 스크립트(`e2e-three-stack.mjs`, MVP 1 코드 변경 없음).
+
 ### MVP 2 첫 조각 설계 (ADR-051 채택, 코드·DB 변경 없음)
 
 - 순서: 2-1 종료 상담 의견 분석 → 2-2 반복 문제 후보·사람 검토 → 2-3 후기·취소·반품 원천 → 2-4 고객 식별·Customer 360. REQUIREMENTS 11절을 이 순서로 바꾸고 MVP 3 항목(가치 스냅샷·세그먼트, FR-216·217)을 MVP 2 행에서 분리.

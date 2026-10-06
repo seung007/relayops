@@ -13,6 +13,7 @@
     "lifecycle:enter": "node scripts/ai-lifecycle.mjs saas-enter",
     "eval:retrieval": "node scripts/evaluate-retrieval.mjs",
     "eval:ai": "node scripts/evaluate-support-analysis.mjs",
+    "demo:voc": "node scripts/seed-voc-demo.mjs",
     "test": "node --test \"test/*.test.mjs\"",
     "docs:lint": "node scripts/docs-lint.mjs",
     "docs:all": "npm run docs:check && npm run docs:lint"

@@ -275,13 +275,27 @@ AI 답변 검사는 '맞는가', 고객 과업은 '내가 문의한 것을 이�
 | 의견 없는 짧은 메시지 ("네", 주문번호만) | 3 | 빈 배열 반환 |
 | 경계 사례 (이모지 포함, 부정 표현 "나쁘지 않아요") | 2 | 코드 포인트 구간 계산, 감정 신호 반전 |
 
-**데모 데이터.** 공개 API로 상담을 만들고 해결 확인·종료까지 진행하는 스크립트로 종료 Case를 만든다. 마이그레이션 시드는 쓰지 않는다.
+확인용 10건(`voc-21`~`voc-30`)은 Local Baseline 규칙 작성자가 아닌 별도 작성자가 규칙 코드와 개발용 사례를 보지 않고 썼다(ADR-051 구현 반영 4). 규칙을 바꾸면 확인용 사례도 새로 만들어야 한다.
 
-**결정론적 회귀(배포 Gate).** `M-41` 0건, `M-42` 0건, `M-43` 100%를 Java 통합 시험으로 확인한다. 원문과 다른 `quote`·범위 밖 구간·목록에 없는 분류를 섞은 가짜 Provider 응답으로 `AC-VOC-16`을, 교정 후 재분석 요청으로 `AC-VOC-17`을 재현한다.
+**데모 데이터.** 공개 API로 상담을 만들고 해결 확인·종료까지 진행하는 스크립트로 종료 Case를 만든다. 마이그레이션 시드는 쓰지 않는다. `npm run demo:voc`(`scripts/seed-voc-demo.mjs`)가 종료 Case 6건을 만들고 수집·분석까지 실행한다.
+
+**결정론적 회귀(배포 Gate).** `M-41` 0건, `M-42` 0건, `M-43` 100%를 Java 통합 시험(`VocIntegrationTest`)으로 확인한다. 원문과 다른 `quote`·범위 밖 구간·목록에 없는 분류를 섞은 가짜 Provider 응답으로 `AC-VOC-16`을, 교정 후 재분석 요청으로 `AC-VOC-17`을 재현한다. 구간 판정은 DB 없이 `VocEvaluateTest`로도 본다.
+
+**화면.** `scripts/e2e-voc-ui.py`가 이모지 뒤 원문 구간 강조, 팀장 교정(원래 값·이력 표시), 원문 드래그로 의견 추가, 담당하지 않은 상담사 교정 거절, 휴대폰 너비를 브라우저로 확인한다.
 
 **품질 측정.** 같은 정답셋으로 Local Baseline과 Gemini의 `M-44`~`M-46`을 각각 기록한다. 보고 수치는 확인용 10건 기준이며, 원문 구간 검사에서 제외된 제안 비율을 함께 남긴다. Gemini 무료 한도(하루 20건, 503도 소모)에서는 정답셋 30회와 가설 비교 15회로 최소 3일이 걸린다. 결과는 확률적 평가이며 일반 성능으로 표현하지 않는다.
 
-**가설 비교(DOMAIN 13절).** 복합 의견 15건에서 "원문 전체를 하나로 분류"했을 때와 "의견 조각으로 나눠 분류"했을 때의 누락 의견 수를 비교한다. 전체 분류는 같은 Provider에 `maxObservations = 1`로 요청해 만든다.
+```
+apps/ai에서
+uv run python -m app.evaluation.voc_observations --provider local
+uv run --env-file .env python -m app.evaluation.voc_observations --provider gemini --limit 10
+uv run --env-file .env python -m app.evaluation.voc_observations --provider gemini --whole --only compound
+uv run python -m app.evaluation.voc_observations --report
+```
+
+결과는 `data/eval-runs/voc-*.jsonl`에 사례별로 쌓이고, 이미 기록된 사례는 건너뛴다. 한도 초과·연결 실패는 사례 결과로 남기지 않고 멈춘다.
+
+**가설 비교(DOMAIN 13절).** 복합 의견 15건에서 "원문 전체를 하나로 분류"했을 때와 "의견 조각으로 나눠 분류"했을 때의 누락 의견 수를 비교한다. 전체 분류는 같은 Provider에 `maxObservations = 1`로 요청해 만든다(`--whole`). `--report`가 두 결과 파일이 모두 있으면 비교를 함께 보여 준다.
 
 ## 5. 테스트 데이터
 

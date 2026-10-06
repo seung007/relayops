@@ -4,6 +4,10 @@ const nextConfig: NextConfig = {
   turbopack: {
     root: process.cwd(),
   },
+  experimental: {
+    // 기본 30초면 실제 LLM 의견 분석(원천당 Java 제한 60초, 한 번에 최대 3건)이 화면에서 먼저 끊긴다
+    proxyTimeout: 200_000,
+  },
   async rewrites() {
     return [
       {

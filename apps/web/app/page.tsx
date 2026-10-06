@@ -2,11 +2,12 @@
 
 import {
   Bot, Check, ChevronRight, CircleAlert, Clock3, Inbox, LoaderCircle,
-  MessageSquareText, Package, Pencil, RefreshCw, Search, Send, ShieldCheck,
+  MessageSquareQuote, MessageSquareText, Package, Pencil, RefreshCw, Search, Send, ShieldCheck,
   Star, Trash2, UserRound, UsersRound, X,
 } from "lucide-react";
 import { FormEvent, ReactNode, useCallback, useEffect, useMemo, useState } from "react";
 import { api, setConsoleActor } from "@/lib/api";
+import { VocView } from "./voc-view";
 import type {
   AgentAssist, Cancellation, ConsoleBootstrap, ConversationDetail, CustomerBootstrap, CustomerDetail,
   CustomerMessage, InquiryType, Member, Message, QueueKey, RejectionReasonCode,
@@ -54,11 +55,14 @@ function StatusPill({ status }: { status: string }) {
   return <span className={`status status-${status.toLowerCase()}`}>{statusLabel[status] ?? status}</span>;
 }
 
-function AppRail({ mode, setMode }: { mode: "console" | "customer"; setMode: (mode: "console" | "customer") => void }) {
+type Mode = "console" | "voc" | "customer";
+
+function AppRail({ mode, setMode }: { mode: Mode; setMode: (mode: Mode) => void }) {
   return (
     <nav className="app-rail" aria-label="제품 영역">
       <div className="brand-mark">R</div>
       <button className={mode === "console" ? "active" : ""} onClick={() => setMode("console")} title="상담 운영"><Inbox /></button>
+      <button className={mode === "voc" ? "active" : ""} onClick={() => setMode("voc")} title="고객 의견"><MessageSquareQuote /></button>
       <button className={mode === "customer" ? "active" : ""} onClick={() => setMode("customer")} title="고객 화면"><UserRound /></button>
       <span className="rail-spacer" />
       <div className="avatar">팀</div>
@@ -424,8 +428,8 @@ function CustomerView({ onError }: { onError: (e: string) => void }) {
 }
 
 export default function Home() {
-  const [mode, setMode] = useState<"console" | "customer">("console");
+  const [mode, setMode] = useState<Mode>("console");
   const [error, setError] = useState("");
   const report = useCallback((message: string) => setError(message), []);
-  return <div className="app-shell"><AppRail mode={mode} setMode={setMode} /><ErrorBar error={error} clear={() => setError("")} />{mode === "console" ? <ConsoleView onError={report} /> : <CustomerView onError={report} />}</div>;
+  return <div className="app-shell"><AppRail mode={mode} setMode={setMode} /><ErrorBar error={error} clear={() => setError("")} />{mode === "console" ? <ConsoleView onError={report} /> : mode === "voc" ? <VocView onError={report} /> : <CustomerView onError={report} />}</div>;
 }

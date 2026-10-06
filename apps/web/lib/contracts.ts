@@ -152,3 +152,36 @@ export type CustomerBootstrap = {
   customer: Record<string, unknown>;
   conversations: Array<Record<string, unknown>>;
 };
+
+// MVP 2 첫 조각 고객 의견 (CONTRACTS 9.1). 원문 구간은 유니코드 코드 포인트 기준 [spanStart, spanEnd)
+export type VocPolarity = "POSITIVE" | "NEGATIVE" | "NEUTRAL";
+export type VocLabels = { subjectType: string; attribute: string; polarity: VocPolarity };
+export type VocCorrection = {
+  id: number; type: "RELABEL" | "DISMISS"; previous: VocLabels; next?: VocLabels;
+  reason: string; actorId: number; createdAt: string;
+};
+export type VocObservation = {
+  id: number; sourceId: number; conversationId?: number; messageId?: number; sourceType: string;
+  origin: "AI" | "HUMAN"; spanStart: number; spanEnd: number; quote: string;
+  current: VocLabels; original: VocLabels; dismissed: boolean; corrected: boolean;
+  confidence?: number; reason?: string; occurredAt: string; createdAt: string; corrections?: VocCorrection[];
+};
+export type VocObservationPage = { items: VocObservation[]; total: number; page: number; size: number };
+export type VocRun = {
+  id: number; status: "SUCCEEDED" | "PARTIAL" | "FAILED"; provider?: string; model?: string; promptVersion?: string;
+  taxonomyVersion: string; proposedCount: number; savedCount: number;
+  rejectedItems: Array<{ index: number; reason: string; proposal: Record<string, unknown> }>;
+  failureCode?: string; latencyMs?: number; createdAt: string;
+};
+export type VocSource = {
+  id: number; sourceType: string; sourceRecordId: string; originalText: string;
+  messageSegments: Array<{ messageId: number; start: number; end: number }>;
+  occurredAt: string; collectedAt: string; conversationId?: number; customerId?: number; orderId?: number;
+  observations: VocObservation[]; runs: VocRun[];
+};
+export type VocTaxonomyView = {
+  version: string;
+  subjects: Array<{ code: string; name: string; attributes: Array<{ code: string; name: string }> }>;
+  polarities: Array<{ code: VocPolarity; name: string }>;
+};
+export type VocFilter = { subjectType?: string; polarity?: VocPolarity; origin?: "AI" | "HUMAN"; includeDismissed: boolean };

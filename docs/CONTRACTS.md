@@ -449,9 +449,10 @@ ADR-051(2026-10-06 채택)을 따른다.
 | `GET` | `/api/console/voc/observations` | 의견 조각 목록(현재 값). 조건 `subjectType`·`attribute`·`polarity`·`origin`·`includeDismissed`(기본 `false`), `from`·`to`(시간대 포함 ISO-8601, `voc_sources.occurred_at` 기준), `page`(0부터)·`size`(기본 50, 최대 200) | 조직 구성원 |
 | `GET` | `/api/console/voc/sources/{id}` | 원문, 의견 조각과 원문 구간, AI 원래 값, 교정 이력, 분석 실행 기록 | 조직 구성원 |
 | `POST` | `/api/console/voc/observations/{id}/corrections` | 교정. `{ "type": "RELABEL", "subjectType", "attribute", "polarity", "reason" }`(세 값 모두 필수) 또는 `{ "type": "DISMISS", "reason" }`. `DISMISS` 뒤의 `RELABEL`은 복원과 값 변경을 함께 한다 | ADMIN·MANAGER 전체, AGENT는 현재 담당 Case의 의견만 |
-| `POST` | `/api/console/voc/sources/{id}/observations` | 놓친 의견 추가. `{ "spanStart", "spanEnd", "subjectType", "attribute", "polarity", "reason" }`. 원문 문자열은 Java가 구간에서 잘라 저장. 성공한 AI 분석이 있는 원천에만 추가할 수 있다(없으면 409) | 교정과 같음 |
+| `POST` | `/api/console/voc/sources/{id}/observations` | 놓친 의견 추가. `{ "spanStart", "spanEnd", "subjectType", "attribute", "polarity", "reason" }`. 원문 문자열은 Java가 구간에서 잘라 저장. 성공한 AI 분석이 있는 원천에만 추가할 수 있다(없으면 409). 응답 201 | 교정과 같음 |
+| `GET` | `/api/console/voc/taxonomy` | 화면 선택지용 분류 값 목록. `{ "version", "subjects": [{ "code", "name", "attributes": [{ "code", "name" }] }], "polarities": [{ "code", "name" }] }`. YAML 순서를 지킨다 | 조직 구성원 |
 
-오류: 권한 없음 403, 조직 밖 자원 404, 구간 범위·대상-속성 조합 오류 400(`VOC_SPAN_OUT_OF_RANGE`·`VOC_INVALID_LABEL`), 사유 누락 400(`VOC_REASON_REQUIRED`), 이미 성공한 원천 재분석 409(`VOC_ALREADY_EXTRACTED`), 분석 실행 중 409(`VOC_EXTRACTION_RUNNING`), AI 분석 전 사람 추가 409(`VOC_NOT_EXTRACTED`).
+오류: 권한 없음 403, 조직 밖 자원 404, 구간 범위·대상-속성 조합 오류 400(`VOC_SPAN_OUT_OF_RANGE`·`VOC_INVALID_LABEL`), 사유 누락 400(`VOC_REASON_REQUIRED`, 300자 초과는 `VOC_REASON_TOO_LONG`), 현재 값과 같은 값 바꾸기 400(`VOC_NO_CHANGE`), 이미 의견 아님인 조각에 다시 의견 아님 409(`VOC_ALREADY_DISMISSED`), 이미 성공한 원천 재분석 409(`VOC_ALREADY_EXTRACTED`), 분석 실행 중 409(`VOC_EXTRACTION_RUNNING`), AI 분석 전 사람 추가 409(`VOC_NOT_EXTRACTED`).
 
 원문 구간은 API 전체에서 유니코드 코드 포인트 기준이다. 화면은 JavaScript `Array.from(text)` 기준으로 바꿔 강조한다.
 
@@ -481,10 +482,7 @@ POST /ai/voc/observations
 }
 ```
 
-`subjects`는 예시로 일부만 적었다. 실제 요청에는 9.5의 전체 목록이 들어간다. `maxObservations`는 1~10이며 기본 10이다(가설 비교의 원문 전체 분류는 1).
-
-```
-```
+`subjects`는 예시로 일부만 적었다. 실제 요청에는 9.5의 전체 목록이 들어가며, Provider가 같은 기준을 쓰도록 선택 필드 `subjects[].name`·`subjects[].note`·`subjects[].attributeGuide`(속성 코드 → 이름과 예시)와 `polarityGuide`(감정 신호 코드 → 설명)를 함께 보낸다. `maxObservations`는 1~10이며 기본 10이다. 1이면 원문 전체를 하나로 분류한다(가설 비교용, 구간은 글 전체).
 
 응답 200
 
@@ -502,8 +500,8 @@ POST /ai/voc/observations
 ```
 
 - `spanStart`·`spanEnd`는 유니코드 코드 포인트 기준 0부터이며 시작 포함·끝 미포함이다. `quote`는 그 구간의 원문 문자열과 글자 단위로 같아야 한다.
-- 구간은 Python이 계산한다. 모델에게 숫자 위치를 세게 하지 않고, 모델이 낸 `quote`를 원문에서 글자 그대로 찾아 왼쪽부터 아직 쓰지 않은 첫 위치를 쓴다. 찾지 못하면 `spanStart`·`spanEnd`를 `null`로 보내고 Java가 제외한다. Python은 원문과 `quote`를 고치지 않는다.
-- `observations`는 0~10개다. 의견이 없으면 빈 배열이 정상이다.
+- 구간은 Python이 계산한다. 모델에게 숫자 위치를 세게 하지 않고, 모델이 낸 `quote`를 원문에서 글자 그대로 찾아 왼쪽부터 아직 쓰지 않은 첫 위치를 쓴다. 같은 문장이 나온 위치를 모두 썼으면 가장 왼쪽 위치를 다시 쓴다(완전히 같은 제안은 Java가 `VOC_DUPLICATE`로 제외). 찾지 못하면 `spanStart`·`spanEnd`를 `null`로 보내고 Java가 제외한다. Python은 원문과 `quote`를 고치지 않는다.
+- `observations`는 0~`maxObservations`개다. 의견이 없으면 빈 배열이 정상이다. 개수를 넘으면 Python이 422(`INVALID_AI_OUTPUT`)로 돌려준다.
 - `context.csType`은 Case 최근 분석의 문의 유형이며 없으면 생략한다.
 - `confidence`는 선택값이며 정답 확률로 해석하지 않는다.
 - `text`는 고객 메시지 여러 개를 빈 줄로 이어 붙인 글일 수 있다. 메시지 경계를 넘는 조각도 원문 구간 검사만 통과하면 저장하고, 원래 메시지는 조각의 시작 위치로 찾는다.
@@ -513,14 +511,16 @@ POST /ai/voc/observations
 
 | 검사 | 실패 시 |
 |---|---|
-| 응답 형식, 조각 10개 이하, `taxonomyVersion` 일치 | 실행 전체 `FAILED`, 저장 없음 |
+| 응답 형식, 조각 10개 이하, `taxonomyVersion` 일치 | 실행 전체 `FAILED`, 저장 없음. 사유 `INVALID_AI_OUTPUT`·`VOC_TOO_MANY`·`VOC_TAXONOMY_MISMATCH` |
+| Python 호출 실패 | 실행 전체 `FAILED`. 사유 `PROVIDER_FAILURE`(응답 없음·5xx)·`INVALID_AI_OUTPUT`(422)·`PROVIDER_DISABLED`(AI 연결 꺼짐) |
 | 구간 없음(`null`) 또는 범위 밖(0 ≤ 시작 < 끝 ≤ 원문 길이가 아님) | 해당 조각만 제외, 사유 `VOC_SPAN_OUT_OF_RANGE` |
 | `quote`와 원문 구간 일치 | 해당 조각만 제외, 사유 `VOC_SPAN_MISMATCH` |
 | 대상·속성 조합과 감정 신호가 분류 값 목록에 있음 | 해당 조각만 제외, 사유 `VOC_INVALID_LABEL` |
+| 같은 실행 안에서 구간과 분류가 모두 같은 제안 | 뒤의 것만 제외, 사유 `VOC_DUPLICATE` |
 
-제안이 0건(의견 없음)이거나 제외가 없으면 `SUCCEEDED`, 일부만 제외되면 `PARTIAL`이다. **제안이 1건 이상인데 저장이 0건이면 `FAILED`(`VOC_ALL_REJECTED`)**이며, 그 원천은 단건 API로 다시 분석할 수 있다. 제외 사유와 원래 제안은 실행 기록에 남긴다.
+위에서부터 차례로 보고 처음 걸린 사유 하나만 남긴다. 제안이 0건(의견 없음)이거나 제외가 없으면 `SUCCEEDED`, 일부만 제외되면 `PARTIAL`이다. **제안이 1건 이상인데 저장이 0건이면 `FAILED`(`VOC_ALL_REJECTED`)**이며, 그 원천은 단건 API로 다시 분석할 수 있다. 제외 사유와 원래 제안은 실행 기록에 남긴다. 분석 시험의 같은 판정은 Python 평가 하네스(`app.evaluation.voc_observations.java_checks`)에도 옮겨 두었다.
 
-### 9.4 데이터 (구현 시 V14)
+### 9.4 데이터 (V14)
 
 | 테이블 | 핵심 열 | 규칙 |
 |---|---|---|

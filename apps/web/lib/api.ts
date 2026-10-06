@@ -1,4 +1,7 @@
-import type { ConsoleBootstrap, ConversationDetail, CustomerBootstrap, CustomerDetail, InquiryType, QueueKey, RejectionReasonCode } from "./contracts";
+import type {
+  ConsoleBootstrap, ConversationDetail, CustomerBootstrap, CustomerDetail, InquiryType, QueueKey, RejectionReasonCode,
+  VocFilter, VocLabels, VocObservation, VocObservationPage, VocRun, VocSource, VocTaxonomyView,
+} from "./contracts";
 
 // 데모 콘솔의 작업자. 역할별 결정(ADR-038)을 화면에서 시연하려고 바꿀 수 있게 한다. 권한 검사는 Java가 한다.
 let consoleActorId = 1;
@@ -55,4 +58,30 @@ export const api = {
   satisfaction: (id: number, score: number, comment: string) => request(`/customer/conversations/${id}/satisfaction`, {
     method: "POST", headers: customerHeaders, body: JSON.stringify({ score, comment }),
   }),
+  vocTaxonomy: () => request<VocTaxonomyView>("/console/voc/taxonomy", { headers: consoleHeaders() }),
+  vocObservations: (filter: VocFilter, page: number) => {
+    const query = new URLSearchParams({ page: String(page), size: "30", includeDismissed: String(filter.includeDismissed) });
+    if (filter.subjectType) query.set("subjectType", filter.subjectType);
+    if (filter.polarity) query.set("polarity", filter.polarity);
+    if (filter.origin) query.set("origin", filter.origin);
+    return request<VocObservationPage>(`/console/voc/observations?${query}`, { headers: consoleHeaders() });
+  },
+  vocSource: (id: number) => request<VocSource>(`/console/voc/sources/${id}`, { headers: consoleHeaders() }),
+  vocCollect: () => request<{ created: number; skippedDuplicates: number }>("/console/voc/collections", {
+    method: "POST", headers: consoleHeaders(), body: JSON.stringify({}),
+  }),
+  vocExtract: (limit: number) => request<{ succeeded: number; partial: number; failed: number }>("/console/voc/extractions", {
+    method: "POST", headers: consoleHeaders(), body: JSON.stringify({ limit }),
+  }),
+  vocExtractSource: (id: number) => request<VocRun>(`/console/voc/sources/${id}/extractions`, { method: "POST", headers: consoleHeaders() }),
+  vocRelabel: (id: number, labels: VocLabels, reason: string) => request<VocObservation>(`/console/voc/observations/${id}/corrections`, {
+    method: "POST", headers: consoleHeaders(), body: JSON.stringify({ type: "RELABEL", ...labels, reason }),
+  }),
+  vocDismiss: (id: number, reason: string) => request<VocObservation>(`/console/voc/observations/${id}/corrections`, {
+    method: "POST", headers: consoleHeaders(), body: JSON.stringify({ type: "DISMISS", reason }),
+  }),
+  vocAdd: (sourceId: number, spanStart: number, spanEnd: number, labels: VocLabels, reason: string) =>
+    request<VocObservation>(`/console/voc/sources/${sourceId}/observations`, {
+      method: "POST", headers: consoleHeaders(), body: JSON.stringify({ spanStart, spanEnd, ...labels, reason }),
+    }),
 };

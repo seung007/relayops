@@ -13,3 +13,8 @@ deploy/.env
 
 # Node 의존성 (루트 참조 구현)
 node_modules/
+
+# 실행·빌드 캐시
+__pycache__/
+apps/web/.next/
+*.tsbuildinfo
