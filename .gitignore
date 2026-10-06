@@ -10,3 +10,6 @@ apps/ai/.env
 
 # 배포 서버 비밀값
 deploy/.env
+
+# Node 의존성 (루트 참조 구현)
+node_modules/

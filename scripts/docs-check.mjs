@@ -40,13 +40,15 @@ function changedFilesFromGit() {
       stdio: ['ignore', 'pipe', 'ignore']
     }).trim();
     const projectRelative = relative(gitRoot, projectRoot).replaceAll('\\', '/');
-    const tracked = execFileSync('git', ['ls-files', '--', projectRelative], {
+    // 저장소 최상위가 곧 프로젝트 폴더이면 상대 경로가 빈 문자열이 된다. git은 빈 경로를 거부하므로 '.'로 바꾼다.
+    const pathspec = projectRelative || '.';
+    const tracked = execFileSync('git', ['ls-files', '--', pathspec], {
       cwd: gitRoot,
       encoding: 'utf8',
       stdio: ['ignore', 'pipe', 'ignore']
     }).trim();
     if (!tracked) return null;
-    const output = execFileSync('git', ['status', '--porcelain', '--untracked-files=all', '--', projectRelative], {
+    const output = execFileSync('git', ['status', '--porcelain', '--untracked-files=all', '--', pathspec], {
       cwd: gitRoot,
       encoding: 'utf8',
       stdio: ['ignore', 'pipe', 'ignore']

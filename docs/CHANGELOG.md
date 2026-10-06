@@ -4,6 +4,12 @@
 
 ## Unreleased
 
+### 문서 검사 스크립트가 CI에서 항상 실패하던 결함 수정
+
+- `scripts/docs-check.mjs`: 저장소 최상위와 프로젝트 폴더가 같으면 git에 빈 경로(`''`)를 넘겨 오류가 났고, 그때마다 파일 수정 시각 비교로 넘어갔다. 새로 받은 저장소에서는 `docs/`보다 뒤에 받는 `test/` 파일의 시각이 늦어 항상 실패했다(GitHub Actions CI #1·#2의 Node 작업). 빈 경로를 `.`로 바꿔 원래 의도한 git 기준 검사가 동작하게 했다.
+- 루트 `.gitignore`에 `node_modules/` 추가. 없으면 CI의 `npm ci` 뒤 파일 5,613개가 바뀐 소스로 잡힌다.
+- 검증(새로 받은 사본, CI와 같은 순서): 깨끗한 상태 통과, 소스만 수정 시 실패(의도), 소스와 두 문서 수정 시 통과, `npm test` 41건 통과.
+
 ### CI/CD와 비공개 데모 서버 배포 구성 (ADR-050, 업무 API·DB 변경 없음)
 
 - CI `.github/workflows/ci.yml`: PR·`main` 반영마다 Java 테스트·jar, Python 테스트(Local Baseline), web 타입 검사·빌드, Node 참조 회귀·`docs:check`를 병렬 실행. `docs:lint`는 수집 원문의 기존 오류 때문에 실패 조건에서 제외.
