@@ -186,14 +186,18 @@ LTV 영향 요소는 `RETENTION`, `PURCHASE_FREQUENCY`, `AOV`, `CONTRIBUTION_MAR
 | 용어 | 코드 식별자 | 뜻 | 쓰지 않을 말 |
 |---|---|---|---|
 | **VOC Source** | `voc_sources` **[목표]** | 상담 요청·상품 후기·취소와 반품 사유를 공통 형식으로 수집한 원천 기록. 원천 시스템·레코드 ID·원문·발생 시각과 연결 맥락을 보존한다 | VOC 데이터, 고객 의견 묶음 |
-| **VOC Observation** | `voc_observations` **[목표]** | 한 VOC Source에서 분리한 하나의 구체적인 의견. 대상·속성·평가가 달라지면 별도 Observation으로 나눈다 | 문장, 키워드, 태그 |
-| **VOC 분류** | `voc_classifications` **[목표]** | VOC Observation을 의도·문의 이유·여정 단계·대상·감정 신호·심각도로 구조화한 파생 데이터 | Case 태그, 민원 분류 |
+| **VOC Observation** (의견 조각) | `voc_observations` **[목표]** | 한 VOC Source에서 분리한 하나의 구체적인 의견. 대상·속성·평가가 달라지면 별도 Observation으로 나눈다. 화면·외부 자료에서는 "의견 조각"이라 부른다 | 문장, 키워드, 태그 |
+| **VOC 분류** | `voc_classifications` **[목표]** | VOC Observation을 대상·속성·문의 이유·여정 단계·감정 신호·심각도로 구조화한 파생 데이터(FR-204). 고객이 원하는 결과인 의도는 Case 단위 분석(`intent`·`csType`)에 남긴다 | Case 태그, 민원 분류 |
 | **문의 이유** | `contact_reason` **[목표]** | 고객이 문의하게 된 직접 원인. 고객이 원하는 결과인 의도와 구분한다 | 의도, 원인 |
 | **여정 단계** | `journey_stage` **[목표]** | 탐색·주문·결제·출고·배송·반품처럼 문제가 발생한 고객 여정 위치 | 처리 상태 |
 | **대상** | `subject_type` / `subject_id` **[목표]** | 문의가 가리키는 상품·주문·배송·정책·서비스와 그 식별자 | 주제, 키워드 |
 | **심각도** | `severity` **[목표]** | 고객 안전·권리·금전·사업 영향의 크기. AI 처리 위험도와 구분한다 | 위험도, 우선순위 |
 | **분류 교정** | `classification_corrections` **[목표]** | AI가 만든 VOC 분류를 사람이 고친 값과 사유. 원래 출력을 덮어쓰지 않는다 | 수정 태그 |
-| **Taxonomy** | `taxonomy_versions` **[목표]** | VOC 분류 항목의 의미와 상하 관계를 버전으로 관리하는 체계 | 태그 목록, 카테고리 표 |
+| **속성** | `attribute` **[목표]** | 대상의 어떤 면에 대한 의견인지. 대상별로 허용 값이 정해져 있다(예: 상품의 품질·사이즈, 포장의 파손) | 키워드, 태그 |
+| **감정 신호 (VOC)** | `polarity` **[목표]** | 의견 조각의 긍정·부정·중립. MVP 1 답변 태도 조정용 `sentimentSignals`와 다른 필드다 | 감정 점수, 만족도 |
+| **원문 구간** | `span_start` / `span_end` / `quote` **[목표]** | 의견 조각이 원문의 어디에서 나왔는지. 유니코드 코드 포인트 기준 0부터, 시작 포함·끝 미포함이며 `quote`는 그 구간의 원문과 같아야 한다 | 하이라이트, 발췌 |
+| **VOC 분석 실행** | `voc_extraction_runs` **[목표]** | VOC Source 한 건을 Provider로 분석한 기록. Provider·모델·프롬프트·분류 체계 버전과 제외된 조각의 사유를 남긴다 | AI 로그 |
+| **Taxonomy** | `taxonomy_versions` **[목표]** | VOC 분류 항목의 의미와 상하 관계를 버전으로 관리하는 체계. MVP 2 첫 조각은 `config/voc-taxonomy.yaml`의 버전(`voc-taxonomy-v1`)을 분류마다 저장한다(ADR-051) | 태그 목록, 카테고리 표 |
 | **Issue** | `issues` **[목표]** | 여러 Customer Request에서 반복·급증하거나 저빈도라도 심각해 조직이 검토해야 하는 구조적 문제 | Problem, 민원 묶음, 키워드 묶음 |
 | **Issue 근거 연결** | `issue_observation_links` **[목표]** | Issue가 어떤 VOC Observation에서 발견됐는지 추적하는 연결 | 관련 Case 목록 |
 | **근본 원인 가설** | `root_cause_hypotheses` **[목표]** | Issue를 발생시킨 원인에 대한 검증 전 설명. 사람이 검토해도 사실로 자동 확정되지 않는다 | 원인, 결론 |
@@ -205,7 +209,7 @@ LTV 영향 요소는 `RETENTION`, `PURCHASE_FREQUENCY`, `AOV`, `CONTRIBUTION_MAR
 | **개선 결과** | `outcomes` **[목표]** | 개선 과제 실행 전후에 정의된 지표로 측정한 결과와 한계 | 성과, 효과 확정 |
 | **반영 대상** | `feedback_target` **[목표]** | 개선 결과를 실제로 적용할 업무 영역 | 피드백 루프 |
 
-MVP의 VOC Source 유형은 `SUPPORT_REQUEST` / `PRODUCT_REVIEW` / `CANCELLATION_REASON` / `RETURN_REASON`이다. 주문·결제·출고·배송 상태 자체는 고객이 표현한 의견이 아니므로 VOC Source가 아니다. 해당 데이터는 VOC의 발생 시점·원인 후보·영향 범위를 설명하는 거래 맥락으로만 연결한다.
+MVP의 VOC Source 유형은 `SUPPORT_REQUEST` / `PRODUCT_REVIEW` / `CANCELLATION_REASON` / `RETURN_REASON`이다. MVP 2 첫 조각에서는 종료 Case 1건의 고객 메시지를 이어 붙인 글이 `SUPPORT_REQUEST` 1건이다(ADR-051). 주문·결제·출고·배송 상태 자체는 고객이 표현한 의견이 아니므로 VOC Source가 아니다. 해당 데이터는 VOC의 발생 시점·원인 후보·영향 범위를 설명하는 거래 맥락으로만 연결한다.
 
 VOC 분류는 Case 전체나 원문 전체가 아니라 VOC Observation 단위로 저장한다. 예를 들어 "맛은 좋은데 포장이 터져 국물이 샜어요"라는 상품 후기 한 건은 `상품 맛·긍정`과 `포장 누수·부정·높은 심각도`라는 두 Observation으로 분리한다. 원문은 그대로 보존하며 AI가 만든 Observation·분류와 사람의 교정이 원문을 덮어쓰지 않는다.
 

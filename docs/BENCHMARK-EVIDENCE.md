@@ -63,3 +63,18 @@ VOC Issue
 3. 그 판단을 뒷받침하는 내부 데이터와 외부 근거는 무엇인가?
 4. 개선 전 Baseline과 개선 후 값을 같은 정의로 비교할 수 있는가?
 5. 외부 요인과 한계를 제외하고도 개선 과제의 결과라고 말할 수 있는가?
+
+## 5. 고객 의견 분석 도구 조사 (MVP 2, 2026-10-05)
+
+공식 도움말 문서(`OFFICIAL_SOURCE`)에서 확인한 동작만 적는다. "확인 못 함"은 공식 문서에서 찾지 못했다는 뜻이며 기능이 없다는 뜻이 아니다. 앞 세 항목은 원문을 직접 대조했다.
+
+| 도구 | 확인한 동작 | 출처 |
+|---|---|---|
+| 채널톡 ALF 통계 | 상담 종료 후 AI가 비슷한 상담을 토픽으로 묶음. 상담 수 상위 20개 토픽만 보여주고 20건 미만은 제외. 직전 기간 대비 부정 비율 증가폭이 큰 토픽 추적. 토픽 상세에서 개별 상담으로 이동 | [docs.channel.io 통계](https://docs.channel.io/help/ko/articles/%ED%86%B5%EA%B3%84-932cae8a) |
+| Intercom Topics | 대화마다 핵심 질문을 최대 3개로 요약해 주제에 배정. 하위 주제는 15건 이상 필요. 처음 90일치를 분석한 뒤 매일 새로 종료된 대화에 배정. 한 대화가 여러 주제에 들어갈 수 있음 | [intercom.com/help 11390087](https://www.intercom.com/help/en/articles/11390087) |
+| Zendesk intelligent triage | 상담사가 예측 값을 바꿀 수 있으나 모델 학습에는 반영되지 않는다고 명시. 이전 값과 새 값은 이벤트 기록에 남음. 같은 원인의 문의를 묶는 문제·사건 연결은 상담사가 수동으로 함 | [support.zendesk.com 4685355428250](https://support.zendesk.com/hc/en-us/articles/4685355428250), [4408835103898](https://support.zendesk.com/hc/en-us/articles/4408835103898) |
+| Gorgias | 고객 메시지 단위로 여러 의도와 감정을 붙임. 문의 사유는 AI가 제안하고 상담사가 수락·수정 | [docs.gorgias.com intents](https://docs.gorgias.com/en-US/use-intents-and-sentiments-to-prioritize-and-route-tickets-81924) |
+| Salesforce Conversation Mining | 상담 기록을 주제·문의 사유·발췌로 묶는 수동 실행 분석. 같은 조건에서도 결과가 달라질 수 있다고 명시 | [help.salesforce.com](https://help.salesforce.com/s/articleView?id=sf.conversation_mining_data_details.htm) |
+| Okendo·Yotpo(리뷰) | 리뷰 한 건에서 주제·의견을 여러 개 뽑고, 해당 구절을 원문에서 강조. 분류 수정은 지원하지 않음 | [Okendo](https://support.okendo.io/en/articles/11196410-using-keywords-for-reviews-analysis), [Yotpo](https://support.yotpo.com/docs/en/insights-topics) |
+
+**RelayOps 반영(ADR-051).** 운영 분류(문의 유형)와 인사이트 분류(대상·속성·감정 신호)를 나누고, AI 값은 사람 확정값을 덮어쓰지 않으며, 반복 문제는 최소 건수와 기준 기간 비교로 찾는다. 상담 도구 문서에서 확인하지 못한 의견 단위 원문 구간, 반복 문제 후보의 사람 확정, 고객 해결 확인과의 연결은 RelayOps가 검증할 설계 선택이며, 경쟁 우위로 주장하지 않는다.

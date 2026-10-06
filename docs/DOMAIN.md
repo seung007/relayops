@@ -643,6 +643,7 @@ erDiagram
   CONVERSATIONS ||--o{ CUSTOMER_REQUESTS : contains
   SOURCE_SYSTEMS ||--o{ VOC_SOURCES : supplies
   CUSTOMER_REQUESTS ||--o| VOC_SOURCES : normalized_as
+  CONVERSATIONS ||--o| VOC_SOURCES : normalized_as
   CUSTOMERS o|--o{ VOC_SOURCES : expresses
   ORDERS o|--o{ VOC_SOURCES : contextualizes
   PRODUCTS o|--o{ VOC_SOURCES : contextualizes
@@ -869,6 +870,7 @@ MVP 1에서는 등급·긴급 사유·응답 기한을 보고 사람이 배정�
 - 원천 시스템·원천 레코드 ID·발생 시각·원문·고객·상품·주문 연결과 수집 계보를 보존한다.
 - 같은 원천 레코드의 중복 수집은 멱등키로 한 번만 반영하되 원본을 삭제하지 않는다.
 - 한 VOC Source에 대상·속성·평가가 다른 의견이 섞이면 여러 VOC Observation으로 나눈다.
+- MVP 2 첫 조각은 종료 Case 1건의 고객 메시지를 이어 붙인 글을 `SUPPORT_REQUEST` 원천 1건으로 쓰고, 분류는 대상·속성·감정 신호 세 축만 채운다. 원문 구간은 Java가 원문과 대조한 조각만 저장한다(ADR-051).
 - VOC 분류와 사람 교정은 Case 전체가 아니라 VOC Observation 단위로 저장한다.
 - Issue 후보 임계값은 조직 설정으로 관리하고, 저빈도 고위험 신호는 건수 임계값과 별도로 검토할 수 있다.
 - 외부 근거에는 URL, 자료 유형, 게시·수집 시점과 적용 가능한 업종·조건을 기록한다.
@@ -1007,7 +1009,7 @@ improvement.started → outcome.measured → improvement.closed
 | 세 원천의 고객 레코드를 하나의 프로필로 연결하면 상담 맥락 누락이 줄어든다 | 정답이 있는 합성 중복·충돌 세트로 식별 연결과 과병합 측정 | 식별 규칙·사람 검토 경계 |
 | RFM·관측 고객 가치가 Issue의 영향 고객군을 설명한다 | 같은 Issue를 단순 건수와 고객 가치 기준으로 각각 정렬해 검토 | 가치 지표·세그먼트 사용 범위 |
 | Mock 예측 CLV가 단순 평균 Baseline보다 미래 6개월 가치를 잘 구분한다 | 1~12개월 입력, 13~18개월 Holdout 오차 비교 | 예측 모델 제거 또는 관측 가치만 유지 |
-| VOC Observation 단위 분류가 원문 단일 분류보다 복합 의견 누락을 줄인다 | "맛은 좋지만 포장이 터졌다" 같은 다중 대상·상반 감정 정답셋에서 누락·과분리 비교 | Observation 분리 규칙 |
+| VOC Observation 단위 분류가 원문 단일 분류보다 복합 의견 누락을 줄인다 | "맛은 좋지만 포장이 터졌다" 같은 다중 대상·상반 감정 정답셋에서 누락·과분리 비교(`M-44`·`M-45`, TEST-PLAN 4.4) | Observation 분리 규칙 |
 | 상담 요청·상품 후기·취소와 반품 사유를 함께 보면 상담만 볼 때 놓치는 Issue를 찾는다 | 원천별로만 나타나는 합성 Issue를 주입하고 탐지·과탐·근거 연결 비교 | VOC Source 범위와 원천별 가중치 |
 | Issue 후보가 반복·급증·저빈도 고위험 문제를 함께 드러낸다 | 주입한 합성 이상 Case의 탐지·과탐·미탐 확인 | 후보 임계값·사람 검토 기준 |
 | 관련 Case와 외부 근거가 있는 개선 제안이 기획 검토 시간을 줄인다 | 동일 Issue를 근거 없는 요약과 근거 묶음으로 검토하는 형성 평가 | 근거 표시·제안서 구조 |

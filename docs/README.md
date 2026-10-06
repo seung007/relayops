@@ -28,7 +28,7 @@
 | 4 어떻게 | `CONTRACTS.md` | 세 스택 사이의 계약 |
 | | `AX-ROUTE.md` | 처리 경로 결정표와 게이트 |
 | | `LEGAL-DEADLINES.md` | 법정 기한 규칙 `L-01`~`L-27` |
-| | `METRICS.md` | 지표 `M-01`~`M-40` 정의와 측정 결과 |
+| | `METRICS.md` | 지표 `M-01`~`M-46` 정의와 측정 결과 |
 | | `TEST-PLAN.md` | 검증 방법과 PoC |
 | | `POC-A-CASES.md` | PoC-A 입력·초기 상태·기대 경로 정답표 |
 | 5 격차 | `IMPLEMENTATION_GAP_AUDIT.md` | 설계와 코드의 차이, 구현 순서 |

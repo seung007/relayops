@@ -44,6 +44,7 @@ Next.js  →  Java  →  Python
 | 정책 검색 | Java가 보낸 정책만 인덱싱하고 검색. 원본은 갖지 않는다 |
 | 분석 워크플로 | LangGraph로 한 요청 안의 분류·검색·검색어 보정 최대 1회·생성·검사를 조정. 검사 내용과 실패별 처리는 REQUIREMENTS 4절을 따름 |
 | 평가 | 고정 평가셋, 프롬프트 버전 관리 |
+| VOC 의견 조각 제안 (MVP 2) | 원문에서 의견 조각·원문 구간·분류를 제안. 검사와 저장은 Java(9절) |
 
 **Python이 하지 않는 것:** 원장 조회·수정, 상태 전이, 승인, Tool 실행, 법정 기한 계산, 고객에게 직접 발송.
 
@@ -398,6 +399,8 @@ CustomerStage        IN_PROGRESS · AI_PROCESSING · WAITING_APPROVAL · AGENT_R
                      WAITING_CUSTOMER · AWAITING_CONFIRMATION · CLOSED
 ```
 
+MVP 2 VOC 값(`VocSourceType`·`SubjectType`·`Attribute`·`Polarity` 등)은 9.5절에 있다.
+
 `HUMAN_JUDGMENT_REQUIRED`(CC-02)는 유형상 사람이 판정해야 하는 **설계상 이관**이다. 개선 대상 이관(`NO_POLICY_EVIDENCE`·`LOW_CONFIDENCE`·`MISSING_CONTEXT` 등)과 섞어 집계하지 않는다. `CsRoute`는 Java 내부 경로 표 값이며 Python 응답에는 없다.
 
 `HandoffReasonTarget`은 별도 런타임 타입을 만들라는 뜻이 아니라, 기존 `HandoffReason`에 추가될 **목표 계약 6종**을 구분해 적은 것이다. `R1-8`~`R1-11` 구현과 같은 변경에서 세 스택에 반영한다.
@@ -431,3 +434,120 @@ CustomerStage        IN_PROGRESS · AI_PROCESSING · WAITING_APPROVAL · AGENT_R
 4. 별도 구현 지시를 받은 뒤 코드 반영과 호환성·회귀 검증을 수행한다. 문서 수정만으로 코드를 바꾸지 않는다.
 
 계약 없이 스택 사이 호출을 추가하지 않는다.
+
+## 9. VOC 계약 (MVP 2 첫 조각 2-1)
+
+ADR-051(2026-10-06 채택)을 따른다.
+
+### 9.1 Next.js → Java
+
+| 메서드 | 경로 | 용도 | 권한 |
+|---|---|---|---|
+| `POST` | `/api/console/voc/collections` | 아직 수집하지 않은 종료(`CLOSED`) Case를 Case id 오름차순으로 골라, 고객 메시지(`sender_type = CUSTOMER`, `deleted_at` 없음)를 작성 순서대로 빈 줄(`\n\n`)로 이어 붙여 Case당 VOC Source 1건으로 수집. 고객 메시지가 없는 Case는 건너뛴다. 본문 `{ "limit": 1~500, 기본 200 }`. 응답 `{ "created", "skippedDuplicates" }` | ADMIN·MANAGER |
+| `POST` | `/api/console/voc/extractions` | 분석 실행이 한 번도 없는 VOC Source를 오래된 순으로 분석. 실패 이력이 있는 원천은 고르지 않는다(단건 API로만 다시 실행). 동기 실행이며 본문 `{ "limit": 1~10, 기본 3 }`. Python 호출 시간 제한은 60초다. 응답 `{ "succeeded", "partial", "failed" }`. 다른 분석이 실행 중이면 409 | ADMIN·MANAGER |
+| `POST` | `/api/console/voc/sources/{id}/extractions` | 원천 한 건 분석·재분석. 성공(`SUCCEEDED`·`PARTIAL`) 실행이 이미 있거나 분석이 실행 중이면 409 | ADMIN·MANAGER |
+| `GET` | `/api/console/voc/observations` | 의견 조각 목록(현재 값). 조건 `subjectType`·`attribute`·`polarity`·`origin`·`includeDismissed`(기본 `false`), `from`·`to`(시간대 포함 ISO-8601, `voc_sources.occurred_at` 기준), `page`(0부터)·`size`(기본 50, 최대 200) | 조직 구성원 |
+| `GET` | `/api/console/voc/sources/{id}` | 원문, 의견 조각과 원문 구간, AI 원래 값, 교정 이력, 분석 실행 기록 | 조직 구성원 |
+| `POST` | `/api/console/voc/observations/{id}/corrections` | 교정. `{ "type": "RELABEL", "subjectType", "attribute", "polarity", "reason" }`(세 값 모두 필수) 또는 `{ "type": "DISMISS", "reason" }`. `DISMISS` 뒤의 `RELABEL`은 복원과 값 변경을 함께 한다 | ADMIN·MANAGER 전체, AGENT는 현재 담당 Case의 의견만 |
+| `POST` | `/api/console/voc/sources/{id}/observations` | 놓친 의견 추가. `{ "spanStart", "spanEnd", "subjectType", "attribute", "polarity", "reason" }`. 원문 문자열은 Java가 구간에서 잘라 저장. 성공한 AI 분석이 있는 원천에만 추가할 수 있다(없으면 409) | 교정과 같음 |
+
+오류: 권한 없음 403, 조직 밖 자원 404, 구간 범위·대상-속성 조합 오류 400(`VOC_SPAN_OUT_OF_RANGE`·`VOC_INVALID_LABEL`), 사유 누락 400(`VOC_REASON_REQUIRED`), 이미 성공한 원천 재분석 409(`VOC_ALREADY_EXTRACTED`), 분석 실행 중 409(`VOC_EXTRACTION_RUNNING`), AI 분석 전 사람 추가 409(`VOC_NOT_EXTRACTED`).
+
+원문 구간은 API 전체에서 유니코드 코드 포인트 기준이다. 화면은 JavaScript `Array.from(text)` 기준으로 바꿔 강조한다.
+
+### 9.2 Java → Python
+
+```
+POST /ai/voc/observations
+```
+
+요청 — Java가 원문과 분류 값 목록을 모두 넣는다. Python은 추가 조회를 하지 않는다.
+
+```json
+{
+  "sourceId": 123,
+  "sourceType": "SUPPORT_REQUEST",
+  "text": "맛은 좋은데 포장이 터져서 왔어요",
+  "context": { "csType": "B3" },
+  "taxonomy": {
+    "version": "voc-taxonomy-v1",
+    "subjects": [
+      { "code": "PRODUCT", "attributes": ["QUALITY", "SIZE_FIT", "DEFECT", "DESCRIPTION_MISMATCH", "PRICE"] },
+      { "code": "PACKAGING", "attributes": ["DAMAGE", "EXCESS"] }
+    ],
+    "polarities": ["POSITIVE", "NEGATIVE", "NEUTRAL"]
+  },
+  "maxObservations": 10
+}
+```
+
+`subjects`는 예시로 일부만 적었다. 실제 요청에는 9.5의 전체 목록이 들어간다. `maxObservations`는 1~10이며 기본 10이다(가설 비교의 원문 전체 분류는 1).
+
+```
+```
+
+응답 200
+
+```json
+{
+  "provider": "local-baseline",
+  "model": "voc-rules-v1",
+  "promptVersion": "voc-obs-v1",
+  "taxonomyVersion": "voc-taxonomy-v1",
+  "observations": [
+    { "spanStart": 0, "spanEnd": 6, "quote": "맛은 좋은데", "subjectType": "PRODUCT", "attribute": "QUALITY", "polarity": "POSITIVE", "confidence": 0.8 },
+    { "spanStart": 7, "spanEnd": 18, "quote": "포장이 터져서 왔어요", "subjectType": "PACKAGING", "attribute": "DAMAGE", "polarity": "NEGATIVE", "confidence": 0.8 }
+  ]
+}
+```
+
+- `spanStart`·`spanEnd`는 유니코드 코드 포인트 기준 0부터이며 시작 포함·끝 미포함이다. `quote`는 그 구간의 원문 문자열과 글자 단위로 같아야 한다.
+- 구간은 Python이 계산한다. 모델에게 숫자 위치를 세게 하지 않고, 모델이 낸 `quote`를 원문에서 글자 그대로 찾아 왼쪽부터 아직 쓰지 않은 첫 위치를 쓴다. 찾지 못하면 `spanStart`·`spanEnd`를 `null`로 보내고 Java가 제외한다. Python은 원문과 `quote`를 고치지 않는다.
+- `observations`는 0~10개다. 의견이 없으면 빈 배열이 정상이다.
+- `context.csType`은 Case 최근 분석의 문의 유형이며 없으면 생략한다.
+- `confidence`는 선택값이며 정답 확률로 해석하지 않는다.
+- `text`는 고객 메시지 여러 개를 빈 줄로 이어 붙인 글일 수 있다. 메시지 경계를 넘는 조각도 원문 구간 검사만 통과하면 저장하고, 원래 메시지는 조각의 시작 위치로 찾는다.
+- Python은 형식(Schema)만 검사한다. 형식 오류는 422, Provider 장애는 503으로 MVP 1 분석과 같다.
+
+### 9.3 Java 검사와 저장
+
+| 검사 | 실패 시 |
+|---|---|
+| 응답 형식, 조각 10개 이하, `taxonomyVersion` 일치 | 실행 전체 `FAILED`, 저장 없음 |
+| 구간 없음(`null`) 또는 범위 밖(0 ≤ 시작 < 끝 ≤ 원문 길이가 아님) | 해당 조각만 제외, 사유 `VOC_SPAN_OUT_OF_RANGE` |
+| `quote`와 원문 구간 일치 | 해당 조각만 제외, 사유 `VOC_SPAN_MISMATCH` |
+| 대상·속성 조합과 감정 신호가 분류 값 목록에 있음 | 해당 조각만 제외, 사유 `VOC_INVALID_LABEL` |
+
+제안이 0건(의견 없음)이거나 제외가 없으면 `SUCCEEDED`, 일부만 제외되면 `PARTIAL`이다. **제안이 1건 이상인데 저장이 0건이면 `FAILED`(`VOC_ALL_REJECTED`)**이며, 그 원천은 단건 API로 다시 분석할 수 있다. 제외 사유와 원래 제안은 실행 기록에 남긴다.
+
+### 9.4 데이터 (구현 시 V14)
+
+| 테이블 | 핵심 열 | 규칙 |
+|---|---|---|
+| `voc_sources` | `source_type`, `source_system`, `source_record_id`(`conversation:{id}`), `original_text`, `message_segments`(메시지 id별 구간 JSON), `occurred_at`(첫 고객 메시지 시각, 시간대 포함), `collected_at`, `conversation_id`, `customer_id`, `order_id` | (조직, 원천 시스템, 원천 레코드 ID) 유일. 원문·원천 열 변경 금지. `order_id`는 그 Case의 가장 최근 취소 요청 주문 → 없으면 가장 최근 분석(`ax_analysis_runs.order_id`) → 없으면 비움 |
+| `voc_extraction_runs` | `source_id`, `provider`, `model`, `prompt_version`, `taxonomy_version`, `status`, `proposed_count`, `saved_count`, `rejected_items`, `failure_code`, `latency_ms` | 원천당 `SUCCEEDED`·`PARTIAL` 실행 최대 1건. `FAILED`는 여러 건 가능 |
+| `voc_observations` | `source_id`, `run_id`, `origin`, `span_start`, `span_end`, `quote`, `reason`, `created_by`, `created_at` | 변경 금지. `origin = HUMAN`이면 `run_id` 없음, 추가 사유 `reason` 필수 |
+| `voc_classifications` | `observation_id`, `taxonomy_version`, `subject_type`, `attribute`, `polarity`, `confidence`, `origin`, `created_at` | 조각당 원래 분류 1건(사람이 추가한 조각은 `origin = HUMAN`). 변경 금지 |
+| `classification_corrections` | `observation_id`, `correction_type`, `taxonomy_version`, 이전 값 3개, 새 값 3개, `reason`, `actor_id`, `created_at` | 추가만 가능. 현재 값 = 마지막 교정, 없으면 원래 분류. `DISMISS`는 새 값을 비우고 목록·집계에서 뺀다 |
+
+모든 테이블은 `organization_id`와 복합 외래 키로 조직을 묶는다. 교정과 사람 추가는 감사 이력에 남긴다.
+
+### 9.5 분류 값 목록 `voc-taxonomy-v1`
+
+```
+VocSourceType   SUPPORT_REQUEST · PRODUCT_REVIEW · CANCELLATION_REASON · RETURN_REASON  (2-1은 SUPPORT_REQUEST만)
+VocOrigin       AI · HUMAN
+VocRunStatus    SUCCEEDED · PARTIAL · FAILED
+CorrectionType  RELABEL · DISMISS
+Polarity        POSITIVE · NEGATIVE · NEUTRAL
+SubjectType → Attribute
+  PRODUCT    QUALITY · SIZE_FIT · DEFECT · DESCRIPTION_MISMATCH · PRICE
+  PACKAGING  DAMAGE · EXCESS
+  DELIVERY   DELAY · WRONG_ITEM · MISSING_ITEM · TRACKING
+  ORDER      CANCELLATION · PAYMENT · ORDER_CHANGE
+  SERVICE    RESPONSE_TIME · ACCURACY · ATTITUDE · REPEAT_EXPLANATION
+  POLICY     RETURN_EXCHANGE · REFUND · SHIPPING_FEE
+  OTHER      GENERAL
+```
+
+값의 뜻과 예시 문장은 `config/voc-taxonomy.yaml`이 단일 기준이다. 목록을 바꾸면 버전을 올리고 이전 버전 분류는 그대로 둔다.
