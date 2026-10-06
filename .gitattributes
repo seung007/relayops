@@ -1,0 +1,6 @@
+# 줄바꿈 규칙. Windows 배치 파일은 CRLF여야 cmd가 라벨·GOTO를 안정적으로 읽고,
+# 리눅스 서버·CI에서 실행하는 스크립트는 LF여야 한다.
+*.bat   text eol=crlf
+*.cmd   text eol=crlf
+*.sh    text eol=lf
+gradlew text eol=lf
