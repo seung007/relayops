@@ -42,6 +42,8 @@
 | 문서 | 내용 |
 |---|---|
 | `PROJECT_PROPOSAL.md` | 제출·소개용 짧은 진입점. 상세 설명은 DESIGN_REPORT 참조 |
+| `PRODUCT_PLAN.md` | 제품 기획서. 문제 정의 원본(1절), 사업 모델, 일정 |
+| `WORK_METHOD.md` | 기획·조사·설계 작업 순서와 결정 규칙 |
 | `DESIGN_REPORT.md` | 처음 보는 사람이 5분 안에 서비스·도메인·운영정책·AX·데이터·MVP·검증 구조를 이해하도록 정리한 설계서 |
 | `DESIGN_REVIEW_REQUEST.md` | 과거 피드백 질문지. 현재 설계나 작업 기준이 아님 |
 | `CHANNELTALK_PARITY.md` | 채널톡 공개 동작 대응표와 표현 경계 |
@@ -63,6 +65,7 @@
 | 내용 | 기준 문서 |
 |---|---|
 | 제품 정의 한 문장 | `DOMAIN.md` 1절 **한 곳만.** 나머지는 인용이다 |
+| 문제 정의(본질·문제·확장) | `PRODUCT_PLAN.md` 1절 **한 곳만, 고정.** 변경 절차는 `WORK_METHOD.md` 2단계 |
 | 용어 | `UBIQUITOUS-LANGUAGE.md` |
 | 현재·후속 MVP와 미확정 운영 결정 | `REQUIREMENTS.md` 3.6·4절 |
 | Case 상태·해결·종료 조건 | `REQUIREMENTS.md` 3.2·7절. DOMAIN은 의미 설명, CONTRACTS는 코드 표현 |
