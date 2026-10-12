@@ -4,6 +4,12 @@
 
 ## Unreleased
 
+### 위험도·다음 행동 기준 결정안 (ADR-052 제안, 문서만)
+
+- 실제 Gemini 24건 결과의 후속. 위험도 등급 기준(D1)과 의도·주문 상태별 다음 행동 기준(D2)을 계약에 적고 프롬프트 v4에 넣는 안, 주문을 특정할 수 없는 취소 요청의 행동(D2-a), `sentimentSignals` 허용값 강제(D3), 확인용 새 사례 12건으로 비교하는 방법(D4)을 정리했다. 사용자 결정 전이라 계약·프롬프트·평가셋·코드는 바꾸지 않았다.
+- 코드 확인 결과 Java는 위험도로 경로를 정하지 않고, 취소 의도는 승인 요청이 아니면 다음 행동과 무관하게 사람에게 간다. 위험도·행동 오답은 지금 고객 처리 경로를 바꾸지 않는다.
+- 평가 도구가 결과를 모델별 파일 하나에 쌓고 기록된 사례를 건너뛰므로 v4 비교 전에 결과 파일 이름에 프롬프트 버전을 넣어야 한다.
+
 ### MVP 2 첫 조각 구현: 종료 상담 고객 의견 분석 (ADR-051, V14)
 
 - Java: V14(`voc_sources`·`voc_extraction_runs`·`voc_observations`·`voc_classifications`·`classification_corrections`, 원문·원천 열 변경과 의견·분류·교정·실행 기록 수정·삭제를 막는 Trigger), `config/voc-taxonomy.yaml`(기동 시 검증), `VocService`·`VocController` API 8개(CONTRACTS 9.1). 원문 구간 판정은 DB와 분리한 `VocService.evaluate`. 수집·분석은 팀장·운영 관리자, 교정·추가는 담당 상담사까지, 교정·추가는 `audit_events`(`VOC_OBSERVATION`)에 기록.
@@ -64,11 +70,12 @@
 - GitHub Actions 첫 실행(2026-10-05): Java 작업만 실패. `apps/backend/gradlew`가 실행 권한 없이(100644) 저장돼 리눅스 러너에서 `Permission denied` → 100755로 수정. 같은 커밋의 깨끗한 사본을 CI 명령 그대로 실행해 Java 120건·jar, Python 21건, web 타입 검사·빌드, Node 41건·`docs:check` 통과 확인
 - 미실행: EC2 실배포(사용자 결정으로 보류), `server-setup.sh`의 Ubuntu 24.04 패키지 설치
 
-### 실제 Gemini 평가 중간 결과 (6/24건, 제품 코드 변경 없음)
+### 실제 Gemini 평가 최종 결과 (24/24건, 제품 코드 변경 없음)
 
-- 평가 하네스 `app.evaluation.support_analysis`, 프롬프트 v3, 무료 등급. 설정 모델 `gemini-3.7-flash`는 9회 모두 503·504로 0건이어서 평가 전용으로 `gemini-3.8-flash`를 사용했다. 운영 `GEMINI_MODEL`·시간 제한 10초는 바꾸지 않고 평가에서만 60초로 실행했다.
-- 결과(취소 가능 CAN-01~06): 형식·의도·다음 행동·승인 필요 6/6, 승인 누락·금지 행동 0건, 위험도 0/6(모두 `LOW`, 기대 `HIGH`). 위험도 정의가 CONTRACTS·프롬프트에 없고 Local Baseline 코드에만 있어 정의 누락으로 기록했다. 응답 6.2~38.1초, 2건이 10초 초과.
-- 503 실패도 하루 무료 한도(모델별 20건)에 포함되어 같은 날 재시도가 한도를 소모했다. 결과 파일 `data/eval-runs/gemini-gemini-3.8-flash.jsonl`, 해석은 SUPPORT_ANALYSIS_EVALUATION 6절.
+- 평가 하네스 `app.evaluation.support_analysis`, 프롬프트 v3, 무료 등급, 2026-10-04~10-12에 나눠 실행. 설정 모델 `gemini-3.7-flash`는 9회 모두 503·504로 0건이어서 평가 전용으로 `gemini-3.8-flash`를 사용했다. 운영 `GEMINI_MODEL`·시간 제한 10초는 바꾸지 않고 평가에서만 60초로 실행했다.
+- 결과(24건): 형식 75%(18/24), 의도 66.67%, 위험도 16.67%, 다음 행동 50%, 승인 필요 75%, 승인 누락·금지 행동 0건. Local Baseline 기록(형식 100%, 의도·행동 83.33%, 위험도 87.5%, 승인 100%)보다 낮고 2절 목표에 못 미친다. 상태는 성공 18, `INVALID_CONTENT` 4(SHIP-02~05), `INVALID_SCHEMA` 2(POL-04·OTHER-03).
+- 위험도: 형식을 통과한 18건 모두 `LOW`. 정의 누락이 취소 가능뿐 아니라 취소 불가·기타 범주에도 나타났다. 취소 불가 6건 중 5건은 `ESCALATE` 대신 직접 답변을 골랐다. 배송 조회 `INVALID_CONTENT`는 송장번호 검사식이 ISO 날짜도 긴 번호로 잡아 생긴 오탐일 가능성이 높다(초안 미기록으로 미확정).
+- 응답 중앙값 7.8초, 최대 38.1초, 10초 초과 5건. 503 실패도 하루 무료 한도(모델별 20건)에 포함되어 실행마다 요청을 나눠 이어서 실행했다. 결과 파일 `data/eval-runs/gemini-gemini-3.8-flash.jsonl`, 해석·범주별 표는 SUPPORT_ANALYSIS_EVALUATION 6절.
 
 ### 법정 기한을 기존 취소 흐름에 적용 (ADR-049, 구조 변경 없음)
 
