@@ -46,8 +46,11 @@ class RuleSummary:
 
 
 def build_summary_provider() -> SummaryProvider:
-    """분석기 설정은 `VOC_AI_PROVIDER`(비면 `AI_PROVIDER`). Gemini 요약은 아직 만들지 않았다."""
+    """분석기 설정은 `VOC_AI_PROVIDER`(비면 `AI_PROVIDER`, D55). `world-gold`는 의견 추출 전용이라 요약은 규칙 기준선."""
     provider = (os.getenv("VOC_AI_PROVIDER") or os.getenv("AI_PROVIDER", "local")).strip().lower()
     if provider in ("local", "world-gold"):
         return RuleSummary()
+    if provider == "gemini":
+        from .gemini import GeminiSummaryProvider
+        return GeminiSummaryProvider()
     raise RuntimeError(f"Unsupported summary provider: {provider}")

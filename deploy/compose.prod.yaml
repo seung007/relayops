@@ -25,6 +25,7 @@ services:
     restart: unless-stopped
     environment:
       AI_PROVIDER: ${AI_PROVIDER:-local}   # 비공개 데모는 Local Baseline(ADR-050). gemini로 바꾸면 GEMINI_API_KEY 필요
+      VOC_AI_PROVIDER: ${VOC_AI_PROVIDER:-}   # 고객 의견·고객 누적 요약 분석기(D55). 비면 AI_PROVIDER. world-gold는 운영에서 쓰지 않음
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
       GEMINI_MODEL: ${GEMINI_MODEL:-gemini-3.7-flash}
       RELAYOPS_POLICY_INDEX_PATH: /data/policy-index.db
