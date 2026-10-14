@@ -158,6 +158,26 @@ class Stage5aRemainingIntegrationTest {
     }
 
     @Test
+    void humanProposalLinksEvidenceAndRejectsUnknownOnes_D50() throws Exception {
+        long issue = confirmedIssue();
+        long evidence = db.queryForObject("""
+                INSERT INTO evidence_items(organization_id, evidence_type, title, internal_metric_code, claim, published_at_unknown, created_by)
+                VALUES (1,'INTERNAL_METRIC','반품률','PRODUCT_RETURN_RATE','지난달 반품 2건',true,1) RETURNING id""", Long.class);
+        ImprovementService.Content content = new ImprovementService.Content("배탈 후기", "시험 믹서", "보관 가설", "검사 강화", List.of("RETENTION"),
+                "재구매 유지 가설", "PRODUCT_RETURN_RATE");
+        assertThatThrownBy(() -> improvements.propose(1, 3, issue, content, null, null, List.of(99999L))).isInstanceOf(ApiException.class)
+                .extracting(e -> ((ApiException) e).code()).isEqualTo("EVIDENCE_NOT_FOUND");
+        assertThat(db.queryForObject("SELECT count(*) FROM improvement_proposals", Integer.class)).as("근거 오류면 제안도 저장 안 됨").isZero();
+        long proposal = ((Number) improvements.propose(1, 3, issue, content, null, null, List.of(evidence)).get("proposalId")).longValue();
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> revisions = (List<Map<String, Object>>) improvements.proposal(1, 1, proposal).get("revisions");
+        assertThat(revisions.get(0).get("evidenceIds")).isEqualTo(List.of(evidence));
+        improvements.decide(1, 1, proposal, new ImprovementService.Approval("APPROVED", "검토", 3L, "PRODUCT", List.of(), "PRODUCT_RETURN_RATE", 28,
+                ago(150).toString(), ago(198).toString()));
+        assertThat((List<?>) improvements.report(1, 1, proposal).get("evidence")).hasSize(1);
+    }
+
+    @Test
     void outcomeRecomputesBothPeriodsAndUnlocksCompletion_D46_D47_AC_VOC_11_andLineage_AC_VOC_26() throws Exception {
         long issue = confirmedIssue();
         long proposal = ((Number) improvements.propose(1, 3, issue, new ImprovementService.Content("배탈 후기", "시험 믹서", "보관 가설", "검사 강화",

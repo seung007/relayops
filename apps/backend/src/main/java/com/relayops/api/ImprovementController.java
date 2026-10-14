@@ -53,7 +53,7 @@ public class ImprovementController {
     record ImpactRequest(String asOf, List<String> drivers, String expectedEffect, String verificationMetricCode) {}
 
     record ProposalRequest(String problem, String scope, String rootCauseHypothesis, String proposedAction, List<String> ltvDrivers,
-                           String businessImpactHypothesis, String metricCode, Long impactAnalysisId, Long supersedesProposalId) {
+                           String businessImpactHypothesis, String metricCode, Long impactAnalysisId, Long supersedesProposalId, List<Long> evidenceIds) {
         ImprovementService.Content content() {
             return new ImprovementService.Content(problem, scope, rootCauseHypothesis, proposedAction, ltvDrivers, businessImpactHypothesis, metricCode);
         }
@@ -100,13 +100,13 @@ public class ImprovementController {
     @PostMapping("/issues/{id}/proposals")
     Map<String, Object> propose(@RequestHeader("X-Organization-Id") long org, @RequestHeader("X-Actor-Id") long actor, @PathVariable long id,
                                 @RequestBody ProposalRequest b) {
-        return service.propose(org, actor, id, b.content(), b.impactAnalysisId(), b.supersedesProposalId());
+        return service.propose(org, actor, id, b.content(), b.impactAnalysisId(), b.supersedesProposalId(), b.evidenceIds());
     }
 
     @PostMapping("/proposals/{id}/revisions")
     Map<String, Object> revise(@RequestHeader("X-Organization-Id") long org, @RequestHeader("X-Actor-Id") long actor, @PathVariable long id,
                                @RequestBody ProposalRequest b) {
-        return service.revise(org, actor, id, b.content(), b.impactAnalysisId());
+        return service.revise(org, actor, id, b.content(), b.impactAnalysisId(), b.evidenceIds());
     }
 
     @PostMapping("/proposals/{id}/approval-requests")

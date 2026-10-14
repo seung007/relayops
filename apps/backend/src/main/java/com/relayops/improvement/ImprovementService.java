@@ -145,6 +145,12 @@ public class ImprovementService {
     // ---------- 제안·개정판·승인 (D42·D43·D58, 10.8.4 U3·U4) ----------
 
     public Map<String, Object> propose(long org, long actorId, long issueId, Content content, Long impactAnalysisId, Long supersedesProposalId) {
+        return propose(org, actorId, issueId, content, impactAnalysisId, supersedesProposalId, List.of());
+    }
+
+    /** 사람 작성 제안. evidenceIds는 이 개정판이 인용한 근거 자료(근거 연결, 보고서 7칸). */
+    public Map<String, Object> propose(long org, long actorId, long issueId, Content content, Long impactAnalysisId, Long supersedesProposalId,
+                                       List<Long> evidenceIds) {
         Actor actor = member(org, actorId);
         if (actor.role() == Actor.Role.AGENT) deny("상담사는 개선 제안을 만들 수 없습니다(작업 의견만).");
         validate(content);
@@ -161,12 +167,16 @@ public class ImprovementService {
             checkImpact(org, issueId, impactAnalysisId);
             Long id = db.queryForObject("INSERT INTO improvement_proposals(organization_id, issue_id, status, supersedes_proposal_id, created_by) VALUES (?,?,'DRAFT',?,?) RETURNING id",
                     Long.class, org, issueId, supersedesProposalId, actorId);
-            addRevision(org, id, content, impactAnalysisId, actorId);
+            linkEvidence(org, addRevision(org, id, content, impactAnalysisId, actorId, "HUMAN"), evidenceIds);
             return proposalView(org, id);
         });
     }
 
     public Map<String, Object> revise(long org, long actorId, long proposalId, Content content, Long impactAnalysisId) {
+        return revise(org, actorId, proposalId, content, impactAnalysisId, List.of());
+    }
+
+    public Map<String, Object> revise(long org, long actorId, long proposalId, Content content, Long impactAnalysisId, List<Long> evidenceIds) {
         Actor actor = member(org, actorId);
         if (actor.role() == Actor.Role.AGENT) deny("상담사는 제안을 고칠 수 없습니다.");
         validate(content);
@@ -176,7 +186,7 @@ public class ImprovementService {
             Map<String, Object> p = proposalRow(org, proposalId);
             if (!"DRAFT".equals(p.get("status"))) conflict("PROPOSAL_NOT_DRAFT", "결정된 제안은 고칠 수 없습니다.");
             checkImpact(org, ((Number) p.get("issue_id")).longValue(), impactAnalysisId);
-            addRevision(org, proposalId, content, impactAnalysisId, actorId);
+            linkEvidence(org, addRevision(org, proposalId, content, impactAnalysisId, actorId, "HUMAN"), evidenceIds);
             return proposalView(org, proposalId);
         });
     }
@@ -544,6 +554,7 @@ public class ImprovementService {
             m.put("impactAnalysisId", r.get("impact_analysis_id"));
             m.put("createdBy", r.get("created_by"));
             m.put("createdAt", ((Timestamp) r.get("created_at")).toInstant().toString());
+            m.put("evidenceIds", db.queryForList("SELECT evidence_id FROM proposal_revision_citations WHERE revision_id=? AND evidence_id IS NOT NULL ORDER BY evidence_id", Long.class, r.get("id")));
             revisions.add(m);
         }
         view.put("revisions", revisions);
@@ -648,7 +659,8 @@ public class ImprovementService {
             m.put("type", rs.getString(2));
             m.put("title", rs.getString(3));
             m.put("url", rs.getString(4));
-            m.put("collectedAt", rs.getTimestamp(5).toInstant().toString());
+            java.sql.Timestamp collected = rs.getTimestamp(5); // 내부 근거는 수집 시각이 없다
+            m.put("collectedAt", collected == null ? null : collected.toInstant().toString());
             m.put("claim", rs.getString(6));
             m.put("applicability", rs.getString(7));
             return m;
@@ -705,6 +717,15 @@ public class ImprovementService {
                     ltv_drivers, business_impact_hypothesis, metric_code, impact_analysis_id, created_by)
                 VALUES (?,?,?,?,?,?,?,CAST(? AS varchar[]),?,?,?,?) RETURNING id""", Long.class, org, proposalId, origin, c.problem(), c.scope(), c.rootCauseHypothesis(),
                 c.proposedAction(), "{" + String.join(",", c.ltvDrivers()) + "}", c.businessImpactHypothesis(), c.metricCode(), impactAnalysisId, actorId);
+    }
+
+    /** 근거 연결: 개정판이 인용한 근거 자료를 인용 표에 남긴다(같은 조직의 근거 자료만). */
+    private void linkEvidence(long org, long revisionId, List<Long> evidenceIds) {
+        for (Long e : evidenceIds == null ? List.<Long>of() : evidenceIds) {
+            Integer ok = db.queryForObject("SELECT count(*) FROM evidence_items WHERE organization_id=? AND id=?", Integer.class, org, e);
+            if (ok == null || ok == 0) bad("EVIDENCE_NOT_FOUND", "근거 자료 #" + e + "를 찾을 수 없습니다.");
+            db.update("INSERT INTO proposal_revision_citations(organization_id, revision_id, evidence_id) VALUES (?,?,?)", org, revisionId, e);
+        }
     }
 
     private void checkImpact(long org, long issueId, Long impactAnalysisId) {
