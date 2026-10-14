@@ -229,6 +229,10 @@ public class CdpService {
             batch.created("customers");
             String outcome = link(batch.org, new NewRecord(recordId, batch.sourceSystem, sourceId, kind, name.masked(),
                     email.autoLink() ? email.hash() : null, phone.autoLink() ? phone.hash() : null, verifiedRecords));
+            if ("MEMBER".equals(kind)) {
+                if (email.autoLink()) markSharedByVerifiedIds(batch.org, batch.sourceSystem, "EMAIL", email.hash());
+                if (phone.autoLink()) markSharedByVerifiedIds(batch.org, batch.sourceSystem, "PHONE", phone.hash());
+            }
             switch (outcome) {
                 case "NEW_PROFILE" -> batch.newProfiles++;
                 case "REVIEW_REQUIRED" -> batch.reviewRequired++;
@@ -991,6 +995,22 @@ public class CdpService {
             view.put("decidedAt", at.toInstant().toString());
             return view;
         });
+    }
+
+    /**
+     * 서로 다른 검증 ID(같은 원천의 회원 레코드 둘 이상)가 같은 이메일·전화를 쓰면 그 식별자를 모호 식별자로 올려
+     * 이후 자동 연결에 쓰지 않는다(설계 v6 D10). 이번 레코드의 연결은 이미 반대 근거로 정해졌다((c) 등).
+     */
+    private void markSharedByVerifiedIds(long org, String sourceSystem, String kind, String hash) {
+        String column = kind.equals("EMAIL") ? "email_hash" : "phone_hash";
+        String autoLink = kind.equals("EMAIL") ? "email_auto_link" : "phone_auto_link";
+        Integer members = db.queryForObject("""
+                SELECT count(DISTINCT source_customer_id) FROM source_customer_records
+                WHERE organization_id=? AND source_system=? AND record_kind='MEMBER' AND %s=? AND %s
+                """.formatted(column, autoLink), Integer.class, org, sourceSystem, hash);
+        if (members != null && members >= 2) {
+            addAmbiguous(org, kind, hash, "서로 다른 검증 ID " + members + "개가 같은 " + kind + " 사용(" + sourceSystem + ")");
+        }
     }
 
     private void addAmbiguous(long org, String kind, String hash, String reason) {

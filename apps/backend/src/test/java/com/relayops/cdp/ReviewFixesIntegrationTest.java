@@ -172,4 +172,32 @@ class ReviewFixesIntegrationTest {
         db.update("DELETE FROM voc_safety_flag_decisions");
         assertThat(db.queryForObject("SELECT count(*) FROM voc_safety_flags", Integer.class)).isEqualTo(recorded);
     }
+
+    String linkRule(String system, String id) {
+        return db.queryForObject("""
+                SELECT l.link_rule FROM source_customer_records r JOIN identity_links l ON l.record_id=r.id
+                WHERE r.source_system=? AND r.source_customer_id=? ORDER BY l.id DESC LIMIT 1""", String.class, system, id);
+    }
+
+    /** 수정 3: 서로 다른 검증 ID 둘이 같은 이메일을 쓰면 모호 식별자가 되고, 이후 그 이메일로는 자동 연결하지 않는다(D10). */
+    @Test
+    void identifierSharedByTwoVerifiedIdsBecomesAmbiguous() {
+        ingest("""
+                {"sourceSystem":"CRM","batchKey":"c1","customers":[
+                  {"sourceCustomerId":"m-1","recordKind":"MEMBER","displayName":"김엄마","email":"home@example.com"},
+                  {"sourceCustomerId":"m-2","recordKind":"MEMBER","displayName":"김아들","email":"home@example.com"}]}""");
+        assertThat(linkRule("CRM", "m-2")).isEqualTo("REVIEW_REQUIRED");
+        assertThat(db.queryForObject("SELECT count(*) FROM identity_ambiguous_identifiers WHERE identifier_kind='EMAIL'", Integer.class)).isEqualTo(1);
+        ingest("""
+                {"sourceSystem":"COMMERCE","batchKey":"o1","customers":[
+                  {"sourceCustomerId":"g-1","recordKind":"GUEST","displayName":"김손님","email":"home@example.com"}]}""");
+        assertThat(linkRule("COMMERCE", "g-1")).isEqualTo("NEW_PROFILE");
+        // 다른 원천의 회원 하나와 같은 이메일은 모호하지 않다(같은 사람일 수 있음)
+        ingest("""
+                {"sourceSystem":"CRM","batchKey":"c2","customers":[{"sourceCustomerId":"m-9","recordKind":"MEMBER","displayName":"박","email":"solo@example.com"}]}""");
+        ingest("""
+                {"sourceSystem":"COMMERCE","batchKey":"o2","customers":[{"sourceCustomerId":"u-9","recordKind":"MEMBER","displayName":"박","email":"solo@example.com"}]}""");
+        assertThat(linkRule("COMMERCE", "u-9")).isEqualTo("EMAIL");
+        assertThat(db.queryForObject("SELECT count(*) FROM identity_ambiguous_identifiers", Integer.class)).isEqualTo(1);
+    }
 }
