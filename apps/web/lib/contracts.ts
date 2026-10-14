@@ -161,7 +161,7 @@ export type CustomerBootstrap = {
 export type VocPolarity = "POSITIVE" | "NEGATIVE" | "NEUTRAL";
 export type VocLabels = { subjectType: string; attribute: string; polarity: VocPolarity };
 export type VocCorrection = {
-  id: number; type: "RELABEL" | "DISMISS"; previous: VocLabels; next?: VocLabels;
+  id: number; type: "RELABEL" | "DISMISS" | "REGRADE"; previous: VocLabels; next?: VocLabels;
   reason: string; actorId: number; createdAt: string;
 };
 export type VocObservation = {

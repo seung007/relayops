@@ -11,7 +11,7 @@
 |---|---|---|---|---|
 | 0 고객 화면 앱 분리 | 완료 | Java 전체 139건, 세 스택 API E2E 14개 + E2E-07·08, 고객 화면·콘솔 역할·고객 의견 브라우저 E2E, Python 38건, web·customer 타입 검사·빌드 (CHANGELOG) | 배포 이미지 실제 빌드(이 환경의 Docker 빌드는 프록시 인증서 문제로 과거 실패, CI Deploy에서 확인 필요) | 없음 |
 | 1 기반과 고객 연결 (V15) | 완료(API·DB·콘솔 화면) | Java 전체 153건(CdpIntegrationTest 10·IdentityHasherTest 4 포함), 세 스택 API E2E 15개(CDP-01 포함)+E2E-07·08, 브라우저 E2E 3종, 데이터 있는 DB에 V15 적용·기존 행 채우기 확인 | 없음 | 합성 세계 생성기 `world:reset`(설계 v6 D6·D54): 단계 1 인수 조건에 없어 미루었음 |
-| 2 원천 확장·분류 축·고객 누적 요약 (V16) | 완료(API·DB·콘솔 화면, REGRADE 입력 UI 제외) | Java 전체 161건(Stage2IntegrationTest 5·VocAxesTest 3 포함), Python 40건, 세 스택 API E2E 16개(CDP-01·02 포함)+E2E-07·08, 브라우저 E2E 4종(새 고객 확인 화면 포함), 데이터 있는 DB에 V16 적용·축 채움 확인 | 실제 Gemini(지시로 호출하지 않음) | REGRADE 입력 UI(API는 있음). Gemini 고객 누적 요약: Gemini를 쓰지 않는 범위라 Local Baseline만. 분류 요청 버전 v2 전환: 기존 정답셋·시험이 v1 기준이라 값은 같게 두고 버전 문자열만 남김 |
+| 2 원천 확장·분류 축·고객 누적 요약 (V16) | 완료(API·DB·콘솔 화면) | Java 전체 161건(Stage2IntegrationTest 5·VocAxesTest 3 포함), Python 40건, 세 스택 API E2E 16개(CDP-01·02 포함)+E2E-07·08, 브라우저 E2E 4종(새 고객 확인 화면 포함), 데이터 있는 DB에 V16 적용·축 채움 확인 | 실제 Gemini(지시로 호출하지 않음) | Gemini 고객 누적 요약: Gemini를 쓰지 않는 범위라 Local Baseline만. 분류 요청 버전 v2 전환: 기존 정답셋·시험이 v1 기준이라 값은 같게 두고 버전 문자열만 남김 |
 
 ## 0. 현재 상태
 
@@ -36,7 +36,7 @@
 
 ## 2. 다음 한 단계
 
-작업 브랜치 `claude/exciting-mendel-08utyf`의 단계 0~2(위 구현 진행 기록)를 사용자가 검토한다. 검토 전에는 main에 합치지 않는다. 그다음은 Gemini 확인용 측정(M-41~M-46)이다. 남은 작은 일: REGRADE 입력 UI, 상담 상세 업무 패널의 고객 누적 요약 표시, 합성 세계 생성기(`world:reset`). 단계 3(반복 문제)은 측정 뒤 사용자 지시로 시작한다(ADR-053). MVP 1의 ADR-052 구현도 사용자 지시 뒤 병행한다. 구현 기간에는 새 설계를 하지 않는다(WORK_METHOD 6단계).
+작업 브랜치 `claude/exciting-mendel-08utyf`의 단계 0~2(위 구현 진행 기록)를 사용자가 검토한다. 검토 전에는 main에 합치지 않는다. 그다음은 Gemini 확인용 측정(M-41~M-46)이다. 남은 작은 일: 합성 세계 생성기(`world:reset`, 설계 v6 D6·D54), Gemini 고객 누적 요약, 분류 요청 버전 v2 전환. 단계 3(반복 문제)은 측정 뒤 사용자 지시로 시작한다(ADR-053). MVP 1의 ADR-052 구현도 사용자 지시 뒤 병행한다. 구현 기간에는 새 설계를 하지 않는다(WORK_METHOD 6단계).
 
 ## 3. 읽는 순서와 실행 환경
 

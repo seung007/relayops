@@ -34,7 +34,7 @@ function RunState({ lastRun }: { lastRun: LastRun }) {
     : <p className="muted">마지막 실행 {when(lastRun.finishedAt)}</p>;
 }
 
-function SummaryCard({ customerId, onError }: { customerId: number; onError: (e: string) => void }) {
+export function SummaryCard({ customerId, onError }: { customerId: number; onError: (e: string) => void }) {
   const [view, setView] = useState<SummaryView | null>(null);
   const [busy, setBusy] = useState(false);
   const load = useCallback(async () => { try { setView(await api.summary(customerId)); } catch (e) { onError((e as Error).message); setView(null); } }, [customerId, onError]);

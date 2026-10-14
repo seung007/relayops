@@ -49,6 +49,8 @@ services:
       RELAYOPS_DB_PASSWORD: ${RELAYOPS_DB_PASSWORD:?RELAYOPS_DB_PASSWORD 필요}
       RELAYOPS_AI_ENABLED: "true"
       RELAYOPS_AI_BASE_URL: http://ai:8000
+      # 원천 이메일·전화·이름 해시 키(설계 v6 D4). 데모 서버는 필수, 바꾸면 이전 해시와 맞지 않는다
+      RELAYOPS_IDENTITY_HASH_KEY: ${RELAYOPS_IDENTITY_HASH_KEY:?RELAYOPS_IDENTITY_HASH_KEY 필요}
     healthcheck:
       test: ["CMD-SHELL", "curl -fsS http://localhost:8080/actuator/health/readiness || exit 1"]
       interval: 10s

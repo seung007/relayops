@@ -62,6 +62,10 @@ export const api = {
   vocRelabel: (id: number, labels: VocLabels, reason: string) => request<VocObservation>(`/console/voc/observations/${id}/corrections`, {
     method: "POST", headers: consoleHeaders(), body: JSON.stringify({ type: "RELABEL", ...labels, reason }),
   }),
+  vocRegrade: (id: number, severity: string | undefined, journeyStage: string | undefined, reason: string) =>
+    request<VocObservation>(`/console/voc/observations/${id}/corrections`, {
+      method: "POST", headers: consoleHeaders(), body: JSON.stringify({ type: "REGRADE", severity, journeyStage, reason }),
+    }),
   vocDismiss: (id: number, reason: string) => request<VocObservation>(`/console/voc/observations/${id}/corrections`, {
     method: "POST", headers: consoleHeaders(), body: JSON.stringify({ type: "DISMISS", reason }),
   }),

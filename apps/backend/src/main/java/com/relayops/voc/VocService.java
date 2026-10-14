@@ -513,7 +513,7 @@ public class VocService {
                 (String) row.get("correction_type"),
                 new Labels((String) row.get("previous_subject_type"), (String) row.get("previous_attribute"),
                         (String) row.get("previous_polarity")),
-                "DISMISS".equals(row.get("correction_type")) ? null
+                !"RELABEL".equals(row.get("correction_type")) ? null
                         : new Labels((String) row.get("new_subject_type"), (String) row.get("new_attribute"),
                         (String) row.get("new_polarity")),
                 (String) row.get("reason"), number(row.get("actor_id")), instant(row.get("created_at")))).toList();

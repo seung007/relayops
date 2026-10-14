@@ -8,7 +8,7 @@ import {
 import { FormEvent, ReactNode, useCallback, useEffect, useMemo, useState } from "react";
 import { api, setConsoleActor } from "@/lib/api";
 import { VocView } from "./voc-view";
-import { CustomerIntelView } from "./customer-intel-view";
+import { CustomerIntelView, SummaryCard } from "./customer-intel-view";
 import { roleLabel } from "@/lib/contracts";
 import type {
   AgentAssist, Cancellation, ConsoleBootstrap, ConversationDetail, InquiryType, Member, Message, QueueKey, RejectionReasonCode,
@@ -289,6 +289,8 @@ function ContextPanel({ detail, data, changed, reload, onInsertDraft, className 
     {detail.agentAssist
       ? <AgentAssistSection assist={detail.agentAssist} canInsert={c.status !== "CLOSED"} onInsertDraft={onInsertDraft} />
       : c.handoffReason && <section className="context-section warning"><h2>사람 이관</h2><p>{c.handoffReason} · {reasonLabel[c.handoffReason] ?? ""}</p></section>}
+    {/* 고객 누적 요약은 참고용이다(D59). 그 Case 고객의 기준 고객으로 조회하고 처리 경로·승인에 쓰지 않는다 */}
+    <SummaryCard key={c.customerId} customerId={c.customerId} onError={() => undefined} />
     <section className="context-section"><h2>주문 정보</h2>
       {(commerce?.orders ?? []).map(order => <div className="order-line" key={String(order.id)}><Package size={18} /><div><strong>{String(order.order_number)}</strong><span>{String(order.status)} · {Number(order.amount).toLocaleString()}원</span></div></div>)}
       {!commerce?.orders?.length && <p className="muted">연결된 주문이 없습니다.</p>}
