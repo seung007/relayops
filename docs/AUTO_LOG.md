@@ -27,3 +27,6 @@
 - 2026-10-14T17:29:27.794Z · changed · `apps/backend/src/main/java/com/relayops/voc/SafetyFlagRecorder.java`
 - 2026-10-14T17:30:46.793Z · changed · `apps/backend/src/test/java/com/relayops/cdp/ReviewFixesIntegrationTest.java`
 - 2026-10-14T17:46:22.000Z · changed · `scripts/synthetic/world.py`
+- 2026-10-14T20:04:36.941Z · changed · `apps/web/app/improvement-view.tsx`
+- 2026-10-14T20:07:32.913Z · changed · `scripts/e2e-improve-ui.py`
+- 2026-10-14T20:14:55.328Z · changed · `scripts/demo.mjs`

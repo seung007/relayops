@@ -1009,3 +1009,19 @@ SubjectType → Attribute
 - 응답 → 10.2 "단계 3~5b 응답 형식"
 - 오류 → 10.8.5
 - 권한 → 10.4 표와 그 아래 문장
+
+#### 10.8.11 콘솔 화면을 위해 구현으로 정한 값 (구현에서 정함, 사용자 승인 대기)
+
+> **상태: 구현에서 정함, 사용자 승인 대기.** 콘솔 화면(설계 v6 D53, 2026-10-15)을 만들며 10.2에 없는 읽기 경로와 필드를 정했다. 확정 계약이 아니다.
+
+| 구분 | 값 | 어디서 | 뜻·이유 |
+|---|---|---|---|
+| Issue 목록 | `GET /api/console/issues?status=OPEN\|ALL` 기본 `OPEN`, 응답에 `lastRun{runId, asOf, status, finishedAt}`·`inputCount`(조각 수)·`canDecide` | 반복 문제 목록 | 출력물 설계 1.3 기본 필터(열린 Issue)와 1.1 데이터 상태 |
+| Issue 상세 추가 필드 | `rules[]`, `maxSeverity`, `lastHit{runId, asOf, sourceCount, customerCount}` | `GET …/issues/{id}` | S3 "규칙 판정 근거"·최고 심각도 |
+| Issue 근거 목록 | `GET /api/console/issues/{id}/evidence` → `items[{ observationId, sourceId, sourceType, quote, masked, occurredAt, severity, valid }]` | S3 상세 | 기획자는 가린 발췌(`masked: true`), 교정으로 빠진 조각은 `valid: false` |
+| 영향 분석·제안 목록 | `GET /api/console/issues/{id}/impacts`(상담사 403), `GET …/issues/{id}/proposals`, `GET /api/console/proposals/{id}`(개정판 전체 `revisions[{revisionId, number, origin, …}]`, `decidedAt`, `decisionReason`) | S4·S5 | — |
+| 과제 목록 | `GET /api/console/improvement-actions?includeDone=` → `items[과제 응답 + problem, issueTitle]`, 정렬 상태·측정 끝·id | S7 | 출력물 설계 1.3 |
+| 과제 응답 추가 | `evidenceCorrectedAfterApproval{ count, latestAt }` | 과제 | 10.8.4 P7 필드를 그대로 씀 |
+| 개선 보고서 응답 | `{ title, proposalId, revisionNumber, approvedAt, approvedBy, recipients[{target, role: PRIMARY\|SECONDARY, recipient}], syntheticData, decision{owner, measureFrom, periodDays, primaryTarget, secondaryTargets}, observed{sourceCount, from, to}, excerpts[{observationId, sourceType, quote, masked, correctedAfterApproval}](최근 5개), impactAnalysis{id, asOf, newerExists}, comparison, hypothesis, proposedAction, businessImpactHypothesis, ltvDrivers, evidence[], metric{code, baseline{from,to}, measurement{from,to}, maturationDays} }` | `GET /api/console/proposals/{id}/report` | 출력물 설계 5.1의 8칸. 승인 전 409 `REPORT_NOT_APPROVED`, 상담사 403 |
+| Customer 360 가치 | `value.latestSnapshot{ runId, asOf, revenue, cost, contribution, contribution12m, completedOrders, rfm[r,f,m] }`, `value.segments[]` | 10.8.3 | 조직의 가장 최근 가치 실행 기준. 그 실행에 이 고객이 없으면 `null` |
+

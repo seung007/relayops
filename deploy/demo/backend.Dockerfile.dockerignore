@@ -1,0 +1,4 @@
+# 서버용 .dockerignore(jar만 보냄) 대신 이 파일을 쓴다(BuildKit: Dockerfile 옆의 .dockerignore가 우선)
+build
+.gradle
+**/node_modules
