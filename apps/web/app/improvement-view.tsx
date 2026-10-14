@@ -313,6 +313,11 @@ function LineagePanel({ from, id, onError }: { from: "OUTCOME" | "ISSUE" | "SOUR
   </div>;
 }
 
+/** 미연결 비율: 원천이 없으면 응답이 빈 글(비율 없음), 0은 0으로 보인다 */
+function ratioText(value: number | string | null | undefined) {
+  return value === "" || value === null || value === undefined ? "-" : String(value);
+}
+
 function OutcomeBox({ action, onChanged, onError }: { action: ActionView; onChanged: () => void; onError: OnError }) {
   const [outcome, setOutcome] = useState<OutcomeView | null>(null);
   const [date, setDate] = useState(nowDate());
@@ -333,7 +338,7 @@ function OutcomeBox({ action, onChanged, onError }: { action: ActionView; onChan
     {outcome ? <>
       {outcome.syntheticData && <p className="refund-due overdue">합성 데이터 시연 결과(실제 상품·물류 변경 없음)</p>}
       <p>{metricLabel[outcome.metricCode]} · 기준 {day(outcome.baseline.from)}~{day(outcome.baseline.to)} {ratio(outcome.baseline)} → 측정 {day(outcome.result.from)}~{day(outcome.result.to)} {ratio(outcome.result)}</p>
-      <p className="muted">주문 미연결 비율 기준 {String(outcome.baseline.unlinkedRatio || "-")} · 측정 {String(outcome.result.unlinkedRatio || "-")} · 성숙 지연 {outcome.maturationDays}일 · 기록 {day(outcome.asOf)}</p>
+      <p className="muted">주문 미연결 비율 기준 {ratioText(outcome.baseline.unlinkedRatio)} · 측정 {ratioText(outcome.result.unlinkedRatio)} · 성숙 지연 {outcome.maturationDays}일 · 기록 {day(outcome.asOf)}</p>
       <p className="muted">외부 요인: {outcome.externalFactors} · 한계: {outcome.limitations}</p>
       <p className="muted">{outcome.fixedNote}</p>
       <LineagePanel from="OUTCOME" id={outcome.outcomeId} onError={onError} />

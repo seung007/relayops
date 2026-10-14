@@ -39,6 +39,38 @@
 | 3 단계 3 남은 것 | 완료 | `Stage3IntegrationTest` 10건(재계산·작업 의견·D32·경계값 4건 추가), Java 전체 194건(커밋 `cb67da6`), web 타입 검사, docs:all | E2E는 순서 4 끝에 함께(규칙). 상품 미상 묶음 시험은 아직 보류 |
 | 4 단계 5a 남은 것 | 완료(M-59 기준 되돌림·결과 보고 전달 제외) | `Stage5aRemainingIntegrationTest` 4건·`Stage5aIntegrationTest` 4건, Python 54건, web 타입 검사·빌드, 세 스택 E2E 16/16, E2E-08 1/1, 브라우저 E2E 5종(AI 초안 단계 포함), E2E-07은 회귀 스크립트에서 AI 서버 종료 대기 명령(`ss`)이 없어 포트 경합으로 실패 → 같은 코드로 단독 재실행 1/1 통과. Java 전체는 아래 | M-59 집계 기준 되돌림(M-59 정의 확인 시간 부족), 결과 보고 전달 |
 | 5 단계 5b 남은 것 | 완료 | `Stage5bEvaluationIntegrationTest` 1건·`Stage5bIntegrationTest` 2건·`Stage5aRemainingIntegrationTest` 5건, Java 전체(순서 4 커밋 `4efa78b` 기준) 198건, Python 평가셋 내보내기 1건, web 타입 검사·빌드, 브라우저 E2E `e2e-improve-ui.py`(평가 후보 승인·평가셋 내보내기 포함) 통과. 순서 5 Java 전체·Python 전체는 아래 회귀 | `evidence_links` 표 대신 개정판 인용 표 사용(10.8.13) |
+| 6 전체 시험 | 완료(아래 최종 회귀) | 새 시험: AC-VOC-10·29·31, 상품 미상 묶음, 식별 (a)(b), 요약 입력 상한, AT_RISK 60일·HIGH_VALUE 동점 경계, 세계 v1 I1 브라우저 E2E `e2e-world-i1-ui.py`(탐지 2026-03-01 → 확정 → 가치 → 영향 분석 → 승인 2026-04-05 → 전달 → 결과 2026-07-31 → 계보) 통과. 시험 중 찾은 오류 2건 수정(상품 미상 원천이 상품 0으로 묶임, 결과 보고의 미연결 비율 0이 "-"로 보임) | 별칭 재지정 시험(공개 경로 없음), `M-52`·`M-47` 집계 도구 `evaluate-world.py`(미구현) |
+
+**AC-VOC-01~36 자동 시험 대응 (AC-VOC-12는 결정 2로 보류, 2026-10-15)**
+
+| AC | 시험 |
+|---|---|
+| 01·02·04 | `Stage2IntegrationTest.reviewSourceIsCreatedOnce_AC_VOC_01_andSplitAndCorrected_AC_VOC_02_04` |
+| 03 | `fourSourceTypesAreIngestedAndEventsOnlyAreContext_AC_VOC_03` |
+| 05 | `sharedEmailWithDifferentPhonesGoesToReview_AC_VOC_05` |
+| 06·23 | `productKeyRepeatNeedsFiveSourcesAndThreeCustomers_AC_VOC_06_andOneOpenIssuePerKey_AC_VOC_23`, `recalculationOfPastRunIgnoresLaterCorrections_AC_VOC_23` |
+| 07 | `criticalExpressionMakesHighSeverityCandidateFromOneSource_AC_VOC_07` |
+| 08 | `confirmWithoutValidEvidenceIsRejectedAndLeavesNoReason_AC_VOC_08` |
+| 09·13·32 | `flowFromConfirmedIssueToApprovedActionAndDelivery_AC_VOC_09_13_32` |
+| 10 | `productAndLogisticsActionChangesNothingInSupportPolicyOrAiEvaluation_AC_VOC_10` |
+| 11 | `actionTransitionsAndCompletionNeedsOutcome_D44_AC_VOC_11`, `outcomeRecomputesBothPeriodsAndUnlocksCompletion_D46_D47_AC_VOC_11_andLineage_AC_VOC_26`, `notMeasurableWhenDenominatorIsZero_D47` |
+| 14 | `externalNumberStaysAsClaimOnly_AC_VOC_14` |
+| 15 | `routingApprovalLegalAndConversationCodeDoNotDependOnValue_AC_VOC_15` |
+| 16 | `VocIntegrationTest.compoundTextSplitsIntoSeparateObservationsAndBadSpansAreDropped` |
+| 17 | `VocIntegrationTest.correctionKeepsAiOriginalAndHistoryAndBlocksReanalysis` |
+| 18 | `VocIntegrationTest.agentCorrectsOnlyObservationsOfAssignedCases`, 브라우저 `e2e-voc-ui.py` |
+| 19 | `VocIntegrationTest.collectsClosedCasesOnlyOnceFromCustomerMessages` |
+| 20 | `sameCustomerDecisionAddsAliasOnlyAndProfileShowsBoth_AC_VOC_20` |
+| 21 | `reingestingOrShufflingBatchCreatesNothingAndKeepsIdentity_AC_VOC_21` |
+| 22 | `recalculationIsIdenticalUntilLedgerChanges_AC_VOC_22` |
+| 24 | `plannerCannotReadCasesOrKpisButSeesMembers_AC_VOC_24`, 기획자 가린 근거는 `lineage(… 4 …).masked`·평가 후보 가린 원문 시험 |
+| 25·28 | `correctedSourceBecomesCandidateAndOnlyApprovedOnesEnterAVersion_AC_VOC_25_28`, Python `test_evaluation_set_export.py` |
+| 26 | 위 11의 결과 시험 후반, 브라우저 `e2e-world-i1-ui.py` |
+| 27 | `aiDraftIsCheckedBeforeSaving_AC_VOC_27` |
+| 29·30·31 | `dictionaryExpressionInNeutralObservationStillBecomesCritical_AC_VOC_29`, `severityDerivationRegradeInteractionAndSafetyFlags`, `nonDictionarySafetyIssueIsCandidateOnlyWhenAiSuggestsSeverity_AC_VOC_31` |
+| 33 | `returnWithRefundButNoReceivedAtIsRejectedAlone_AC_VOC_33` |
+| 34·35·36 | `customerSummaryOnlyStoresCitationsInsideInput_AC_VOC_34_35_36`, `routingApprovalLegalAndConversationCodeDoNotDependOnSummary_AC_VOC_35`, `reviewStageIsFixedWhileThresholdsAreEmpty_AC_VOC_36` |
+
 
 ### 단계 3·4 진행 기록과 조건 대조표 (2026-10-15 사용자 지시, REQUIREMENTS 11절 11·12행, TEST-PLAN 4.5 단계 3·4)
 
@@ -69,23 +101,23 @@
 | 3 | `AC-VOC-06` 여러 원천 반복 → 근거 연결 후보 | REPEAT 상품 키 56일 5원천·3고객 | `productKeyRepeatNeedsFiveSourcesAndThreeCustomers_AC_VOC_06_…`(4건 미달·5건 후보) | — |
 | 3 | `AC-VOC-07` 고위험 1건 | HIGH_SEVERITY CRITICAL 1원천 | `criticalExpressionMakesHighSeverityCandidateFromOneSource_AC_VOC_07` | — |
 | 3 | `AC-VOC-08` 근거 없는 확정 거절 | 409 `ISSUE_HAS_NO_EVIDENCE`, 이력 없음 | `confirmWithoutValidEvidenceIsRejectedAndLeavesNoReason_AC_VOC_08` | — |
-| 3 | `AC-VOC-23` 두 번 탐지, 열린 Issue 키당 하나 | 열린 키 유일 인덱스, 새 근거만 연결 | AC-VOC-06 시험 후반 | **보류**: "첫 실행의 재계산 결과는 그대로"(재계산 API 미구현) |
-| 3 | 규칙 경계값(4건·2명, 한 고객 5건, 직전 평균 0) | REPEAT·SURGE | 4건 미달만 | **보류**: 2명·한 고객 5건·SURGE 직전 평균 0 시험 없음 |
-| 3 | 상품 미상 묶음 고위험만, 원천 수 단위 | 구현 | 원천 수 단위는 AC-VOC-06 시험(조각 1개씩) | **보류**: 상품 미상 묶음 시험 없음 |
+| 3 | `AC-VOC-23` 두 번 탐지, 열린 Issue 키당 하나 | 열린 키 유일 인덱스, 새 근거만 연결, 재계산 API | AC-VOC-06 시험 후반, `recalculationOfPastRunIgnoresLaterCorrections_AC_VOC_23` | — |
+| 3 | 규칙 경계값(4건·2명, 한 고객 5건, 직전 평균 0) | REPEAT·SURGE | 4건 미달, `repeatNeedsThreeCustomersNotJustFiveSources`, `surgeWithZeroPriorAverageUsesCountAndCustomersOnly` | — |
+| 3 | 상품 미상 묶음 고위험만, 원천 수 단위 | 구현. 2026-10-15 시험 중 상품 미상 원천이 상품 0으로 묶이던 `wasNull` 순서 오류를 찾아 고침 | `productUnknownGroupFiresOnlyHighSeverityCountedBySources` | — |
 | 3 | 반려·종결 뒤 재탐지 | 결정 뒤 원천만 | `permissionsTransitionsAndRejectedKeyUsesOnlyLaterSources_D30_D31_D33` | — |
-| 3 | 올린 심각도만 세는 고위험(속성 기본 HIGH 2건은 후보 아님) | 구현 | — | **보류**: 시험 없음 |
-| 3 | `AC-VOC-29`~`31` 안전 표현과 심각도 | CRITICAL 사전 → 후보(단계 2 파생 + 단계 3 규칙) | AC-VOC-07 시험이 29의 중립 조각 경우는 아님 | **보류**: 29(중립 조각)·30·31 시험 없음 |
+| 3 | 올린 심각도만 세는 고위험(속성 기본 HIGH 2건은 후보 아님) | 구현 | `attributeDefaultHighAloneIsNotHighSeverity` | — |
+| 3 | `AC-VOC-29`~`31` 안전 표현과 심각도 | CRITICAL 사전 → 후보(단계 2 파생 + 단계 3 규칙) | 29 `dictionaryExpressionInNeutralObservationStillBecomesCritical_AC_VOC_29`, 30 `severityDerivationRegradeInteractionAndSafetyFlags`(놓친 사전 표현이 검토 목록에), 31 `nonDictionarySafetyIssueIsCandidateOnlyWhenAiSuggestsSeverity_AC_VOC_31` | 31의 `M-52` 미탐 집계는 평가 도구 `evaluate-world.py`(미구현) |
 | 3 | 평소 대비 기준(D29) | 포아송 | `usualRateThresholdFollowsPoisson_D29`(설계 예 7건) | — |
 | 4 | `AC-VOC-22` 재계산 동일·입력 변경 | 재계산 API | `recalculationIsIdenticalUntilLedgerChanges_AC_VOC_22` | — |
 | 4 | `AC-VOC-15` 권리 판정 독립 | 패키지 분리 | `routingApprovalLegalAndConversationCodeDoNotDependOnValue_AC_VOC_15` | — |
 | 4 | 가치 손계산 대조(취소·환불·회수 가정) | D35 | `observedValueFollowsD35_andSegmentsFollowD39` | — |
-| 4 | RFM 동점, 세그먼트 경계 | D36·D39 | `rfmScoreUsesMinimumRankForTies_D36`, 세그먼트 3종 | **보류**: AT_RISK 60일 경계·HIGH_VALUE 동점 경계 시험 없음 |
+| 4 | RFM 동점, 세그먼트 경계 | D36·D39 | `rfmScoreUsesMinimumRankForTies_D36`, 세그먼트 3종, `atRiskStartsAfterSixtyDaysWhenTwiceMedianGapIsShorter_D39`, `highValueIncludesTiesAtTheTwentyPercentCut_D39` | — |
 | 5a | `AC-VOC-09` 승인 없는 과제 0 | 승인 때만 과제 | `flowFromConfirmedIssueToApprovedActionAndDelivery_…`, `rejectedProposalCreatesNoActionAndCanBeSuperseded_U4` | — |
 | 5a | `AC-VOC-13` 두 고객군·가설 표시 | 영향 분석 | 위 시험(가설·요소·고객 수) | — |
-| 5a | `AC-VOC-27` AI 초안 인용 검사 | 없음 | — | **건너뜀**: AI 초안 미구현(시간) |
-| 5a | `AC-VOC-11` 결과 필수값·분모 0 | 결과 기록 없음, 완료 409 | `actionTransitionsAndCompletionNeedsOutcome_D44_AC_VOC_11` | **부분**: 결과 기록·지표·성숙 지연 미구현 |
-| 5a | `AC-VOC-10` 반영 대상 | 주·보조 대상 기록, 자동 변경 없음 | 승인 시험 | **부분**: 완료 뒤 표시(D48)는 결과 기록과 함께 미구현 |
-| 5a | `AC-VOC-26` 계보 | 없음 | — | **건너뜀**: 계보 API 미구현 |
+| 5a | `AC-VOC-27` AI 초안 인용 검사 | 인용 범위·인용 0건·코드·빈 글 검사, 실패는 초안 실행 기록 | `aiDraftIsCheckedBeforeSaving_AC_VOC_27` | — |
+| 5a | `AC-VOC-11` 결과 필수값·분모 0 | 결과 기록·지표·성숙 지연, 완료 409 | `actionTransitionsAndCompletionNeedsOutcome_D44_AC_VOC_11`, `outcomeRecomputesBothPeriodsAndUnlocksCompletion_…`, `notMeasurableWhenDenominatorIsZero_D47` | — |
+| 5a | `AC-VOC-10` 반영 대상 | 주·보조 대상 기록, 자동 변경 없음, 완료 뒤 표시(D48) | `productAndLogisticsActionChangesNothingInSupportPolicyOrAiEvaluation_AC_VOC_10`, 정책 검토 표시는 결과 기록 시험 | — |
+| 5a | `AC-VOC-26` 계보 | 계보 API·화면 | `outcomeRecomputesBothPeriodsAndUnlocksCompletion_…_andLineage_AC_VOC_26`, 브라우저 `e2e-world-i1-ui.py` | — |
 | 5a | `AC-VOC-32` 승인 뒤 전달 | 409·전달함 | 위 흐름 시험 | — |
 | 5a | `AC-VOC-36` 뒷부분 검수 단계 | 기준값 비면 409 | `reviewStageIsFixedWhileThresholdsAreEmpty_AC_VOC_36` | 자동 되돌림은 미구현 |
 | 5b | `AC-VOC-14` 외부 수치 비복사 | 주장 글만, 연결 열 없음 | `externalNumberStaysAsClaimOnly_AC_VOC_14` | — |
@@ -109,9 +141,9 @@
 | 1 | `AC-VOC-33` 반품 도착일 거절 | 레코드별 `RETURN_RECEIVED_AT_REQUIRED` | `returnWithRefundButNoReceivedAtIsRejectedAlone_AC_VOC_33` | — |
 | 1 | `AC-VOC-24` 권한 부분 | 기획자 상담·지표 403, 상담사에 가치 없음 | `plannerCannotReadCasesOrKpisButSeesMembers_AC_VOC_24`, AC-VOC-20 시험의 권한 확인 | — |
 | 1 | 정규화 경계값 | `IdentityHasher` | `IdentityHasherTest` 4건 | — |
-| 1 | 반대 근거 (a)~(d)(4.5) | (a)~(e) 모두 | (c)·(e) `sameCrmMembersAreNotMerged_reasonC_and_phoneOnlyWithDifferentEmail_reasonE`, (d)·(e) 자리표시 제외 `placeholderValuesAreIgnoredOnBothSidesOfReasonsDAndE`, (a)·(b)는 AC-VOC-05 시험이 검토로 가는 결과만 확인 | **보류**: (a)·(b) 사유 코드를 따로 확인하는 시험 없음 |
+| 1 | 반대 근거 (a)~(d)(4.5) | (a)~(e) 모두 | (a)·(b) `emailAndPhonePointingToDifferentCustomersIsReasonB_thenSharedPhoneIsReasonA`, (c)·(e) `sameCrmMembersAreNotMerged_reasonC_and_phoneOnlyWithDifferentEmail_reasonE`, (d)·(e) 자리표시 제외 `placeholderValuesAreIgnoredOnBothSidesOfReasonsDAndE` | — |
 | 1 | 검토 묶음·모호 식별자 | D9·D10 | AC-VOC-05 시험, `identifierSharedByTwoVerifiedIdsBecomesAmbiguous` | — |
-| 1 | 별칭 재지정(4.5) | 임시 프로필을 가리키던 별칭도 새 기준 고객을 가리키게 행 추가(D11) | 별칭 1단계(AC-VOC-20)만 | **보류**: 임시 프로필 경유 재지정 시험 없음 |
+| 1 | 별칭 재지정(4.5) | 임시 프로필을 가리키던 별칭도 새 기준 고객을 가리키게 행 추가(D11) | 별칭 1단계(AC-VOC-20)만 | **보류**: 공개 API로 임시 프로필을 가리키는 별칭을 만들 경로가 없음(같은 고객 후보는 검토 대기 연결을 빼고 찾음). 방어 코드라 시험은 DB 직접 삽입이 필요해 두지 않음 |
 | 1 | 고유 키 연결 | RelayOps 키 검증 연결(D12), 대상 없음 거절 | `interactionRecordWithRelayOpsKeyLinksToExistingCustomer_D12`, `verifiedLinkTargetMissingIsRejected` | — |
 | 1 | 원천 역순 수집의 결과 기록(4.5) | 순서 무관 처리 | AC-VOC-21 시험(뒤섞은 순서 같은 결과) | 정순·역순 M-47 비교 기록은 단계 6(4.6) |
 | 1 | 연결 근거 표시 | Customer 360 `sourceRecords`·`linkRule` | `CdpIntegrationTest` 프로필 확인, `e2e-intel-ui.py` "원천 레코드와 연결 근거", 세 스택 `CDP-01` | — |
@@ -122,7 +154,7 @@
 | 2 | 파생 축·사전 제외 규칙 | `VocAxes`, `voc_observation_axes` | `VocAxesTest` 3건, `severityDerivationRegradeInteractionAndSafetyFlags` | — |
 | 2 | `REGRADE`와 의견 아님 상호작용 | 409 `REGRADE_NOT_ALLOWED` | `severityDerivationRegradeInteractionAndSafetyFlags` | — |
 | 2 | 안전 표현 검토 | 수집 때 기록, 목록 읽기 전용, 결정 | 위 시험, `safetyFlagsAreRecordedAtIngestionAndListIsReadOnly` | — |
-| 2 | 고객 누적 요약 입력 상한(Case 20·조각 60) | `MAX_CASES`·`MAX_OBSERVATIONS` | — | **보류**: 상한을 넘는 입력 시험 없음 |
+| 2 | 고객 누적 요약 입력 상한(Case 20·조각 60) | `MAX_CASES`·`MAX_OBSERVATIONS` | `summaryInputIsCappedAtTwentyCasesAndSixtyObservationsNewestFirst` | — |
 | 2 | 인용 범위 검사, `AC-VOC-34`·`35`·`36` 앞부분(`inputChanged`) | 입력 밖·빈 인용 저장 거부 | `customerSummaryOnlyStoresCitationsInsideInput_AC_VOC_34_35_36`, `CustomerSummaryValidateTest` 4건 | — |
 | 2 | 요약 권한·패키지 의존 | 기획자 403, 경로·승인·법정·대화 패키지 비의존 | 위 시험(기획자 403), `routingApprovalLegalAndConversationCodeDoNotDependOnSummary_AC_VOC_35` | — |
 | 2 | 요약 입력의 cutoff·asOf(검토 반영) | `currentValuesAt(cutoff)`, Case 요약 시각 제한 | `currentValuesAtIgnoresCorrectionsAfterCutoff`, `caseSummaryAfterAsOfIsNotUsed` | — |
