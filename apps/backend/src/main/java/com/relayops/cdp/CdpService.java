@@ -371,12 +371,17 @@ public class CdpService {
                 """, Long.class, org, record.sourceSystem(), record.id(), longArray(group)).isEmpty();
     }
 
+    /**
+     * 대상 고객의 기존 레코드 식별자. 새 레코드와 같은 기준으로 자리표시 값(0000…, test@ 등)·050 안심번호는 빼고 비교한다
+     * (설계 v6 D5·D9: 자동 연결에 쓰지 않는 값은 반대 근거 (d)·(e)의 비교에도 쓰지 않는다).
+     */
     private Set<String> identifiers(long org, List<Long> group, String column) {
+        String autoLink = column.equals("email_hash") ? "email_auto_link" : "phone_auto_link";
         return new TreeSet<>(db.queryForList("""
                 SELECT DISTINCT r.%s FROM source_customer_records r
                 JOIN LATERAL (SELECT customer_id, link_rule FROM identity_links x WHERE x.organization_id=r.organization_id AND x.record_id=r.id ORDER BY x.id DESC LIMIT 1) l ON TRUE
-                WHERE r.organization_id=? AND r.%s IS NOT NULL AND l.link_rule<>'REVIEW_REQUIRED' AND l.customer_id = ANY(?)
-                """.formatted(column, column), String.class, org, longArray(group)));
+                WHERE r.organization_id=? AND r.%s IS NOT NULL AND r.%s AND l.link_rule<>'REVIEW_REQUIRED' AND l.customer_id = ANY(?)
+                """.formatted(column, column, autoLink), String.class, org, longArray(group)));
     }
 
     private long newProfile(long org, NewRecord record) {

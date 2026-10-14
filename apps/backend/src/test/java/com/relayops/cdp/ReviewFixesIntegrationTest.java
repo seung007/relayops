@@ -200,4 +200,25 @@ class ReviewFixesIntegrationTest {
         assertThat(linkRule("COMMERCE", "u-9")).isEqualTo("EMAIL");
         assertThat(db.queryForObject("SELECT count(*) FROM identity_ambiguous_identifiers", Integer.class)).isEqualTo(1);
     }
+
+    /** 수정 4: (d)·(e) 비교에서 기존 레코드의 자리표시 전화·050 번호도 빼고 본다(D5·D9). */
+    @Test
+    void placeholderValuesAreIgnoredOnBothSidesOfReasonsDAndE() {
+        ingest("""
+                {"sourceSystem":"CRM","batchKey":"c1","customers":[
+                  {"sourceCustomerId":"m-1","recordKind":"MEMBER","displayName":"이","email":"lee@example.com","phone":"0000000000"},
+                  {"sourceCustomerId":"m-2","recordKind":"MEMBER","displayName":"최","email":"choi@example.com","phone":"0505-123-4567"}]}""");
+        ingest("""
+                {"sourceSystem":"COMMERCE","batchKey":"o1","customers":[
+                  {"sourceCustomerId":"u-1","recordKind":"MEMBER","displayName":"이","email":"lee@example.com","phone":"010-1111-2222"},
+                  {"sourceCustomerId":"u-2","recordKind":"MEMBER","displayName":"최","email":"choi@example.com","phone":"010-3333-4444"}]}""");
+        assertThat(linkRule("COMMERCE", "u-1")).isEqualTo("EMAIL");
+        assertThat(linkRule("COMMERCE", "u-2")).isEqualTo("EMAIL");
+        // 새 레코드 쪽이 자리표시 이메일이면 (e)의 비교에 쓰지 않는다
+        ingest("""
+                {"sourceSystem":"CRM","batchKey":"c2","customers":[{"sourceCustomerId":"m-3","recordKind":"MEMBER","displayName":"정","email":"jung@example.com","phone":"010-5555-6666"}]}""");
+        ingest("""
+                {"sourceSystem":"INTERACTION","batchKey":"i1","customers":[{"sourceCustomerId":"k-3","recordKind":"CONTACT","displayName":"정","email":"test@example.com","phone":"010-5555-6666"}]}""");
+        assertThat(linkRule("INTERACTION", "k-3")).isEqualTo("PHONE");
+    }
 }
