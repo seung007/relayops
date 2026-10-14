@@ -7,6 +7,7 @@ import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.relayops.api.Actor;
 import com.relayops.api.ApiException;
+import com.relayops.cdp.PersonalMasker;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
@@ -78,10 +79,12 @@ public class VocService {
     private final VocAnalyzer analyzer;
     private final TransactionTemplate tx;
     private final Map<Long, ReentrantLock> locks = new ConcurrentHashMap<>();
+    private final PersonalMasker masker;
 
     public VocService(JdbcTemplate db, ObjectMapper json, VocTaxonomy taxonomy, VocAnalyzer analyzer,
-                      PlatformTransactionManager transactions) {
+                      PlatformTransactionManager transactions, PersonalMasker masker) {
         this.db = db;
+        this.masker = masker;
         this.json = json;
         this.taxonomy = taxonomy;
         this.analyzer = analyzer;
@@ -322,7 +325,7 @@ public class VocService {
     // ── 조회 ─────────────────────────────────────────────────────────────
 
     public ObservationPage observations(long org, long actorId, ObservationFilter filter, Integer page, Integer size) {
-        member(org, actorId);
+        boolean masked = member(org, actorId).role() == Actor.Role.PLANNER;
         int pageNumber = page == null || page < 0 ? 0 : page;
         int pageSize = bound(size, 1, 200, 50);
         List<Object> args = new ArrayList<>();
@@ -344,24 +347,48 @@ public class VocService {
         long total = !rows.isEmpty() ? number(rows.get(0).get("total"))
                 : pageNumber == 0 ? 0 : db.queryForObject("SELECT count(*) FROM (" + CURRENT_VALUES
                         + " WHERE o.organization_id=?) v" + where, Long.class, args.subList(0, args.size() - 2).toArray());
-        List<ObservationView> items = rows.stream().map(row -> observation(row, null)).toList();
+        List<ObservationView> items = rows.stream().map(row -> observation(row, null))
+                .map(view -> masked ? maskQuote(org, view) : view).toList();
         return new ObservationPage(items, total, pageNumber, pageSize);
     }
 
     public SourceView source(long org, long actorId, long sourceId) {
-        member(org, actorId);
+        boolean masked = member(org, actorId).role() == Actor.Role.PLANNER;
         Map<String, Object> row = sourceRow(org, sourceId);
         List<Map<String, Object>> observationRows = db.queryForList(
                 "SELECT v.* FROM (" + CURRENT_VALUES + " WHERE o.organization_id=? AND o.source_id=?) v ORDER BY v.span_start, v.id",
                 org, sourceId);
         List<ObservationView> observations = observationRows.stream()
-                .map(observation -> observation(observation, corrections(org, number(observation.get("id"))))).toList();
+                .map(observation -> observation(observation, corrections(org, number(observation.get("id")))))
+                .map(view -> masked ? maskQuote(org, view) : view).toList();
         List<RunView> runs = db.queryForList("SELECT id FROM voc_extraction_runs WHERE organization_id=? AND source_id=? ORDER BY id",
                 Long.class, org, sourceId).stream().map(id -> run(org, id)).toList();
         return new SourceView(sourceId, (String) row.get("source_type"), (String) row.get("source_record_id"),
-                (String) row.get("original_text"), jsonNode(row.get("message_segments")), instant(row.get("occurred_at")),
+                masked ? maskText(org, sourceId, (String) row.get("original_text")) : (String) row.get("original_text"),
+                jsonNode(row.get("message_segments")), instant(row.get("occurred_at")),
                 instant(row.get("collected_at")), longOrNull(row.get("conversation_id")), longOrNull(row.get("customer_id")),
                 longOrNull(row.get("order_id")), observations, runs);
+    }
+
+    /** 기획자에게는 개인정보 형태와 고객 이름 일치를 가린 원문을 준다(CONTRACTS 10.4, AC-VOC-24). 길이는 그대로라 구간이 맞는다. */
+    private String maskText(long org, long sourceId, String text) {
+        List<String> names = db.queryForList("""
+                SELECT c.name FROM voc_sources s JOIN customers c ON c.id=s.customer_id AND c.organization_id=s.organization_id
+                WHERE s.organization_id=? AND s.id=?
+                """, String.class, org, sourceId);
+        List<String> hashes = db.queryForList("""
+                SELECT r.name_hash FROM voc_sources s
+                JOIN identity_links l ON l.organization_id=s.organization_id AND l.customer_id=s.customer_id
+                JOIN source_customer_records r ON r.id=l.record_id AND r.organization_id=l.organization_id
+                WHERE s.organization_id=? AND s.id=? AND r.name_hash IS NOT NULL
+                """, String.class, org, sourceId);
+        return masker.mask(text, names, new HashSet<>(hashes));
+    }
+
+    private ObservationView maskQuote(long org, ObservationView v) {
+        return new ObservationView(v.id(), v.sourceId(), v.conversationId(), v.messageId(), v.sourceType(), v.origin(),
+                v.spanStart(), v.spanEnd(), maskText(org, v.sourceId(), v.quote()), v.current(), v.original(), v.dismissed(),
+                v.corrected(), v.confidence(), v.reason(), v.occurredAt(), v.createdAt(), v.corrections());
     }
 
     /** 원래 분류 + 마지막 값 바꾸기 + 마지막 교정 종류로 현재 값을 계산한다. */
@@ -548,7 +575,8 @@ public class VocService {
 
     /** REQUIREMENTS 5절 "VOC 분류 교정": 팀장·운영 관리자는 전체, 상담사는 현재 담당 Case의 의견만 */
     private void requireCorrector(Actor actor, Long conversationId) {
-        if (actor.isManager()) return;
+        // CS/CX 관리자도 교정한다(CONTRACTS 10.4, 설계 v6 D3). 기획자는 교정하지 않는다
+        if (actor.isManager() || actor.role() == Actor.Role.CX_MANAGER) return;
         if (actor.role() == Actor.Role.AGENT && conversationId != null) {
             List<Long> assignee = db.queryForList(
                     "SELECT assigned_user_id FROM conversations WHERE organization_id=? AND id=? AND assigned_user_id IS NOT NULL",
