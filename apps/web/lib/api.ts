@@ -1,5 +1,5 @@
 import type {
-  CustomerProfile, CustomerSearchItem, IngestionRun, MemberView, Page, ReviewPage, SafetyFlag, SummaryView,
+  CustomerProfile, CustomerSearchItem, IngestionRun, LastRun, MemberView, Page, ReviewPage, SafetyFlag, SummaryView,
   ConsoleBootstrap, ConversationDetail, InquiryType, QueueKey, RejectionReasonCode,
   VocFilter, VocLabels, VocObservation, VocObservationPage, VocRun, VocSource, VocTaxonomyView,
 } from "./contracts";
@@ -86,7 +86,7 @@ export const api = {
     request(`/console/identity/reviews/records/${recordId}/decision`, {
       method: "POST", headers: consoleHeaders(), body: JSON.stringify({ decision, targetCustomerId, reason }),
     }),
-  ingestions: () => request<Page<IngestionRun>>("/console/cdp/ingestions?size=50", { headers: consoleHeaders() }),
+  ingestions: () => request<Page<IngestionRun> & { inputCount: number; lastRun: LastRun }>("/console/cdp/ingestions?size=50", { headers: consoleHeaders() }),
   safetyFlags: () => request<Page<SafetyFlag>>("/console/voc/safety-flags?size=200", { headers: consoleHeaders() }),
   decideSafety: (id: number, decision: "ADDED_OBSERVATION" | "NOT_A_SAFETY_ISSUE", reason: string) =>
     request(`/console/voc/safety-flags/${id}/decision`, { method: "POST", headers: consoleHeaders(), body: JSON.stringify({ decision, reason }) }),

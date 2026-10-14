@@ -221,4 +221,19 @@ class ReviewFixesIntegrationTest {
                 {"sourceSystem":"INTERACTION","batchKey":"i1","customers":[{"sourceCustomerId":"k-3","recordKind":"CONTACT","displayName":"정","email":"test@example.com","phone":"010-5555-6666"}]}""");
         assertThat(linkRule("INTERACTION", "k-3")).isEqualTo("PHONE");
     }
+
+    /** 수정 5: 수집 기록 목록은 lastRun·inputCount를 싣는다. 조건에 맞는 행이 0건이어도 입력 0건과 구분된다(10.8.1). */
+    @Test
+    @SuppressWarnings("unchecked")
+    void ingestionListCarriesLastRunAndInputCount() {
+        Map<String, Object> empty = cdp.ingestionRuns(1, 1, null, null, 0, 50);
+        assertThat(empty.get("inputCount")).isEqualTo(0L);
+        assertThat(empty.get("lastRun")).isNull();
+        ingest("""
+                {"sourceSystem":"CRM","batchKey":"c1","customers":[{"sourceCustomerId":"m-1","recordKind":"MEMBER","displayName":"이"}]}""");
+        Map<String, Object> filtered = cdp.ingestionRuns(1, 1, "COMMERCE", null, 0, 50);
+        assertThat((List<?>) filtered.get("items")).isEmpty();
+        assertThat(filtered.get("inputCount")).isEqualTo(1L);
+        assertThat(((Map<String, Object>) filtered.get("lastRun")).get("status")).isEqualTo("SUCCEEDED");
+    }
 }

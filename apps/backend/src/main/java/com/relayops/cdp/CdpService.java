@@ -638,7 +638,11 @@ public class CdpService {
         List<JsonNode> items = db.queryForList("SELECT id FROM cdp_ingestion_runs WHERE " + where
                 + " ORDER BY received_at DESC, id DESC LIMIT ? OFFSET ?", Long.class, pageArgs.toArray())
                 .stream().map(id -> runView(org, id, false)).toList();
-        return page(items, total, p, s);
+        Map<String, Object> view = page(items, total, p, s);
+        // 10.8.1: 수집 기록 목록은 마지막 수집 실행과 입력 건수(조건과 무관한 이 조직의 수집 실행 수)를 싣는다
+        view.put("lastRun", lastIngestion(org));
+        view.put("inputCount", db.queryForObject("SELECT count(*) FROM cdp_ingestion_runs WHERE organization_id=?", Long.class, org));
+        return view;
     }
 
     public JsonNode ingestionRun(long org, long actorId, long runId) {

@@ -173,10 +173,17 @@ function SafetyTab({ onError }: { onError: (e: string) => void }) {
 
 function IngestionsTab({ onError }: { onError: (e: string) => void }) {
   const [runs, setRuns] = useState<IngestionRun[]>([]);
-  useEffect(() => { void (async () => { try { setRuns((await api.ingestions()).items); } catch (e) { onError((e as Error).message); setRuns([]); } })(); }, [onError]);
+  const [inputCount, setInputCount] = useState<number | null>(null);
+  const [lastRun, setLastRun] = useState<LastRun>(null);
+  useEffect(() => { void (async () => {
+    try { const page = await api.ingestions(); setRuns(page.items); setInputCount(page.inputCount); setLastRun(page.lastRun); }
+    catch (e) { onError((e as Error).message); setRuns([]); setInputCount(null); }
+  })(); }, [onError]);
   return <div className="intel-pane">
-    <header className="panel-title"><div><span>수집 기록(읽기 전용)</span><strong>{runs.length}건</strong></div></header>
-    {!runs.length && <div className="empty-small">아직 들어온 자료가 없습니다</div>}
+    <header className="panel-title"><div><span>수집 기록(읽기 전용)</span><strong>{inputCount ?? 0}건</strong></div></header>
+    {/* 빈 상태는 inputCount로 판단한다(10.8.1). 배열이 비었다는 것만으로 "자료 없음"이라고 하지 않는다 */}
+    {inputCount === 0 && <div className="empty-small">아직 들어온 자료가 없습니다</div>}
+    <RunState lastRun={lastRun} />
     {runs.map(r => <section key={r.runId} className="context-section"><h2>#{r.runId} {r.sourceSystem} · {r.batchKey}</h2>
       <p className="muted">{when(r.receivedAt)} · 생성 {Object.entries(r.created).map(([k, v]) => `${k} ${v}`).join(" · ")} · 거절 {r.rejectedCount ?? 0}</p>
       <p className="muted">식별: 연결 {r.identity.matched} · 새 고객 {r.identity.newProfiles} · 검토 필요 {r.identity.reviewRequired}</p>
