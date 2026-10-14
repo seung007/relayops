@@ -35,7 +35,7 @@
 | CI 정비 | 완료 | GitHub CI #8(새 액션 버전) 통과 | 없음 |
 | 3 반복 문제 (V17) | API·DB 구현 | `Stage3IntegrationTest` 5건, Java 전체 179건(커밋 `2745831`), Python 52건 | 재계산 API·작업 의견(댓글)·D32 해결 확인·재문의 비율·콘솔 화면: 시간 제한으로 건너뜀. 시험 코드(`spike_rules.py`) 분포 비교 미실행 |
 | 4 고객 가치 (V18) | API·DB 구현 | `Stage4IntegrationTest` 4건, Java 전체 183건(커밋 `a6e0a1a`) | Customer 360 스냅샷 연결·콘솔 화면 건너뜀 |
-| 5a 개선 흐름 (V19) | 일부 구현 | `Stage5aIntegrationTest` 4건, Java 전체·E2E는 아래 최종 기록 | 건너뜀(시간 제한): AI 초안·결과 기록·지표·계보·작업 의견·보고서 조립·콘솔 화면 |
+| 5a 개선 흐름 (V19) | 일부 구현 | `Stage5aIntegrationTest` 4건, Java 전체 187건·Python 52건·세 스택 E2E 16/16·E2E-07·08 각 1/1·브라우저 E2E 4종 통과(커밋 `26a345c`, 클라우드 Linux, Docker PostgreSQL 17, Local Baseline) | 건너뜀(시간 제한): AI 초안·결과 기록·지표·계보·작업 의견·보고서 조립·콘솔 화면 |
 | 5b·6 | 시작 안 함 | — | 시간 제한(04:20 KST) |
 
 | 단계 | 조건(출처) | 구현됨 | 시험됨 | 보류·이유 |
