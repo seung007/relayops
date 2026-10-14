@@ -274,6 +274,7 @@ export type ActionView = {
   actionId: number; proposalId: number; status: string; ownerId: number; primaryTarget: string; secondaryTargets: string[];
   metricCode: string; periodDays: number; measureFrom: string; problem?: string; issueTitle?: string;
   evidenceCorrectedAfterApproval?: { count: number; latestAt: string };
+  policyReviewNeeded?: boolean; supportAnalysisEvaluationTarget?: boolean; hasOutcome?: boolean;
 };
 export type ReportView = {
   title: string; proposalId: number; revisionNumber: number; approvedAt: string; approvedBy: string;
@@ -308,3 +309,18 @@ export const targetLabel: Record<string, string> = {
 export const segmentLabel: Record<string, string> = { HIGH_VALUE: "고가치", AT_RISK: "이탈 위험", NEW: "신규", REGULAR: "일반" };
 export type CommentView = { commentId: number; targetType: "ISSUE" | "PROPOSAL" | "ACTION"; body: string; author: string; authorRole: string; onBehalfOfTarget: string | null; createdAt: string };
 export type Recalculation = { runId: number; asOf: string; cutoff: string; same: boolean; items: Array<{ subjectType: string; attribute: string; productId: number | null; rules: string[]; same: boolean }> };
+export type OutcomeView = {
+  outcomeId: number; actionId: number; asOf: string; metricCode: string; maturationDays: number;
+  baseline: { from: string; to: string; numerator: number; denominator: number; value: number; unlinkedRatio: number | string };
+  result: { from: string; to: string; numerator: number; denominator: number; value: number; unlinkedRatio: number | string };
+  externalFactors: string; limitations: string; interpretation: string; fixedNote: string; syntheticData: boolean;
+};
+export type LineageView = {
+  from: string; id: number; masked: boolean;
+  outcomes: Array<{ outcomeId: number; actionId: number; asOf: string }>; actions: Array<{ actionId: number; proposalId: number; status: string }>;
+  proposals: Array<{ proposalId: number; issueId: number; status: string }>; issues: Array<{ issueId: number; title: string; status: string }>;
+  observations: Array<{ observationId: number; sourceId: number; issueId: number; quote: string }>;
+  sources: Array<{ sourceId: number; sourceType: string; occurredAt: string; orderId: number | null; sourceRecordId: number | null }>;
+  sourceRecords: Array<{ recordId: number; sourceSystem: string; sourceCustomerId: string }>; orders: Array<{ orderId: number; orderNumber: string }>;
+};
+export type DraftRun = { runId: number; status: "SUCCEEDED" | "FAILED"; failureReason: string | null; provider: string | null; promptVersion: string | null; proposalId: number | null; createdAt: string };

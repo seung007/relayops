@@ -3,7 +3,7 @@ import type {
   ConsoleBootstrap, ConversationDetail, InquiryType, QueueKey, RejectionReasonCode,
   VocFilter, VocLabels, VocObservation, VocObservationPage, VocRun, VocSource, VocTaxonomyView,
   ActionView, DetectionResult, EvidenceItem, ImpactView, InboxItem, IssueEvidence, IssuePage, IssueView, ProposalContent,
-  ProposalView, ReportView, ValueLatest, ValueSnapshot, CommentView, Recalculation,
+  ProposalView, ReportView, ValueLatest, ValueSnapshot, CommentView, Recalculation, OutcomeView, LineageView, DraftRun,
 } from "./contracts";
 
 // 데모 콘솔의 작업자. 역할별 결정(ADR-038)을 화면에서 시연하려고 바꿀 수 있게 한다. 권한 검사는 Java가 한다.
@@ -140,4 +140,11 @@ export const api = {
     method: "POST", headers: consoleHeaders(), body: JSON.stringify({ targetType, targetId, body, onBehalfOfTarget: onBehalfOfTarget || undefined }),
   }),
   recalculate: (runId: number) => request<Recalculation>(`/console/issues/detections/${runId}/recalculations`, { method: "POST", headers: consoleHeaders() }),
+  makeDraft: (issueId: number) => request<ProposalView & { status: string; failureReason?: string }>(`/console/issues/${issueId}/proposal-drafts`, { method: "POST", headers: consoleHeaders() }),
+  draftRuns: (issueId: number) => request<{ items: DraftRun[] }>(`/console/issues/${issueId}/proposal-drafts`, { headers: consoleHeaders() }),
+  outcome: (actionId: number) => request<OutcomeView | { state: "NONE" }>(`/console/improvement-actions/${actionId}/outcome`, { headers: consoleHeaders() }),
+  recordOutcome: (actionId: number, asOf: string, externalFactors: string, limitations: string) => request<OutcomeView>(`/console/improvement-actions/${actionId}/outcome`, {
+    method: "POST", headers: consoleHeaders(), body: JSON.stringify({ asOf, externalFactors, limitations }),
+  }),
+  lineage: (from: "OUTCOME" | "ISSUE" | "SOURCE_RECORD", id: number) => request<LineageView>(`/console/lineage?from=${from}&id=${id}`, { headers: consoleHeaders() }),
 };

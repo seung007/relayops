@@ -4,7 +4,7 @@ import { AlertTriangle, FileText, Printer, RefreshCw } from "lucide-react";
 import { FormEvent, useCallback, useEffect, useState } from "react";
 import { api, setConsoleActor } from "@/lib/api";
 import type {
-  CommentView, ActionView, DetectionResult, EvidenceItem, ImpactView, InboxItem, IssueEvidence, IssuePage, IssueView, MemberView,
+  CommentView, DraftRun, LineageView, OutcomeView, ActionView, DetectionResult, EvidenceItem, ImpactView, InboxItem, IssueEvidence, IssuePage, IssueView, MemberView,
   ProposalContent, ProposalView, ReportView, ValueLatest, ValueSnapshot,
 } from "@/lib/contracts";
 import { ltvDriverLabel, metricLabel, roleLabel, segmentLabel, targetLabel } from "@/lib/contracts";
@@ -244,6 +244,7 @@ function ProposalSection({ issue, impacts, members, onOpenReport, onError }: {
       <span className="case-meta">개정판 {p.revisionCount}{p.approvalRequested && p.status === "DRAFT" && <i>승인 요청됨</i>}{p.supersedesProposalId && <i>제안 #{p.supersedesProposalId} 다음</i>}</span>
     </button>)}
     {!list?.items.length && <p className="muted">제안 없음</p>}
+    <DraftRuns issueId={issue.issueId} canDraft={issue.status === "CONFIRMED" && !issue.hasNoEvidence} onCreated={async id => { await reload(); setOpen(id); }} onError={onError} />
     {issue.status === "CONFIRMED" && !issue.hasNoEvidence && (creating
       ? <ProposalForm submitLabel={latestRejected ? `새 제안(반려 #${latestRejected.proposalId} 다음)` : "제안 저장"} onSubmit={create} />
       : <button onClick={() => setCreating(true)}>제안 작성</button>)}
@@ -261,6 +262,77 @@ function ProposalSection({ issue, impacts, members, onOpenReport, onError }: {
       <Comments targetType="PROPOSAL" targetId={detail.proposalId} onError={onError} />
     </div>}
   </section>;
+}
+
+function DraftRuns({ issueId, canDraft, onCreated, onError }: { issueId: number; canDraft: boolean; onCreated: (id: number) => void; onError: OnError }) {
+  const [runs, setRuns] = useState<DraftRun[]>([]);
+  const [busy, setBusy] = useState(false);
+  const load = useCallback(async () => { try { setRuns((await api.draftRuns(issueId)).items); } catch { setRuns([]); } }, [issueId]);
+  useEffect(() => { void load(); }, [load]);
+  async function make() {
+    setBusy(true);
+    try { const r = await api.makeDraft(issueId); await load(); if (r.proposalId && !r.failureReason) onCreated(r.proposalId); } catch (e) { onError((e as Error).message); } finally { setBusy(false); }
+  }
+  const last = runs[0];
+  return <div className="assist-transaction">
+    <strong>AI 초안</strong>
+    {!last ? <p className="muted">초안 없음 · 검수 1단계: 모든 AI 초안은 사람이 승인해야 전달</p>
+      : last.status === "FAILED" ? <p className="refund-due overdue">초안을 저장하지 않았습니다({last.failureReason}) · {when(last.createdAt)} · 다시 만들기</p>
+        : <p className="muted">마지막 초안 {when(last.createdAt)} · {last.provider} {last.promptVersion} → 제안 #{last.proposalId}</p>}
+    {canDraft && <button disabled={busy} onClick={make}>{busy ? "만드는 중" : "AI 초안 만들기"}</button>}
+  </div>;
+}
+
+function LineagePanel({ from, id, onError }: { from: "OUTCOME" | "ISSUE" | "SOURCE_RECORD"; id: number; onError: OnError }) {
+  const [view, setView] = useState<LineageView | null>(null);
+  useEffect(() => { void api.lineage(from, id).then(setView).catch(e => onError((e as Error).message)); }, [from, id, onError]);
+  if (!view) return null;
+  return <div className="lineage">
+    <strong>계보{view.masked ? " (가린 발췌)" : ""}</strong>
+    <ol>
+      <li>결과 {view.outcomes.map(o => `#${o.outcomeId}(${day(o.asOf)})`).join(", ") || "-"}</li>
+      <li>과제 {view.actions.map(a => `#${a.actionId} ${statusLabel[a.status] ?? a.status}`).join(", ") || "-"}</li>
+      <li>제안 {view.proposals.map(p => `#${p.proposalId} ${statusLabel[p.status] ?? p.status}`).join(", ") || "-"}</li>
+      <li>반복 문제 {view.issues.map(i => `#${i.issueId} ${i.title}`).join(", ")}</li>
+      <li>근거 조각 {view.observations.length}개: {view.observations.slice(0, 3).map(o => `“${o.quote}”`).join(" · ")}</li>
+      <li>VOC 원천 {view.sources.map(s => `#${s.sourceId} ${s.sourceType}`).join(", ")}</li>
+      <li>원천 레코드 {view.sourceRecords.map(r => `${r.sourceSystem}:${r.sourceCustomerId}`).join(", ") || "-"} · 주문 {view.orders.map(o => o.orderNumber).join(", ") || "-"}</li>
+    </ol>
+  </div>;
+}
+
+function OutcomeBox({ action, onChanged, onError }: { action: ActionView; onChanged: () => void; onError: OnError }) {
+  const [outcome, setOutcome] = useState<OutcomeView | null>(null);
+  const [date, setDate] = useState(nowDate());
+  const [factors, setFactors] = useState("");
+  const [limits, setLimits] = useState("");
+  const load = useCallback(async () => {
+    try { const r = await api.outcome(action.actionId); setOutcome("outcomeId" in r ? r : null); } catch { setOutcome(null); }
+  }, [action.actionId]);
+  useEffect(() => { void load(); }, [load]);
+  const recordable = new Date(new Date(action.measureFrom).getTime() + (action.periodDays + 30) * 86400000);
+  async function record(event: FormEvent) {
+    event.preventDefault();
+    try { await api.recordOutcome(action.actionId, asOfOf(date), factors, limits); await load(); onChanged(); } catch (e) { onError((e as Error).message); }
+  }
+  const ratio = (v: { numerator: number; denominator: number; value: number }) => `${v.value} (${v.numerator}/${v.denominator})`;
+  return <div className="assist-transaction">
+    <strong>결과 보고</strong>
+    {outcome ? <>
+      {outcome.syntheticData && <p className="refund-due overdue">합성 데이터 시연 결과(실제 상품·물류 변경 없음)</p>}
+      <p>{metricLabel[outcome.metricCode]} · 기준 {day(outcome.baseline.from)}~{day(outcome.baseline.to)} {ratio(outcome.baseline)} → 측정 {day(outcome.result.from)}~{day(outcome.result.to)} {ratio(outcome.result)}</p>
+      <p className="muted">주문 미연결 비율 기준 {String(outcome.baseline.unlinkedRatio || "-")} · 측정 {String(outcome.result.unlinkedRatio || "-")} · 성숙 지연 {outcome.maturationDays}일 · 기록 {day(outcome.asOf)}</p>
+      <p className="muted">외부 요인: {outcome.externalFactors} · 한계: {outcome.limitations}</p>
+      <p className="muted">{outcome.fixedNote}</p>
+      <LineagePanel from="OUTCOME" id={outcome.outcomeId} onError={onError} />
+    </> : action.status === "MEASURING" ? <form className="stack-form" onSubmit={record}>
+      <p className="muted">측정 끝 + 성숙 지연 뒤({day(recordable.toISOString())} 이후) 기록 가능</p>
+      <label>기록 기준일<input aria-label={`결과 기준일 ${action.actionId}`} type="date" value={date} onChange={e => setDate(e.target.value)} /></label>
+      <label>외부 요인<input aria-label={`외부 요인 ${action.actionId}`} value={factors} onChange={e => setFactors(e.target.value)} /></label>
+      <label>한계<input aria-label={`한계 ${action.actionId}`} value={limits} onChange={e => setLimits(e.target.value)} /></label>
+      <button type="submit" disabled={!factors.trim() || !limits.trim()}>결과 기록</button>
+    </form> : <p className="muted">측정 중일 때 기록합니다</p>}
+  </div>;
 }
 
 function IssueDetail({ id, members, onChanged, onOpenReport, onError }: {
@@ -288,6 +360,7 @@ function IssueDetail({ id, members, onChanged, onOpenReport, onError }: {
       </li>)}</ul>
     </section>
     <section className="context-section"><h2>작업 의견</h2><Comments targetType="ISSUE" targetId={issue.issueId} onError={onError} /></section>
+    <details className="context-section"><summary>계보 보기</summary><LineagePanel from="ISSUE" id={issue.issueId} onError={onError} /></details>
     <ImpactSection issue={issue} impacts={impacts} reload={loadImpacts} onError={onError} />
     <ProposalSection issue={issue} impacts={impacts} members={members} onOpenReport={onOpenReport} onError={onError} />
   </div>;
@@ -389,6 +462,9 @@ function ActionsTab({ onError }: { onError: OnError }) {
     {list.map(a => <section key={a.actionId} className="context-section"><h2>과제 #{a.actionId} · {statusLabel[a.status]} · {a.issueTitle}</h2>
       <p>{a.problem}</p>
       <p className="muted">주 {targetLabel[a.primaryTarget]}{a.secondaryTargets.length ? ` · 보조 ${a.secondaryTargets.map(t => targetLabel[t]).join(", ")}` : ""} · {metricLabel[a.metricCode]} · 측정 {day(a.measureFrom)}부터 {a.periodDays}일</p>
+      {a.policyReviewNeeded && <p className="refund-due overdue">정책 검토 필요(상담 정책 반영 과제 완료)</p>}
+      {a.supportAnalysisEvaluationTarget && <p className="muted">상담 분석 평가 대상(AI 평가 반영)</p>}
+      <OutcomeBox action={a} onChanged={load} onError={onError} />
       {!!a.evidenceCorrectedAfterApproval?.count && <p className="refund-due overdue"><AlertTriangle size={14} /> 승인 뒤 근거 {a.evidenceCorrectedAfterApproval.count}건이 교정됨 · 계속하거나 취소(사유)</p>}
       {(nextAction[a.status] ?? []).length > 0 && <div>
         <label>사유<input aria-label={`과제 사유 ${a.actionId}`} value={reason[a.actionId] ?? ""} onChange={e => setReason({ ...reason, [a.actionId]: e.target.value })} /></label>

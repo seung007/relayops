@@ -115,6 +115,8 @@ def main() -> int:
         page.get_by_role("button", name="영향 분석 만들기").click()
         expect(page.get_by_text("의견 고객군")).to_be_visible()
         expect(page.get_by_text("불량률이 아닙니다", exact=False)).to_be_visible()
+        page.get_by_role("button", name="AI 초안 만들기").click()
+        expect(page.get_by_text("proposal-template-v1", exact=False)).to_be_visible(timeout=30000)
         page.get_by_role("button", name="제안 작성").click()
         for label, value in [("문제", "배탈 후기"), ("범위", PRODUCT), ("원인 가설", "원료 보관 가설"), ("해결안", "입고 검사 강화"),
                              ("사업 영향 가설", "재구매 유지 가설")]:
