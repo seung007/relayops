@@ -208,7 +208,7 @@ POST /ai/analyze
 `recommendedAction` 허용값: `ANSWER_WITH_ORDER_STATUS · ANSWER_WITH_POLICY · ASK_CUSTOMER_INFO · REQUEST_CANCELLATION_APPROVAL · ESCALATE`
 `riskLevel` 허용값: `LOW · MEDIUM · HIGH`
 
-**위험도 등급 기준과 다음 행동 선택 기준 (ADR-052, 결정 9로 채택, ADR-053):** 두 허용값의 선택 기준이다. 위험도는 AI 제안값이며 Java가 이 값만으로 경로를 정하거나 실행을 허가하지 않는다. 프롬프트 `support-analysis-v4`·평가 도구·평가셋 v2 반영은 MVP 1 남은 구현이고, 반영 현황은 `IMPLEMENTATION_GAP_AUDIT.md`에서 확인한다.
+**위험도 등급 기준과 다음 행동 선택 기준 (ADR-052, 결정 9로 채택, ADR-053):** 두 허용값의 선택 기준이다. 위험도는 AI 제안값이며 Java가 이 값만으로 경로를 정하거나 실행을 허가하지 않는다. 프롬프트 `support-analysis-v4`(이 두 기준과 `sentimentSignals` 허용값 강제)·평가 도구·평가셋 v2는 2026-10-14 반영했다. 운영 기본 프롬프트는 v3이고 v4는 `GEMINI_PROMPT_VERSION`으로 고른다. 실제 Gemini 재측정은 남았고, 반영 현황은 `IMPLEMENTATION_GAP_AUDIT.md`에서 확인한다.
 
 위험도 등급 기준 (ADR-052 D1):
 

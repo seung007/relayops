@@ -59,6 +59,17 @@ class Sentiment(StrEnum):
     NEGATIVE = "NEGATIVE"
 
 
+class SentimentSignal(StrEnum):
+    """`sentimentSignals` 허용값 (CONTRACTS 4.1). 프롬프트 v4부터 Gemini 출력 형식에서 강제한다(ADR-052 D3)."""
+
+    HONORIFIC_BREAK = "HONORIFIC_BREAK"
+    SARCASM = "SARCASM"
+    CONVERSATION_SHUTDOWN = "CONVERSATION_SHUTDOWN"
+    PROFANITY = "PROFANITY"
+    THREAT = "THREAT"
+    REPEATED_PUNCTUATION = "REPEATED_PUNCTUATION"
+
+
 class RiskLevel(StrEnum):
     LOW = "LOW"
     MEDIUM = "MEDIUM"
