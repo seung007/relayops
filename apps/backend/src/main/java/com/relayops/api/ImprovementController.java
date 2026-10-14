@@ -11,9 +11,43 @@ import java.util.Map;
 @RequestMapping("/api/console")
 public class ImprovementController {
     private final ImprovementService service;
+    private final com.relayops.improvement.OutcomeService outcomes;
+    private final com.relayops.improvement.LineageService lineage;
 
-    public ImprovementController(ImprovementService service) {
+    public ImprovementController(ImprovementService service, com.relayops.improvement.OutcomeService outcomes, com.relayops.improvement.LineageService lineage) {
         this.service = service;
+        this.outcomes = outcomes;
+        this.lineage = lineage;
+    }
+
+    record OutcomeRequest(String asOf, String externalFactors, String limitations) {}
+
+    @PostMapping("/issues/{id}/proposal-drafts")
+    Map<String, Object> draft(@RequestHeader("X-Organization-Id") long org, @RequestHeader("X-Actor-Id") long actor, @PathVariable long id) {
+        return service.draft(org, actor, id);
+    }
+
+    @GetMapping("/issues/{id}/proposal-drafts")
+    Map<String, Object> draftRuns(@RequestHeader("X-Organization-Id") long org, @RequestHeader("X-Actor-Id") long actor, @PathVariable long id) {
+        return service.draftRuns(org, actor, id);
+    }
+
+    @PostMapping("/improvement-actions/{id}/outcome")
+    Map<String, Object> outcome(@RequestHeader("X-Organization-Id") long org, @RequestHeader("X-Actor-Id") long actor, @PathVariable long id,
+                                @RequestBody OutcomeRequest b) {
+        return outcomes.record(org, actor, id, b.asOf(), b.externalFactors(), b.limitations());
+    }
+
+    @GetMapping("/improvement-actions/{id}/outcome")
+    Map<String, Object> latestOutcome(@RequestHeader("X-Organization-Id") long org, @RequestHeader("X-Actor-Id") long actor, @PathVariable long id) {
+        Map<String, Object> v = outcomes.latestFor(org, id);
+        return v == null ? Map.of("state", "NONE") : v;
+    }
+
+    @GetMapping("/lineage")
+    Map<String, Object> lineage(@RequestHeader("X-Organization-Id") long org, @RequestHeader("X-Actor-Id") long actor,
+                                @RequestParam String from, @RequestParam long id) {
+        return lineage.lineage(org, actor, from, id);
     }
 
     record ImpactRequest(String asOf, List<String> drivers, String expectedEffect, String verificationMetricCode) {}
