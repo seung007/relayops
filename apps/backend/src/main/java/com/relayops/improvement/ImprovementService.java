@@ -1,0 +1,471 @@
+package com.relayops.improvement;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.relayops.api.Actor;
+import com.relayops.api.ApiException;
+import com.relayops.cdp.CdpService;
+import com.relayops.voc.VocService;
+import org.springframework.http.HttpStatus;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.support.TransactionTemplate;
+
+import java.sql.Timestamp;
+import java.time.Instant;
+import java.time.OffsetDateTime;
+import java.time.format.DateTimeParseException;
+import java.util.*;
+
+/**
+ * 개선 흐름 일부(구현 단계 5a, 설계 v6 D41~D44·D48·D56~D58, CONTRACTS 10.2·10.7·10.8.4).
+ * 이번 범위 밖: AI 초안(D42 초안 실행), 결과 기록(D46·D47), 작업 의견(D45), 계보(D49).
+ */
+@Service
+public class ImprovementService {
+    static final Set<String> DRIVERS = Set.of("RETENTION", "PURCHASE_FREQUENCY", "AOV", "CONTRIBUTION_MARGIN", "SERVICE_COST");
+    static final Set<String> METRICS = Set.of("ISSUE_SOURCES_PER_1000_ORDERS", "PRODUCT_RETURN_RATE", "ISSUE_SUPPORT_CASE_RATE");
+    static final Set<String> TARGETS = Set.of("PRODUCT", "LOGISTICS", "SERVICE_PROCESS", "SUPPORT_POLICY", "AI_EVALUATION");
+    static final Map<String, Set<String>> ACTION_NEXT = Map.of(
+            "PLANNED", Set.of("IN_PROGRESS", "CANCELED"), "IN_PROGRESS", Set.of("MEASURING", "CANCELED"),
+            "MEASURING", Set.of("COMPLETED", "CANCELED"), "COMPLETED", Set.of(), "CANCELED", Set.of());
+    static final String FIXED_NOTE = "불량률 아님 · 손실액 아님 · 의견 없는 고객의 경험은 알 수 없음";
+
+    private final JdbcTemplate db;
+    private final TransactionTemplate tx;
+    private final CdpService cdp;
+    private final ObjectMapper json;
+
+    public ImprovementService(JdbcTemplate db, TransactionTemplate tx, CdpService cdp, ObjectMapper json) {
+        this.db = db;
+        this.tx = tx;
+        this.cdp = cdp;
+        this.json = json;
+    }
+
+    /** 제안 본문(개정판 한 개). */
+    public record Content(String problem, String scope, String rootCauseHypothesis, String proposedAction, List<String> ltvDrivers,
+                          String businessImpactHypothesis, String metricCode) {}
+
+    // ---------- 영향 분석 (D41, AC-VOC-13) ----------
+
+    public Map<String, Object> impact(long org, long actorId, long issueId, String asOfText, List<String> drivers, String expectedEffect, String metricCode) {
+        Actor actor = member(org, actorId);
+        if (actor.role() == Actor.Role.AGENT) deny("영향 분석은 상담사가 만들 수 없습니다.");
+        Instant asOf = time(asOfText, "asOf");
+        if (drivers == null || drivers.isEmpty() || !DRIVERS.containsAll(drivers)) bad("INVALID_LTV_DRIVER", "LTV 영향 요소 값이 올바르지 않습니다.");
+        if (!METRICS.contains(metricCode)) bad("INVALID_METRIC_CODE", "지표 코드가 올바르지 않습니다.");
+        if (blank(expectedEffect)) bad("EXPECTED_EFFECT_REQUIRED", "예상 효과(가설)가 필요합니다.");
+        return tx.execute(s -> {
+            cdp.lockOrganization(org);
+            Map<String, Object> issue = issueRow(org, issueId);
+            Long valueRun = db.query("SELECT id FROM customer_value_runs WHERE organization_id=? AND as_of <= ? ORDER BY as_of DESC, id DESC LIMIT 1",
+                    rs -> rs.next() ? rs.getLong(1) : null, org, Timestamp.from(asOf));
+            List<Map<String, Object>> evidence = db.queryForList("""
+                    SELECT DISTINCT COALESCE((SELECT a.canonical_customer_id FROM customer_aliases a WHERE a.organization_id=src.organization_id
+                             AND a.alias_customer_id=src.customer_id ORDER BY a.id DESC LIMIT 1), src.customer_id) AS customer,
+                           src.occurred_at
+                    FROM (""" + VocService.CURRENT_VALUES + """
+                    ) cv JOIN issue_observation_links l ON l.observation_id=cv.id AND l.organization_id=cv.organization_id
+                    JOIN voc_sources src ON src.id=cv.source_id
+                    WHERE l.organization_id=? AND l.issue_id=? AND NOT cv.dismissed AND src.occurred_at <= ?""", org, issueId, Timestamp.from(asOf));
+            Set<Long> complainants = new TreeSet<>();
+            Instant from = null, to = null;
+            for (Map<String, Object> e : evidence) {
+                if (e.get("customer") != null) complainants.add(((Number) e.get("customer")).longValue());
+                Instant t = ((Timestamp) e.get("occurred_at")).toInstant();
+                if (from == null || t.isBefore(from)) from = t;
+                if (to == null || t.isAfter(to)) to = t;
+            }
+            Set<Long> exposed = new TreeSet<>();
+            if (from != null) {
+                Long product = (Long) issue.get("product_id");
+                exposed.addAll(db.queryForList("""
+                        SELECT DISTINCT COALESCE((SELECT a.canonical_customer_id FROM customer_aliases a WHERE a.organization_id=o.organization_id
+                                 AND a.alias_customer_id=o.customer_id ORDER BY a.id DESC LIMIT 1), o.customer_id)
+                        FROM orders o WHERE o.organization_id=? AND o.ordered_at >= ? AND o.ordered_at <= ?
+                          AND (CAST(? AS bigint) IS NULL OR EXISTS (SELECT 1 FROM order_items i WHERE i.order_id=o.id AND i.product_id=CAST(? AS bigint)))""",
+                        Long.class, org, Timestamp.from(from), Timestamp.from(to), product, product));
+            }
+            Map<String, Object> comparison = new LinkedHashMap<>();
+            comparison.put("complainants", group(valueRun, complainants));
+            comparison.put("exposed", group(valueRun, exposed));
+            comparison.put("window", from == null ? null : Map.of("from", from.toString(), "to", to.toString()));
+            comparison.put("fixedNote", FIXED_NOTE);
+            Long id = db.queryForObject("""
+                    INSERT INTO issue_value_impacts(organization_id, issue_id, as_of, value_run_id, drivers, expected_effect, verification_metric_code, comparison, created_by)
+                    VALUES (?,?,?,?,CAST(? AS varchar[]),?,?,CAST(? AS jsonb),?) RETURNING id""", Long.class, org, issueId, Timestamp.from(asOf), valueRun,
+                    "{" + String.join(",", drivers) + "}", expectedEffect, metricCode, write(comparison), actorId);
+            return impactView(org, id);
+        });
+    }
+
+    private Map<String, Object> group(Long valueRun, Set<Long> customers) {
+        Map<String, Object> g = new LinkedHashMap<>();
+        g.put("count", customers.size());
+        if (valueRun == null || customers.isEmpty()) {
+            g.put("valueRunId", valueRun);
+            g.put("segmentShares", Map.of());
+            g.put("observedValueSum", null);
+            g.put("observedValueMedian", null);
+            return g;
+        }
+        Long[] ids = customers.toArray(Long[]::new);
+        List<Long> values = db.queryForList("SELECT contribution FROM customer_value_snapshots WHERE run_id=? AND customer_id = ANY(?) ORDER BY contribution",
+                Long.class, valueRun, ids);
+        Map<String, Object> shares = new LinkedHashMap<>();
+        db.query("SELECT segment, count(DISTINCT customer_id) FROM segment_memberships WHERE run_id=? AND customer_id = ANY(?) GROUP BY 1 ORDER BY 1",
+                rs -> { shares.put(rs.getString(1), Math.round(rs.getLong(2) * 1000.0 / customers.size()) / 1000.0); }, valueRun, ids);
+        g.put("valueRunId", valueRun);
+        g.put("segmentShares", shares);
+        g.put("observedValueSum", values.stream().mapToLong(Long::longValue).sum());
+        g.put("observedValueMedian", values.isEmpty() ? null : values.size() % 2 == 1 ? values.get(values.size() / 2)
+                : (values.get(values.size() / 2 - 1) + values.get(values.size() / 2)) / 2);
+        return g;
+    }
+
+    public Map<String, Object> impactView(long org, long id) {
+        Map<String, Object> r = db.queryForMap("SELECT * FROM issue_value_impacts WHERE organization_id=? AND id=?", org, id);
+        Map<String, Object> v = new LinkedHashMap<>();
+        v.put("impactAnalysisId", r.get("id"));
+        v.put("issueId", r.get("issue_id"));
+        v.put("asOf", ((Timestamp) r.get("as_of")).toInstant().toString());
+        v.put("drivers", List.of((String[]) arrayOf(r.get("drivers"))));
+        v.put("expectedEffect", r.get("expected_effect"));
+        v.put("verificationMetricCode", r.get("verification_metric_code"));
+        v.put("businessImpact", "HYPOTHESIS"); // 검증 전에는 가설로 표시(AC-VOC-13)
+        v.put("comparison", read(r.get("comparison").toString()));
+        return v;
+    }
+
+    // ---------- 제안·개정판·승인 (D42·D43·D58, 10.8.4 U3·U4) ----------
+
+    public Map<String, Object> propose(long org, long actorId, long issueId, Content content, Long impactAnalysisId, Long supersedesProposalId) {
+        Actor actor = member(org, actorId);
+        if (actor.role() == Actor.Role.AGENT) deny("상담사는 개선 제안을 만들 수 없습니다(작업 의견만).");
+        validate(content);
+        return tx.execute(s -> {
+            cdp.lockOrganization(org);
+            Map<String, Object> issue = issueRow(org, issueId);
+            if (!"CONFIRMED".equals(issue.get("status"))) conflict("ISSUE_NOT_CONFIRMED", "확정된 Issue에만 제안을 만들 수 있습니다.");
+            if (validEvidence(org, issueId) == 0) conflict("ISSUE_HAS_NO_EVIDENCE", "현재 유효 근거가 없어 제안을 만들 수 없습니다.");
+            if (supersedesProposalId != null) {
+                Integer ok = db.queryForObject("SELECT count(*) FROM improvement_proposals WHERE organization_id=? AND id=? AND issue_id=? AND status='REJECTED'",
+                        Integer.class, org, supersedesProposalId, issueId);
+                if (ok == null || ok == 0) conflict("SUPERSEDED_PROPOSAL_MISMATCH", "같은 Issue의 반려 제안만 연결할 수 있습니다.");
+            }
+            checkImpact(org, issueId, impactAnalysisId);
+            Long id = db.queryForObject("INSERT INTO improvement_proposals(organization_id, issue_id, status, supersedes_proposal_id, created_by) VALUES (?,?,'DRAFT',?,?) RETURNING id",
+                    Long.class, org, issueId, supersedesProposalId, actorId);
+            addRevision(org, id, content, impactAnalysisId, actorId);
+            return proposalView(org, id);
+        });
+    }
+
+    public Map<String, Object> revise(long org, long actorId, long proposalId, Content content, Long impactAnalysisId) {
+        Actor actor = member(org, actorId);
+        if (actor.role() == Actor.Role.AGENT) deny("상담사는 제안을 고칠 수 없습니다.");
+        validate(content);
+        if (impactAnalysisId == null) bad("IMPACT_ANALYSIS_REQUIRED", "impactAnalysisId가 필요합니다.");
+        return tx.execute(s -> {
+            cdp.lockOrganization(org);
+            Map<String, Object> p = proposalRow(org, proposalId);
+            if (!"DRAFT".equals(p.get("status"))) conflict("PROPOSAL_NOT_DRAFT", "결정된 제안은 고칠 수 없습니다.");
+            checkImpact(org, ((Number) p.get("issue_id")).longValue(), impactAnalysisId);
+            addRevision(org, proposalId, content, impactAnalysisId, actorId);
+            return proposalView(org, proposalId);
+        });
+    }
+
+    public Map<String, Object> requestApproval(long org, long actorId, long proposalId) {
+        Actor actor = member(org, actorId);
+        if (actor.role() == Actor.Role.AGENT) deny("상담사는 승인 요청을 할 수 없습니다.");
+        return tx.execute(s -> {
+            Map<String, Object> p = proposalRow(org, proposalId);
+            if (!"DRAFT".equals(p.get("status"))) conflict("PROPOSAL_NOT_DRAFT", "결정된 제안입니다.");
+            db.update("UPDATE improvement_proposals SET approval_requested_by=?, approval_requested_at=CURRENT_TIMESTAMP WHERE organization_id=? AND id=?",
+                    actorId, org, proposalId);
+            return proposalView(org, proposalId);
+        });
+    }
+
+    public record Approval(String decision, String reason, Long ownerId, String primaryTarget, List<String> secondaryTargets,
+                           String metricCode, Integer periodDays, String measureFrom, String asOf) {}
+
+    public Map<String, Object> decide(long org, long actorId, long proposalId, Approval a) {
+        Actor actor = member(org, actorId);
+        Boolean plannerCan = db.queryForObject("SELECT planner_can_approve_improvements FROM organization_settings WHERE organization_id=?", Boolean.class, org);
+        if (!(actor.isManager() || (actor.role() == Actor.Role.PLANNER && Boolean.TRUE.equals(plannerCan)))) {
+            deny("개선 제안 결정은 팀장(설정 시 기획자)만 할 수 있습니다.");
+        }
+        if (!Set.of("APPROVED", "REJECTED").contains(a.decision())) bad("INVALID_DECISION", "decision은 APPROVED·REJECTED입니다.");
+        if (blank(a.reason())) bad("REASON_REQUIRED", "결정 사유가 필요합니다.");
+        Instant asOf = time(a.asOf(), "asOf");
+        return tx.execute(s -> {
+            cdp.lockOrganization(org);
+            Map<String, Object> p = proposalRow(org, proposalId);
+            if (!"DRAFT".equals(p.get("status"))) conflict("PROPOSAL_NOT_DRAFT", "이미 결정된 제안입니다.");
+            long issueId = ((Number) p.get("issue_id")).longValue();
+            if ("APPROVED".equals(a.decision())) {
+                if (validEvidence(org, issueId) == 0) conflict("ISSUE_HAS_NO_EVIDENCE", "현재 유효 근거가 없어 승인할 수 없습니다.");
+                if (a.ownerId() == null || blank(a.primaryTarget()) || blank(a.metricCode()) || a.periodDays() == null || blank(a.measureFrom())) {
+                    bad("APPROVAL_FIELDS_REQUIRED", "담당자·주 반영 대상·지표·기간·측정 시작일이 필요합니다.");
+                }
+                List<String> secondary = a.secondaryTargets() == null ? List.of() : a.secondaryTargets();
+                if (!TARGETS.contains(a.primaryTarget()) || !TARGETS.containsAll(secondary) || secondary.contains(a.primaryTarget())) {
+                    bad("INVALID_TARGET", "반영 대상 값이 올바르지 않습니다.");
+                }
+                if (!METRICS.contains(a.metricCode())) bad("INVALID_METRIC_CODE", "지표 코드가 올바르지 않습니다.");
+                if (a.periodDays() < 28 || a.periodDays() > 90) bad("INVALID_PERIOD", "기간 길이는 28~90일입니다.");
+                Instant measureFrom = OffsetDateTime.parse(a.measureFrom()).toInstant();
+                if (measureFrom.isBefore(asOf)) bad("INVALID_MEASURE_FROM", "측정 시작일은 승인 asOf 이후여야 합니다.");
+                List<String> ownerRole = db.queryForList("SELECT role FROM organization_members WHERE organization_id=? AND user_id=?", String.class, org, a.ownerId());
+                if (ownerRole.isEmpty() || !Set.of("ADMIN", "MANAGER", "CX_MANAGER", "PLANNER").contains(ownerRole.get(0))) {
+                    bad("INVALID_OWNER", "담당자는 팀장·CS/CX 관리자·기획자 중에서 고릅니다.");
+                }
+                long revision = latestRevision(org, proposalId);
+                db.update("UPDATE improvement_proposals SET status='APPROVED', decided_by=?, decided_at=CURRENT_TIMESTAMP, decision_reason=? WHERE organization_id=? AND id=?",
+                        actorId, a.reason(), org, proposalId);
+                Long action = db.queryForObject("""
+                        INSERT INTO improvement_actions(organization_id, proposal_id, revision_id, status, owner_id, primary_target, secondary_targets,
+                            metric_code, period_days, measure_from, approved_as_of)
+                        VALUES (?,?,?,'PLANNED',?,?,CAST(? AS varchar[]),?,?,?,?) RETURNING id""", Long.class, org, proposalId, revision, a.ownerId(),
+                        a.primaryTarget(), "{" + String.join(",", secondary) + "}", a.metricCode(), a.periodDays(), Timestamp.from(measureFrom), Timestamp.from(asOf));
+                db.update("INSERT INTO improvement_action_history(organization_id, action_id, from_status, to_status, changed_by) VALUES (?,?,NULL,'PLANNED',?)",
+                        org, action, actorId);
+            } else {
+                db.update("UPDATE improvement_proposals SET status='REJECTED', decided_by=?, decided_at=CURRENT_TIMESTAMP, decision_reason=? WHERE organization_id=? AND id=?",
+                        actorId, a.reason(), org, proposalId);
+            }
+            return proposalView(org, proposalId);
+        });
+    }
+
+    // ---------- 과제 (D44, AC-VOC-10·11 일부) ----------
+
+    public Map<String, Object> actionStatus(long org, long actorId, long actionId, String status, String reason) {
+        Actor actor = member(org, actorId);
+        return tx.execute(s -> {
+            List<Map<String, Object>> rows = db.queryForList("SELECT status, owner_id FROM improvement_actions WHERE organization_id=? AND id=?", org, actionId);
+            if (rows.isEmpty()) throw new ApiException(HttpStatus.NOT_FOUND, "NOT_FOUND", "과제를 찾을 수 없습니다.");
+            String current = (String) rows.get(0).get("status");
+            long owner = ((Number) rows.get(0).get("owner_id")).longValue();
+            if (!(actor.isManager() || owner == actorId)) deny("과제 상태는 팀장 또는 담당자만 바꿉니다.");
+            if (!ACTION_NEXT.getOrDefault(current, Set.of()).contains(status)) conflict("INVALID_STATUS_TRANSITION", current + "에서 " + status + "으로 바꿀 수 없습니다.");
+            if ("CANCELED".equals(status) && blank(reason)) bad("REASON_REQUIRED", "취소 사유가 필요합니다.");
+            // 완료는 결과 기록(D47)이 있어야 한다. 결과 기록은 아직 구현하지 않아 완료로 바꿀 수 없다(AC-VOC-11)
+            if ("COMPLETED".equals(status)) conflict("OUTCOME_REQUIRED", "결과 기록 없이 완료할 수 없습니다.");
+            db.update("UPDATE improvement_actions SET status=? WHERE organization_id=? AND id=?", status, org, actionId);
+            db.update("INSERT INTO improvement_action_history(organization_id, action_id, from_status, to_status, reason, changed_by) VALUES (?,?,?,?,?,?)",
+                    org, actionId, current, status, reason, actorId);
+            return actionView(org, actionId);
+        });
+    }
+
+    public Map<String, Object> actionView(long org, long actionId) {
+        Map<String, Object> r = db.queryForMap("SELECT * FROM improvement_actions WHERE organization_id=? AND id=?", org, actionId);
+        Map<String, Object> v = new LinkedHashMap<>();
+        v.put("actionId", r.get("id"));
+        v.put("proposalId", r.get("proposal_id"));
+        v.put("status", r.get("status"));
+        v.put("ownerId", r.get("owner_id"));
+        v.put("primaryTarget", r.get("primary_target"));
+        v.put("secondaryTargets", List.of((String[]) arrayOf(r.get("secondary_targets"))));
+        v.put("metricCode", r.get("metric_code"));
+        v.put("periodDays", r.get("period_days"));
+        v.put("measureFrom", ((Timestamp) r.get("measure_from")).toInstant().toString());
+        return v;
+    }
+
+    // ---------- 보고서 전달 (D56, AC-VOC-32) ----------
+
+    public Map<String, Object> deliver(long org, long actorId, long proposalId, List<String> targets, String format) {
+        Actor actor = member(org, actorId);
+        if (!(actor.isManager() || actor.role() == Actor.Role.CX_MANAGER || actor.role() == Actor.Role.PLANNER)) deny("보고서 전달 권한이 없습니다.");
+        if (!Set.of("IN_APP", "EXPORT").contains(format)) bad("INVALID_FORMAT", "format은 IN_APP·EXPORT입니다.");
+        if (targets == null || targets.isEmpty() || !TARGETS.containsAll(targets)) bad("INVALID_TARGET", "반영 대상 값이 올바르지 않습니다.");
+        return tx.execute(s -> {
+            Map<String, Object> p = proposalRow(org, proposalId);
+            if (!"APPROVED".equals(p.get("status"))) conflict("REPORT_NOT_APPROVED", "승인된 제안의 보고서만 전달할 수 있습니다.");
+            long revision = latestRevision(org, proposalId);
+            JsonNode recipients = read(db.queryForObject("SELECT feedback_target_recipients::text FROM organization_settings WHERE organization_id=?", String.class, org));
+            List<Map<String, Object>> created = new ArrayList<>();
+            for (String target : targets) {
+                JsonNode recipient = recipients.path(target);
+                Long id = db.queryForObject("""
+                        INSERT INTO improvement_report_deliveries(organization_id, proposal_id, revision_id, target, recipient, format, delivered_by)
+                        VALUES (?,?,?,?,CAST(? AS jsonb),?,?) RETURNING id""", Long.class, org, proposalId, revision, target,
+                        recipient.isMissingNode() ? "{}" : recipient.toString(), format, actorId);
+                created.add(Map.of("deliveryId", id, "target", target, "format", format));
+            }
+            return Map.of("proposalId", proposalId, "deliveries", created);
+        });
+    }
+
+    public Map<String, Object> inbox(long org, long actorId, String target) {
+        member(org, actorId);
+        List<Map<String, Object>> items = db.query("""
+                SELECT d.id, d.proposal_id, d.revision_id, d.format, d.delivered_at, r.problem FROM improvement_report_deliveries d
+                JOIN improvement_proposal_revisions r ON r.id=d.revision_id WHERE d.organization_id=? AND d.target=? ORDER BY d.id DESC""", (rs, n) -> {
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("deliveryId", rs.getLong(1));
+            m.put("proposalId", rs.getLong(2));
+            m.put("revisionId", rs.getLong(3));
+            m.put("format", rs.getString(4));
+            m.put("deliveredAt", rs.getTimestamp(5).toInstant().toString());
+            m.put("problem", rs.getString(6));
+            return m;
+        }, org, target);
+        return Map.of("target", target, "items", items);
+    }
+
+    // ---------- 검수 단계 (D57, AC-VOC-36 뒷부분) ----------
+
+    public Map<String, Object> reviewStage(long org, long actorId) {
+        member(org, actorId);
+        Map<String, Object> r = db.queryForMap("SELECT report_review_stage, report_review_thresholds::text AS t FROM organization_settings WHERE organization_id=?", org);
+        return Map.of("stage", r.get("report_review_stage"), "thresholds", read((String) r.get("t")));
+    }
+
+    public Map<String, Object> changeReviewStage(long org, long actorId, int stage, String reason) {
+        Actor actor = member(org, actorId);
+        if (!actor.isManager()) deny("검수 단계는 팀장만 바꿉니다.");
+        if (stage < 1 || stage > 3) bad("INVALID_STAGE", "단계는 1·2·3입니다.");
+        return tx.execute(s -> {
+            Map<String, Object> r = db.queryForMap("SELECT report_review_stage, report_review_thresholds::text AS t FROM organization_settings WHERE organization_id=?", org);
+            JsonNode thresholds = read((String) r.get("t"));
+            if (thresholds.isEmpty()) conflict("REVIEW_THRESHOLDS_NOT_SET", "검수 기준값이 비어 있어 1단계로 고정됩니다.");
+            int current = ((Number) r.get("report_review_stage")).intValue();
+            db.update("UPDATE organization_settings SET report_review_stage=? WHERE organization_id=?", stage, org);
+            db.update("INSERT INTO report_review_stage_changes(organization_id, from_stage, to_stage, reason, changed_by) VALUES (?,?,?,?,?)",
+                    org, current, stage, reason, actorId);
+            return reviewStage(org, actorId);
+        });
+    }
+
+    // ---------- 공통 ----------
+
+    public Map<String, Object> proposalView(long org, long proposalId) {
+        Map<String, Object> p = proposalRow(org, proposalId);
+        Map<String, Object> rev = db.queryForMap("SELECT * FROM improvement_proposal_revisions WHERE organization_id=? AND proposal_id=? ORDER BY id DESC LIMIT 1", org, proposalId);
+        Map<String, Object> v = new LinkedHashMap<>();
+        v.put("proposalId", p.get("id"));
+        v.put("issueId", p.get("issue_id"));
+        v.put("status", p.get("status"));
+        v.put("supersedesProposalId", p.get("supersedes_proposal_id"));
+        v.put("approvalRequested", p.get("approval_requested_at") != null);
+        v.put("revisionId", rev.get("id"));
+        v.put("revisionCount", db.queryForObject("SELECT count(*) FROM improvement_proposal_revisions WHERE proposal_id=?", Integer.class, proposalId));
+        v.put("problem", rev.get("problem"));
+        v.put("ltvDrivers", List.of((String[]) arrayOf(rev.get("ltv_drivers"))));
+        v.put("businessImpactHypothesis", rev.get("business_impact_hypothesis"));
+        v.put("metricCode", rev.get("metric_code"));
+        v.put("impactAnalysisId", rev.get("impact_analysis_id"));
+        List<Long> actions = db.queryForList("SELECT id FROM improvement_actions WHERE organization_id=? AND proposal_id=?", Long.class, org, proposalId);
+        v.put("actionId", actions.isEmpty() ? null : actions.get(0));
+        return v;
+    }
+
+    private void addRevision(long org, long proposalId, Content c, Long impactAnalysisId, long actorId) {
+        db.update("""
+                INSERT INTO improvement_proposal_revisions(organization_id, proposal_id, origin, problem, scope, root_cause_hypothesis, proposed_action,
+                    ltv_drivers, business_impact_hypothesis, metric_code, impact_analysis_id, created_by)
+                VALUES (?,?, 'HUMAN', ?,?,?,?,CAST(? AS varchar[]),?,?,?,?)""", org, proposalId, c.problem(), c.scope(), c.rootCauseHypothesis(),
+                c.proposedAction(), "{" + String.join(",", c.ltvDrivers()) + "}", c.businessImpactHypothesis(), c.metricCode(), impactAnalysisId, actorId);
+    }
+
+    private void checkImpact(long org, long issueId, Long impactAnalysisId) {
+        if (impactAnalysisId == null) return;
+        Integer ok = db.queryForObject("SELECT count(*) FROM issue_value_impacts WHERE organization_id=? AND id=? AND issue_id=?", Integer.class, org, impactAnalysisId, issueId);
+        if (ok == null || ok == 0) conflict("IMPACT_ANALYSIS_MISMATCH", "이 Issue의 영향 분석을 골라야 합니다.");
+    }
+
+    private static void validate(Content c) {
+        if (c == null || blank(c.problem()) || blank(c.scope()) || blank(c.rootCauseHypothesis()) || blank(c.proposedAction())
+                || blank(c.businessImpactHypothesis())) bad("PROPOSAL_FIELDS_REQUIRED", "문제점·범위·원인 가설·해결안·사업 영향 가설이 필요합니다.");
+        if (c.ltvDrivers() == null || c.ltvDrivers().isEmpty() || !DRIVERS.containsAll(c.ltvDrivers())) bad("INVALID_LTV_DRIVER", "LTV 영향 요소 값이 올바르지 않습니다.");
+        if (!METRICS.contains(c.metricCode())) bad("INVALID_METRIC_CODE", "지표 코드가 올바르지 않습니다.");
+    }
+
+    private long latestRevision(long org, long proposalId) {
+        return db.queryForObject("SELECT max(id) FROM improvement_proposal_revisions WHERE organization_id=? AND proposal_id=?", Long.class, org, proposalId);
+    }
+
+    private int validEvidence(long org, long issueId) {
+        Integer n = db.queryForObject("SELECT count(*) FROM (" + VocService.CURRENT_VALUES + """
+                ) cv JOIN issue_observation_links l ON l.observation_id=cv.id AND l.organization_id=cv.organization_id
+                JOIN issues i ON i.id=l.issue_id AND i.organization_id=l.organization_id
+                WHERE l.organization_id=? AND l.issue_id=? AND NOT cv.dismissed AND cv.subject_type=i.subject_type AND cv.attribute=i.attribute
+                """, Integer.class, org, issueId);
+        return n == null ? 0 : n;
+    }
+
+    private Map<String, Object> issueRow(long org, long issueId) {
+        List<Map<String, Object>> rows = db.queryForList("SELECT id, status, product_id FROM issues WHERE organization_id=? AND id=?", org, issueId);
+        if (rows.isEmpty()) throw new ApiException(HttpStatus.NOT_FOUND, "NOT_FOUND", "Issue를 찾을 수 없습니다.");
+        return rows.get(0);
+    }
+
+    private Map<String, Object> proposalRow(long org, long proposalId) {
+        List<Map<String, Object>> rows = db.queryForList("SELECT * FROM improvement_proposals WHERE organization_id=? AND id=?", org, proposalId);
+        if (rows.isEmpty()) throw new ApiException(HttpStatus.NOT_FOUND, "NOT_FOUND", "제안을 찾을 수 없습니다.");
+        return rows.get(0);
+    }
+
+    private Actor member(long org, long actorId) {
+        List<String> roles = db.queryForList("SELECT role FROM organization_members WHERE organization_id=? AND user_id=?", String.class, org, actorId);
+        if (roles.isEmpty()) deny("조직 구성원 권한이 없습니다.");
+        return new Actor(org, actorId, Actor.ActorType.USER, Actor.Role.valueOf(roles.get(0)));
+    }
+
+    private static Object arrayOf(Object sqlArray) {
+        try {
+            return sqlArray == null ? new String[0] : ((java.sql.Array) sqlArray).getArray();
+        } catch (java.sql.SQLException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    private static Instant time(String value, String name) {
+        if (blank(value)) bad("AS_OF_REQUIRED", name + "가 필요합니다.");
+        try {
+            Instant t = OffsetDateTime.parse(value).toInstant();
+            if (t.isAfter(Instant.now())) bad("AS_OF_IN_FUTURE", name + "는 지금보다 늦을 수 없습니다.");
+            return t;
+        } catch (DateTimeParseException e) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_AS_OF", name + " 형식이 올바르지 않습니다.");
+        }
+    }
+
+    private static boolean blank(String s) {
+        return s == null || s.isBlank();
+    }
+
+    private static void bad(String code, String message) {
+        throw new ApiException(HttpStatus.BAD_REQUEST, code, message);
+    }
+
+    private static void conflict(String code, String message) {
+        throw new ApiException(HttpStatus.CONFLICT, code, message);
+    }
+
+    private static void deny(String message) {
+        throw new ApiException(HttpStatus.FORBIDDEN, "PERMISSION_DENIED", message);
+    }
+
+    private String write(Object v) {
+        try {
+            return json.writeValueAsString(v);
+        } catch (Exception e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    private JsonNode read(String text) {
+        try {
+            return json.readTree(text);
+        } catch (Exception e) {
+            throw new IllegalStateException(e);
+        }
+    }
+}
