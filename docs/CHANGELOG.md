@@ -4,6 +4,14 @@
 
 ## Unreleased
 
+### MVP 2~3 구현 단계 3·4와 CI 정비 (2026-10-14~15, ADR-056)
+
+- CI: 러너 `ubuntu-24.04` 고정, `actions/checkout` v7·`actions/setup-node` v7·`actions/setup-java` v6·`astral-sh/setup-uv` v7·`gradle/actions/setup-gradle` v6(각 `action.yml`이 node24). CI #8 통과.
+- ADR-056: 사용자 결정(2026-10-15)으로 Gemini 측정 전 단계 3 시작. 측정 전 탐지 성능 주장 없음, 측정 뒤 기준값 조정 가능.
+- 단계 3(V17): 반복 문제 후보 규칙(REPEAT·SURGE·HIGH_SEVERITY), 열린 Issue 키당 하나, 반려·종결 키는 결정 뒤 원천만, 저장 asOf 단조·미리보기, 결정 API(유효 근거 없으면 409 `ISSUE_HAS_NO_EVIDENCE`), 권한(D33). 시험 `Stage3IntegrationTest` 5건. 미구현: 재계산 API, 작업 의견(댓글), D32 해결 확인·재문의 비율, 콘솔 화면.
+- 단계 4(V18): 관측 고객 가치 `value-v1`, RFM, `segment-v1`, 재계산 비교, D34 취소 시각 기록. 시험 `Stage4IntegrationTest` 4건. 미구현: Customer 360 연결, 콘솔 화면. 예측 CLV 보류 그대로.
+- 구현에서 정한 값: CONTRACTS 10.8.7(단계 3)·10.8.8(단계 4), 사용자 승인 대기.
+
 ### CONTRACTS 10.8.6 사용자 승인과 PR 준비 (2026-10-14)
 
 - 사용자가 CONTRACTS 10.8.6의 구현에서 정한 값 13줄을 모두 승인(2026-10-14). 값을 10.1(수집 거절 사유·`messageIndex`), 10.3(분류 요청 버전·요약 프롬프트 버전), 10.7(인용 표기·요약 실패 사유), 10.8.3(VIP 기준 해석), 10.8.5(400·403·409 코드 9개)로 옮기고 10.8.6에는 옮긴 곳만 남김. 설계 결정(D 번호·ADR)은 바꾸지 않음.

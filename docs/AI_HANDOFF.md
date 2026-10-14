@@ -1,7 +1,7 @@
 # RelayOps AI 인수인계
 
-마지막 갱신: 2026-10-14 (MVP 2~3 단계 0·1·2 구현과 검토 반영, 이어서 A~F 보완: 합성 세계 생성기·`world:reset`, Gemini 고객 누적 요약 분석기, VIP 기준 D40 계산, CONTRACTS 10.8.6 표(2026-10-14 사용자 승인, 해당 절로 옮김), 단계별 대조표. 작업 브랜치 `claude/exciting-mendel-08utyf`, main 미반영)
-현재 단계: **MVP 1 핵심 흐름 구현, 잔여 구현·검증 있음(답변 내용 검사 FR-106 부분 구현, 법정 판정의 Case 연결 미구현, ADR-052 기준 Gemini 재비교 전) + MVP 2~3 구현 단계 0(화면 분리, ADR-055)·1(기반과 고객 식별 연결, V15)·2(원천 확장·분류 축·고객 누적 요약, V16) 구현(작업 브랜치, main 미반영, 사용자 검토 대기). 인수 조건은 아래 대조표대로 통과했고 세부 시험 보류 3건이 있다. 다음은 Gemini 확인용 측정이며 단계 3(반복 문제)은 측정 뒤 사용자 지시로 시작한다.**
+마지막 갱신: 2026-10-15 (단계 3 반복 문제(V17)·단계 4 고객 가치(V18) API·DB 구현, CI 정비, ADR-056. 작업 브랜치 `claude/exciting-mendel-08utyf`, PR #1 열림·main 미반영)
+현재 단계: **MVP 1 핵심 흐름 구현, 잔여 구현·검증 있음 + MVP 2~3 구현 단계 0~2 구현, 단계 3·4 API·DB 구현(콘솔 화면·일부 API 미구현, 아래 대조표). ADR-056으로 Gemini 측정 전 단계 3을 시작했고 측정 전이라 탐지 성능을 주장하지 않는다. 다음은 단계 5a(V19)이며 Gemini 확인용 측정은 남아 있다.**
 
 ## 구현 진행 기록 (작업 브랜치 `claude/exciting-mendel-08utyf`, 검토 전 main에 합치지 않음)
 
@@ -27,6 +27,31 @@
 | `npm test` | 45건 통과 |
 | `apps/web`·`apps/customer`: `npx tsc --noEmit`, `npm run build` (2026-10-14 추가 실행, 대상 커밋 `f9061f6`. 검토 수정 5 `084ea1a`의 `customer-intel-view.tsx`·`lib/api.ts` 변경 확인용) | 두 앱 모두 타입 검사 오류 0, 빌드 성공 |
 | 미실행 | 배포 이미지 빌드(위 사유, CI Deploy에서 확인) |
+
+### 단계 3·4 진행 기록과 조건 대조표 (2026-10-15 사용자 지시, REQUIREMENTS 11절 11·12행, TEST-PLAN 4.5 단계 3·4)
+
+| 단계 | 상태 | 실행한 시험 | 미실행·건너뜀 |
+|---|---|---|---|
+| CI 정비 | 완료 | GitHub CI #8(새 액션 버전) 통과 | 없음 |
+| 3 반복 문제 (V17) | API·DB 구현 | `Stage3IntegrationTest` 5건, Java 전체 179건(커밋 `2745831`), Python 52건 | 재계산 API·작업 의견(댓글)·D32 해결 확인·재문의 비율·콘솔 화면: 시간 제한으로 건너뜀. 시험 코드(`spike_rules.py`) 분포 비교 미실행 |
+| 4 고객 가치 (V18) | API·DB 구현 | `Stage4IntegrationTest` 4건, Java 전체는 아래 최종 기록 | Customer 360 스냅샷 연결·콘솔 화면 건너뜀 |
+
+| 단계 | 조건(출처) | 구현됨 | 시험됨 | 보류·이유 |
+|---|---|---|---|---|
+| 3 | `AC-VOC-06` 여러 원천 반복 → 근거 연결 후보 | REPEAT 상품 키 56일 5원천·3고객 | `productKeyRepeatNeedsFiveSourcesAndThreeCustomers_AC_VOC_06_…`(4건 미달·5건 후보) | — |
+| 3 | `AC-VOC-07` 고위험 1건 | HIGH_SEVERITY CRITICAL 1원천 | `criticalExpressionMakesHighSeverityCandidateFromOneSource_AC_VOC_07` | — |
+| 3 | `AC-VOC-08` 근거 없는 확정 거절 | 409 `ISSUE_HAS_NO_EVIDENCE`, 이력 없음 | `confirmWithoutValidEvidenceIsRejectedAndLeavesNoReason_AC_VOC_08` | — |
+| 3 | `AC-VOC-23` 두 번 탐지, 열린 Issue 키당 하나 | 열린 키 유일 인덱스, 새 근거만 연결 | AC-VOC-06 시험 후반 | **보류**: "첫 실행의 재계산 결과는 그대로"(재계산 API 미구현) |
+| 3 | 규칙 경계값(4건·2명, 한 고객 5건, 직전 평균 0) | REPEAT·SURGE | 4건 미달만 | **보류**: 2명·한 고객 5건·SURGE 직전 평균 0 시험 없음 |
+| 3 | 상품 미상 묶음 고위험만, 원천 수 단위 | 구현 | 원천 수 단위는 AC-VOC-06 시험(조각 1개씩) | **보류**: 상품 미상 묶음 시험 없음 |
+| 3 | 반려·종결 뒤 재탐지 | 결정 뒤 원천만 | `permissionsTransitionsAndRejectedKeyUsesOnlyLaterSources_D30_D31_D33` | — |
+| 3 | 올린 심각도만 세는 고위험(속성 기본 HIGH 2건은 후보 아님) | 구현 | — | **보류**: 시험 없음 |
+| 3 | `AC-VOC-29`~`31` 안전 표현과 심각도 | CRITICAL 사전 → 후보(단계 2 파생 + 단계 3 규칙) | AC-VOC-07 시험이 29의 중립 조각 경우는 아님 | **보류**: 29(중립 조각)·30·31 시험 없음 |
+| 3 | 평소 대비 기준(D29) | 포아송 | `usualRateThresholdFollowsPoisson_D29`(설계 예 7건) | — |
+| 4 | `AC-VOC-22` 재계산 동일·입력 변경 | 재계산 API | `recalculationIsIdenticalUntilLedgerChanges_AC_VOC_22` | — |
+| 4 | `AC-VOC-15` 권리 판정 독립 | 패키지 분리 | `routingApprovalLegalAndConversationCodeDoNotDependOnValue_AC_VOC_15` | — |
+| 4 | 가치 손계산 대조(취소·환불·회수 가정) | D35 | `observedValueFollowsD35_andSegmentsFollowD39` | — |
+| 4 | RFM 동점, 세그먼트 경계 | D36·D39 | `rfmScoreUsesMinimumRankForTies_D36`, 세그먼트 3종 | **보류**: AT_RISK 60일 경계·HIGH_VALUE 동점 경계 시험 없음 |
 
 ### 단계 0~2 조건 대조표 (REQUIREMENTS 11절 5·8·9행, TEST-PLAN 4.5 단계 1·2)
 
