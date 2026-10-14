@@ -39,7 +39,18 @@
 | 5b 근거·평가 환류 (V20) | 외부 근거 자료만 | `Stage5bIntegrationTest` 2건, 최종 회귀는 아래 | 건너뜀: 내부 3유형(유형 이름 미확인), 근거 연결, 평가 후보·평가셋(AC-VOC-25·28) |
 | 6 전체 시험 | 시작 안 함 | — | 시간 제한(04:20 KST) |
 
-**2026-10-15 마감 회귀** (대상 커밋 `1d30d50`, 클라우드 Linux 컨테이너, Docker PostgreSQL 17, Local Baseline, 실제 Gemini 미호출): Java 전체 `./gradlew test` 189건 통과·실패 0. 마지막 세 스택·브라우저 E2E는 **미실행**: 서버 기동 스크립트(`stack.sh up`)가 완료 표시를 내지 않아 백그라운드 시간 제한으로 중단됐고 그 사이 마감(04:20 KST)이 지남. 마지막 E2E 실행 기록은 단계 5a 끝(커밋 `26a345c`: 세 스택 16/16, E2E-07·08 각 1/1, 브라우저 4종 통과)이며 그 뒤 변경은 V20·근거 자료 API(새 패키지)와 문서뿐. Python 52건·`npm test`는 그 뒤 Python·Node 코드 변경 없음(재실행 안 함).
+**2026-10-15 마감 회귀** (대상 커밋 `b872be6`, 코드는 `1d30d50`과 같음. 클라우드 Linux 컨테이너, Docker PostgreSQL 17, Local Baseline, 실제 Gemini 미호출): Java 전체 `./gradlew test` 189건 통과·실패 0(`1d30d50`). 처음 묶어 돌린 E2E는 서버 기동 출력이 파이프에 물려(백그라운드 서버가 파이프를 계속 잡음) 30분 제한으로 중단됐고, 다시 명령별로 나눠 각각 timeout을 붙여 실행함:
+
+| 명령 | 결과 |
+|---|---|
+| `stack.sh up`(출력은 파일, timeout 600초) | 기동, Flyway v20 |
+| `node scripts/e2e-three-stack.mjs`(timeout 600초) | 16개 중 16개 통과 |
+| `--only E2E-07`, `--only E2E-08`(AI 서버 내린 상태, 각 timeout 300초) | 각 1개 중 1개 통과 |
+| 브라우저 E2E `e2e-{customer,console,voc,intel}-ui.py`(각 timeout 300초) | 4종 통과 |
+| `uv run pytest -q`(timeout 300초) | 52건 통과 |
+| `npm test`(timeout 300초) | 45건 통과 |
+
+서버와 PostgreSQL 컨테이너는 시험 뒤 종료.
 
 | 단계 | 조건(출처) | 구현됨 | 시험됨 | 보류·이유 |
 |---|---|---|---|---|
