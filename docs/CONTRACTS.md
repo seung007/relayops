@@ -1046,3 +1046,20 @@ SubjectType → Attribute
 | 계보 응답 | `{ from, id, masked, outcomes[], actions[], proposals[], issues[], observations[{observationId, sourceId, issueId, quote}], sources[], sourceRecords[], orders[] }`, 오류 400 `INVALID_LINEAGE_FROM` | `GET /api/console/lineage` | 시작점의 Issue 묶음을 위아래로 모두 싣는다 |
 | 검수 자동 되돌림 | 2·3단계에서 AI 원본 개정판이 있는 제안이 반려되면 1단계로, `report_review_stage_changes.actor_type = SYSTEM`(changed_by 없음) | D57 | M-59 집계 기준 되돌림은 건너뜀 |
 
+#### 10.8.13 단계 5b 남은 것에서 구현으로 정한 값 (구현에서 정함, 사용자 승인 대기)
+
+> **상태: 구현에서 정함, 사용자 승인 대기.** 2026-10-15 내부 근거·근거 연결·평가 환류(D51)를 구현하며 10.2·10.5에 이름이나 형식이 없어 정했다. 확정 계약이 아니다.
+
+| 구분 | 값 | 어디서 | 뜻·이유 |
+|---|---|---|---|
+| 마이그레이션 번호 | V23 `evidence_items` 내부 3유형 열(`internal_conversation_id`·`internal_metric_code`·`policy_version_id`), `evaluation_case_candidates`·`evaluation_candidate_decisions`·`evaluation_dataset_versions`·`evaluation_dataset_items` | 10.5 | 10.5는 V20에 두었으나 V20이 이미 적용돼 뒤 번호로 더함 |
+| 근거 연결 저장 | 10.5의 `evidence_links` 대신 V22 `proposal_revision_citations.evidence_id`(개정판 단위, 추가만) | 제안·개정판, 보고서 7칸 | 제안 개정판이 인용한 근거를 한 표에 두려고. 별도 `evidence_links` 표는 만들지 않음 |
+| 내부 근거 등록 | 요청 `{ type: INTERNAL_CASE\|INTERNAL_METRIC\|POLICY, title, claim, internalConversationId \| internalMetricCode \| policyVersionId }`. 외부 4칸·URL·수집일은 비움 | `POST /api/console/evidence-items` | 오류 400 `INTERNAL_REF_REQUIRED`(참조 없음·없는 Case·없는 정책 버전). 지표 코드는 형식만 확인 |
+| 근거 응답 추가 | `internalConversationId`, `internalMetricCode`, `policyVersionId`. 내부 유형은 `url`·`collectedAt`·`applicability`·4칸이 `null` | 근거 목록·보고서 `evidence[]` | — |
+| 제안 근거 연결 | 제안·개정판 요청에 `evidenceIds[]`, 개정판 응답에 `evidenceIds[]` | `POST …/issues/{id}/proposals`, `POST …/proposals/{id}/revisions` | 오류 400 `EVIDENCE_NOT_FOUND`(다른 조직·없는 id), 이때 제안도 저장 안 함 |
+| 평가 후보 생기는 때 | 목록 조회 때 맞춤: `CORRECTION`(RELABEL·DISMISS 교정이 있는 원천), `HUMAN_ADDITION`(사람 추가 조각이 있는 원천), `AI_EVALUATION_ACTION`(주 대상이나 보조 대상이 AI 평가인 과제가 완료되면 그 Issue 근거 원천, D48). 조직·원천당 1건 | `GET /api/console/evaluation-candidates?status=DECIDED` | 기본은 검토 대기만(출력물 설계 1.3), 최대 200건 |
+| 평가 후보 응답 | `items[{ candidateId, sourceId, reason, actionId, createdAt, maskedText, observations[{quote, subjectType, attribute, polarity}], decision{decision, reason}\|null }]`, `total` | 위 | 원문은 `VocService.maskText`로 같은 길이 가림, 인용은 가린 원문의 같은 구간 |
+| 평가 후보 결정 | 요청 `{ decision: APPROVED\|REJECTED, reason }`(제외는 사유 필수), 409 `CANDIDATE_ALREADY_DECIDED`. 승인 때 가린 원문과 기대 조각을 결정 행에 고정 저장 | `POST …/evaluation-candidates/{id}/decision` | 승인 뒤 원문·교정이 바뀌어도 평가셋 내용은 그대로 |
+| 평가셋 버전 | 요청 `{ label }`(영문·숫자·`.-_` 60자), 응답 `{ label, versionId, itemCount }`. 오류 400 `INVALID_LABEL`, 409 `EVALUATION_SET_EXISTS`, 409 `NO_APPROVED_CANDIDATES`. 그때까지 승인된 후보 전부를 담음. 목록 `GET /api/console/evaluation-sets` → `items[{label, itemCount, createdAt}]` | `POST /api/console/evaluation-sets` | AC-VOC-25: 승인 전 후보는 어떤 버전에도 없음 |
+| 내보내기 형식 | JSON 배열, 사례 `{ id: "<label>:<candidateId>", split: "feedback", category: "feedback-<reason 소문자>", messages: [가린 원문], expected: [{quote, subjectType, attribute, polarity}], datasetVersion }` | `GET …/evaluation-sets/{label}/export` | 평가 하네스 `--cases` 입력 형식. 결과 파일이 사례 id를 남기므로 버전이 결과에 남음(AC-VOC-28) |
+

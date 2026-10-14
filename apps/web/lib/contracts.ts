@@ -261,7 +261,7 @@ export type ImpactView = {
 };
 export type ProposalContent = {
   problem: string; scope: string; rootCauseHypothesis: string; proposedAction: string; ltvDrivers: string[];
-  businessImpactHypothesis: string; metricCode: string;
+  businessImpactHypothesis: string; metricCode: string; evidenceIds?: number[];
 };
 export type ProposalRevision = ProposalContent & { revisionId: number; number: number; origin: "HUMAN" | "AI"; impactAnalysisId: number | null; createdAt: string };
 export type ProposalView = {
@@ -294,9 +294,16 @@ export type ValueLatest = { lastRun: { runId: number; asOf: string; createdAt: s
 export type ValueSnapshot = { customerId: number; revenue: number; cost: number; contribution: number; contribution12m: number; completedOrders: number; costMissingOrders: number; rfm: Record<string, string>; segments: string[] };
 export type FourCell = { text: string; status: "UNVERIFIED" | "VERIFIED" };
 export type EvidenceItem = {
-  evidenceId: number; type: string; title: string; url: string; collectedAt: string; publishedAt: string | null; publishedAtUnknown: boolean;
-  claim: string; applicability: string; similarities: FourCell; differences: FourCell; sideEffects: FourCell; limitations: FourCell;
+  evidenceId: number; type: string; title: string; url: string | null; collectedAt: string | null; publishedAt: string | null; publishedAtUnknown: boolean;
+  claim: string; applicability: string | null; similarities: FourCell | null; differences: FourCell | null; sideEffects: FourCell | null; limitations: FourCell | null;
+  internalConversationId?: number | null; internalMetricCode?: string | null; policyVersionId?: number | null;
 };
+export type EvaluationObservation = { quote: string; subjectType: string; attribute: string; polarity: string };
+export type EvaluationCandidate = {
+  candidateId: number; sourceId: number; reason: "CORRECTION" | "HUMAN_ADDITION" | "AI_EVALUATION_ACTION"; actionId: number | null; createdAt: string;
+  maskedText: string; observations: EvaluationObservation[]; decision: { decision: string; reason: string | null } | null;
+};
+export type EvaluationSet = { label: string; itemCount: number; createdAt: string };
 export const ltvDriverLabel: Record<string, string> = {
   RETENTION: "재구매 유지", PURCHASE_FREQUENCY: "구매 빈도", AOV: "객단가", CONTRIBUTION_MARGIN: "공헌이익률", SERVICE_COST: "상담 비용",
 };

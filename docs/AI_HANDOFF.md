@@ -38,6 +38,7 @@
 | 2 PC 시연 모드 | 완료(이미지 빌드 검증만 미실행) | `docker compose … config`로 덧씌우기 확인(공개 포트 8088·8089 두 개만, 127.0.0.1), `DEMO_PASSWORD` 없으면 시작 거부, caddy 해시 생성, 세계 v1 수집 + world-gold 의견 분석 1073건 성공(35초) + 2026-03-01 탐지에서 미니 블렌더(PRODUCT·DEFECT) 후보 1건 + DEPLOYMENT 11절 날짜대로 확정·가치·영향 분석·제안·승인·보고서까지 API로 확인(기준 기간 2026-02-08~04-05), 시연 고객 번호 쿼리(1,5,17), `demo:down`·`--reset` 실행 | **미실행**: 이미지 빌드와 `demo:up` 전체 실행. 이 환경의 Docker 빌드가 프록시 인증서 문제(pypi 인증서 검증 실패)로 실패하고, 처음 두 번은 BuildKit 저장소 오류. 외부 터널은 지시대로 제외 |
 | 3 단계 3 남은 것 | 완료 | `Stage3IntegrationTest` 10건(재계산·작업 의견·D32·경계값 4건 추가), Java 전체 194건(커밋 `cb67da6`), web 타입 검사, docs:all | E2E는 순서 4 끝에 함께(규칙). 상품 미상 묶음 시험은 아직 보류 |
 | 4 단계 5a 남은 것 | 완료(M-59 기준 되돌림·결과 보고 전달 제외) | `Stage5aRemainingIntegrationTest` 4건·`Stage5aIntegrationTest` 4건, Python 54건, web 타입 검사·빌드, 세 스택 E2E 16/16, E2E-08 1/1, 브라우저 E2E 5종(AI 초안 단계 포함), E2E-07은 회귀 스크립트에서 AI 서버 종료 대기 명령(`ss`)이 없어 포트 경합으로 실패 → 같은 코드로 단독 재실행 1/1 통과. Java 전체는 아래 | M-59 집계 기준 되돌림(M-59 정의 확인 시간 부족), 결과 보고 전달 |
+| 5 단계 5b 남은 것 | 완료 | `Stage5bEvaluationIntegrationTest` 1건·`Stage5bIntegrationTest` 2건·`Stage5aRemainingIntegrationTest` 5건, Java 전체(순서 4 커밋 `4efa78b` 기준) 198건, Python 평가셋 내보내기 1건, web 타입 검사·빌드, 브라우저 E2E `e2e-improve-ui.py`(평가 후보 승인·평가셋 내보내기 포함) 통과. 순서 5 Java 전체·Python 전체는 아래 회귀 | `evidence_links` 표 대신 개정판 인용 표 사용(10.8.13) |
 
 ### 단계 3·4 진행 기록과 조건 대조표 (2026-10-15 사용자 지시, REQUIREMENTS 11절 11·12행, TEST-PLAN 4.5 단계 3·4)
 
@@ -88,8 +89,8 @@
 | 5a | `AC-VOC-32` 승인 뒤 전달 | 409·전달함 | 위 흐름 시험 | — |
 | 5a | `AC-VOC-36` 뒷부분 검수 단계 | 기준값 비면 409 | `reviewStageIsFixedWhileThresholdsAreEmpty_AC_VOC_36` | 자동 되돌림은 미구현 |
 | 5b | `AC-VOC-14` 외부 수치 비복사 | 주장 글만, 연결 열 없음 | `externalNumberStaysAsClaimOnly_AC_VOC_14` | — |
-| 5b | `AC-VOC-25` 승인 전 평가셋 없음 | 없음 | — | **건너뜀**: 평가 후보 미구현 |
-| 5b | `AC-VOC-28` 평가셋 내보내기 | 없음 | — | **건너뜀**: 미구현 |
+| 5b | `AC-VOC-25` 승인 전 평가셋 없음 | 승인 전 `NO_APPROVED_CANDIDATES`, 승인한 1건만 버전에 | `correctedSourceBecomesCandidateAndOnlyApprovedOnesEnterAVersion_AC_VOC_25_28` | — |
+| 5b | `AC-VOC-28` 평가셋 내보내기 | 하네스 형식, id `label:candidateId`, 가린 원문 | 같은 시험 + Python `test_evaluation_set_export.py` | — |
 
 ### 단계 0~2 조건 대조표 (REQUIREMENTS 11절 5·8·9행, TEST-PLAN 4.5 단계 1·2)
 

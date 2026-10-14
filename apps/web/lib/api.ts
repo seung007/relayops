@@ -2,7 +2,7 @@ import type {
   CustomerProfile, CustomerSearchItem, IngestionRun, LastRun, MemberView, Page, ReviewPage, SafetyFlag, SummaryView,
   ConsoleBootstrap, ConversationDetail, InquiryType, QueueKey, RejectionReasonCode,
   VocFilter, VocLabels, VocObservation, VocObservationPage, VocRun, VocSource, VocTaxonomyView,
-  ActionView, DetectionResult, EvidenceItem, ImpactView, InboxItem, IssueEvidence, IssuePage, IssueView, ProposalContent,
+  ActionView, DetectionResult, EvaluationCandidate, EvaluationSet, EvidenceItem, ImpactView, InboxItem, IssueEvidence, IssuePage, IssueView, ProposalContent,
   ProposalView, ReportView, ValueLatest, ValueSnapshot, CommentView, Recalculation, OutcomeView, LineageView, DraftRun,
 } from "./contracts";
 
@@ -135,6 +135,13 @@ export const api = {
   valueSnapshots: (runId: number) => request<{ items: ValueSnapshot[]; total: number }>(`/console/customer-values/runs/${runId}/snapshots?size=50`, { headers: consoleHeaders() }),
   evidenceItems: () => request<{ items: EvidenceItem[] }>("/console/evidence-items", { headers: consoleHeaders() }),
   addEvidence: (body: Record<string, unknown>) => request<EvidenceItem>("/console/evidence-items", { method: "POST", headers: consoleHeaders(), body: JSON.stringify(body) }),
+  evaluationCandidates: (status?: "DECIDED") => request<{ items: EvaluationCandidate[]; total: number }>(`/console/evaluation-candidates${status ? `?status=${status}` : ""}`, { headers: consoleHeaders() }),
+  decideCandidate: (id: number, decision: "APPROVED" | "REJECTED", reason?: string) => request(`/console/evaluation-candidates/${id}/decision`, {
+    method: "POST", headers: consoleHeaders(), body: JSON.stringify({ decision, reason: reason || undefined }),
+  }),
+  evaluationSets: () => request<{ items: EvaluationSet[] }>("/console/evaluation-sets", { headers: consoleHeaders() }),
+  createEvaluationSet: (label: string) => request<{ label: string; itemCount: number }>("/console/evaluation-sets", { method: "POST", headers: consoleHeaders(), body: JSON.stringify({ label }) }),
+  exportEvaluationSet: (label: string) => request<unknown[]>(`/console/evaluation-sets/${encodeURIComponent(label)}/export`, { headers: consoleHeaders() }),
   comments: (targetType: string, targetId: number) => request<{ items: CommentView[] }>(`/console/comments?targetType=${targetType}&targetId=${targetId}`, { headers: consoleHeaders() }),
   addComment: (targetType: string, targetId: number, body: string, onBehalfOfTarget?: string) => request<CommentView>("/console/comments", {
     method: "POST", headers: consoleHeaders(), body: JSON.stringify({ targetType, targetId, body, onBehalfOfTarget: onBehalfOfTarget || undefined }),

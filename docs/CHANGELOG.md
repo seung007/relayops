@@ -4,6 +4,15 @@
 
 ## Unreleased
 
+### 단계 5b 남은 것 (2026-10-15, 순서 5)
+
+- 내부 근거 3유형(`INTERNAL_CASE`·`INTERNAL_METRIC`·`POLICY`) 등록: Case·정책 버전은 있는 것만, 지표는 코드. 외부 4칸·URL은 비움.
+- 근거 연결: 제안·개정판 요청 `evidenceIds[]`를 개정판 인용으로 저장, 보고서 7칸에 표시. 없는 근거는 400 `EVIDENCE_NOT_FOUND`이고 제안도 저장 안 함. 내부 근거가 인용된 보고서가 수집일 없음으로 깨지던 문제 수정.
+- 평가 환류(D51): 교정·사람 추가·AI 평가 과제 완료 원천이 평가 후보가 되고, 팀장·CS/CX 관리자가 승인·제외(제외는 사유 필수). 승인한 후보만 평가셋 버전에 들어가고(AC-VOC-25) 하네스 `--cases` 형식으로 내보냄, 사례 id에 버전(AC-VOC-28).
+- 화면: 개선 과제 → "평가 후보" 탭(승인·제외·평가셋 만들기·내보내기), 근거 자료 탭에 내부 3유형, 제안 작성에 인용 근거 선택.
+- V23. 구현에서 정한 값은 CONTRACTS 10.8.13(사용자 승인 대기).
+- 시험: `Stage5bEvaluationIntegrationTest` 1건, `Stage5bIntegrationTest` 내부 근거 확인 추가, `Stage5aRemainingIntegrationTest` 근거 연결 1건, Python `test_evaluation_set_export.py` 1건(내보낸 사례를 하네스로 실행), 브라우저 E2E에 내부 근거·평가 후보·평가셋 내보내기.
+
 ### 단계 5a 남은 것 (2026-10-15, 순서 4)
 
 - AI 개선 제안 초안(D42): Python `POST /ai/improvements/proposals`(규칙 기반 기준선 `proposal-template-v1`, Gemini `proposal-draft-v1`은 가짜 모델로만 시험), Java `POST /api/console/issues/{id}/proposal-drafts`가 인용 범위·인용 0건·코드·빈 글을 검사하고 통과하면 AI 원본 개정판으로 `DRAFT` 저장, 실패는 초안 실행 기록(AC-VOC-27). 개정판 인용 표로 보고서 7칸에 근거 자료.

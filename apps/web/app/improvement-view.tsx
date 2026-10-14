@@ -4,7 +4,7 @@ import { AlertTriangle, FileText, Printer, RefreshCw } from "lucide-react";
 import { FormEvent, useCallback, useEffect, useState } from "react";
 import { api, setConsoleActor } from "@/lib/api";
 import type {
-  CommentView, DraftRun, LineageView, OutcomeView, ActionView, DetectionResult, EvidenceItem, ImpactView, InboxItem, IssueEvidence, IssuePage, IssueView, MemberView,
+  CommentView, DraftRun, EvaluationCandidate, EvaluationSet, LineageView, OutcomeView, ActionView, DetectionResult, EvidenceItem, ImpactView, InboxItem, IssueEvidence, IssuePage, IssueView, MemberView,
   ProposalContent, ProposalView, ReportView, ValueLatest, ValueSnapshot,
 } from "@/lib/contracts";
 import { ltvDriverLabel, metricLabel, roleLabel, segmentLabel, targetLabel } from "@/lib/contracts";
@@ -13,7 +13,7 @@ import { ltvDriverLabel, metricLabel, roleLabel, segmentLabel, targetLabel } fro
 // 권한은 Java가 검사한다. 버튼은 편의로만 숨기고 403은 오류 막대로 보인다(출력물 설계 1.4).
 export type ImproveMode = "issues" | "actions";
 type IssueTab = "list" | "value";
-type ActionTab = "actions" | "inbox" | "evidence" | "stage";
+type ActionTab = "actions" | "inbox" | "evidence" | "evaluation" | "stage";
 
 const statusLabel: Record<string, string> = {
   CANDIDATE: "후보", CONFIRMED: "확정", REJECTED: "반려", CLOSED: "종결",
@@ -168,6 +168,16 @@ function ImpactCard({ impact }: { impact: ImpactView }) {
 
 const emptyContent: ProposalContent = { problem: "", scope: "", rootCauseHypothesis: "", proposedAction: "", ltvDrivers: ["RETENTION"], businessImpactHypothesis: "", metricCode: metrics[0] };
 
+/** 제안이 인용할 근거 자료(근거 연결, 보고서 7칸). 근거 자료 탭에 등록된 것만 고른다. */
+function EvidencePicker({ value, onChange }: { value: number[]; onChange: (ids: number[]) => void }) {
+  const [items, setItems] = useState<EvidenceItem[]>([]);
+  useEffect(() => { void api.evidenceItems().then(r => setItems(r.items)).catch(() => setItems([])); }, []);
+  if (!items.length) return <p className="muted">인용할 근거 자료 없음(근거 자료 탭에서 등록)</p>;
+  return <fieldset className="filter-chips" aria-label="인용 근거"><legend>인용 근거</legend>{items.map(e => <button type="button" key={e.evidenceId}
+    className={value.includes(e.evidenceId) ? "active" : ""} onClick={() => onChange(value.includes(e.evidenceId) ? value.filter(x => x !== e.evidenceId) : [...value, e.evidenceId])}>
+    #{e.evidenceId} {evidenceTypeLabel[e.type] ?? e.type} · {e.title}</button>)}</fieldset>;
+}
+
 function ProposalForm({ initial, submitLabel, onSubmit }: { initial?: ProposalContent; submitLabel: string; onSubmit: (c: ProposalContent) => Promise<void> }) {
   const [c, setC] = useState<ProposalContent>(initial ?? emptyContent);
   const field = (key: keyof ProposalContent, label: string) => <label key={key}>{label}<textarea aria-label={label} value={c[key] as string} onChange={e => setC({ ...c, [key]: e.target.value })} /></label>;
@@ -177,6 +187,7 @@ function ProposalForm({ initial, submitLabel, onSubmit }: { initial?: ProposalCo
     <div className="filter-chips">{drivers.map(d => <button type="button" key={d} className={c.ltvDrivers.includes(d) ? "active" : ""}
       onClick={() => setC({ ...c, ltvDrivers: c.ltvDrivers.includes(d) ? c.ltvDrivers.filter(x => x !== d) : [...c.ltvDrivers, d] })}>{ltvDriverLabel[d]}</button>)}</div>
     <label>검증 지표<select aria-label="제안 지표" value={c.metricCode} onChange={e => setC({ ...c, metricCode: e.target.value })}>{metrics.map(m => <option key={m} value={m}>{metricLabel[m]}</option>)}</select></label>
+    <EvidencePicker value={c.evidenceIds ?? []} onChange={ids => setC({ ...c, evidenceIds: ids })} />
     <button type="submit" disabled={!ready}>{submitLabel}</button>
   </form>;
 }
@@ -252,6 +263,7 @@ function ProposalSection({ issue, impacts, members, onOpenReport, onError }: {
       <strong>제안 #{detail.proposalId} · {statusLabel[detail.status]} · 개정판 {last.number}({last.origin === "AI" ? "AI 원본" : "사람 작성"})</strong>
       <p>[관측] {last.problem}</p><p className="muted">범위: {last.scope}</p><p>[가설] {last.rootCauseHypothesis}</p>
       <p>[제안] {last.proposedAction}</p><p>[가설] {last.businessImpactHypothesis} · {last.ltvDrivers.map(d => ltvDriverLabel[d]).join(", ")} · {metricLabel[last.metricCode]}</p>
+      {!!last.evidenceIds?.length && <p className="muted">인용 근거: {last.evidenceIds.map(id => `#${id}`).join(", ")}</p>}
       {detail.status === "DRAFT" && <>
         <details><summary>개정판 추가</summary><ProposalForm initial={last} submitLabel="개정판 저장" onSubmit={revise} /></details>
         <button onClick={requestApproval} disabled={detail.approvalRequested}>{detail.approvalRequested ? "승인 요청됨" : "승인 요청"}</button>
@@ -489,16 +501,27 @@ function InboxTab({ onOpenReport, onError }: { onOpenReport: (id: number) => voi
   </div>;
 }
 
-const evidenceTypes = ["OFFICIAL_SOURCE", "BENCHMARK", "SIMILAR_CASE", "VENDOR_CASE"];
-const evidenceTypeLabel: Record<string, string> = { OFFICIAL_SOURCE: "공식 자료", BENCHMARK: "벤치마크", SIMILAR_CASE: "유사 사례", VENDOR_CASE: "벤더 사례" };
+const internalTypes = ["INTERNAL_CASE", "INTERNAL_METRIC", "POLICY"];
+const evidenceTypes = [...internalTypes, "OFFICIAL_SOURCE", "BENCHMARK", "SIMILAR_CASE", "VENDOR_CASE"];
+const evidenceTypeLabel: Record<string, string> = {
+  INTERNAL_CASE: "내부 Case", INTERNAL_METRIC: "내부 지표", POLICY: "정책", OFFICIAL_SOURCE: "공식 자료", BENCHMARK: "벤치마크", SIMILAR_CASE: "유사 사례", VENDOR_CASE: "벤더 사례",
+};
+const candidateReasonLabel: Record<string, string> = { CORRECTION: "분류 교정", HUMAN_ADDITION: "사람 추가", AI_EVALUATION_ACTION: "AI 평가 과제 완료" };
 const fourLabel: Array<[string, string]> = [["similarities", "같은 점"], ["differences", "다른 점"], ["sideEffects", "부작용"], ["limitations", "한계"]];
 
 function EvidenceTab({ onError }: { onError: OnError }) {
   const [list, reload] = useLoad(() => api.evidenceItems(), onError);
   const [form, setForm] = useState<Record<string, string>>({ type: "BENCHMARK", collectedAt: nowDate() });
   const [unknown, setUnknown] = useState(true);
+  const internal = internalTypes.includes(form.type);
   async function save(event: FormEvent) {
     event.preventDefault();
+    if (internal) {
+      const ref = form.type === "INTERNAL_CASE" ? { internalConversationId: Number(form.ref) } : form.type === "POLICY" ? { policyVersionId: Number(form.ref) } : { internalMetricCode: form.ref };
+      try { await api.addEvidence({ type: form.type, title: form.title, claim: form.claim, ...ref }); setForm({ type: form.type, collectedAt: nowDate() }); await reload(); }
+      catch (e) { onError((e as Error).message); }
+      return;
+    }
     const body: Record<string, unknown> = {
       type: form.type, title: form.title, url: form.url, claim: form.claim, applicability: form.applicability,
       collectedAt: new Date(`${form.collectedAt}T00:00:00+09:00`).toISOString(), publishedAtUnknown: unknown,
@@ -509,10 +532,12 @@ function EvidenceTab({ onError }: { onError: OnError }) {
   }
   const input = (key: string, label: string) => <label key={key}>{label}<input aria-label={label} value={form[key] ?? ""} onChange={e => setForm({ ...form, [key]: e.target.value })} /></label>;
   return <div className="intel-pane">
-    <header className="panel-title"><div><span>근거 자료(외부)</span><strong>{list?.items.length ?? 0}건</strong></div></header>
-    <p className="muted">외부 수치는 주장 글로만 남고 예상 효과·결과 값으로 옮겨지지 않습니다.</p>
+    <header className="panel-title"><div><span>근거 자료</span><strong>{list?.items.length ?? 0}건</strong></div></header>
+    <p className="muted">외부 수치는 주장 글로만 남고 예상 효과·결과 값으로 옮겨지지 않습니다. 내부 근거는 Case 번호·지표 코드·정책 버전을 가리킵니다.</p>
     <form className="stack-form" onSubmit={save}>
       <label>유형<select aria-label="근거 유형" value={form.type} onChange={e => setForm({ ...form, type: e.target.value })}>{evidenceTypes.map(t => <option key={t} value={t}>{evidenceTypeLabel[t]}</option>)}</select></label>
+      {internal ? <>{input("title", "제목")}{input("ref", form.type === "INTERNAL_CASE" ? "Case 번호" : form.type === "POLICY" ? "정책 버전 번호" : "지표 코드")}{input("claim", "주장 원문")}
+        <button type="submit" disabled={!form.title?.trim() || !form.claim?.trim() || !form.ref?.trim()}>등록</button></> : <>
       {input("title", "제목")}{input("url", "URL")}
       <label>수집일<input aria-label="수집일" type="date" value={form.collectedAt} onChange={e => setForm({ ...form, collectedAt: e.target.value })} /></label>
       <label><input type="checkbox" checked={unknown} onChange={e => setUnknown(e.target.checked)} />게시일 모름</label>
@@ -520,13 +545,73 @@ function EvidenceTab({ onError }: { onError: OnError }) {
       {input("claim", "주장 원문")}{input("applicability", "적용 조건")}
       {fourLabel.map(([key, label]) => <div key={key} className="inline-form">{input(key, label)}
         <label><input type="checkbox" checked={form[`${key}Verified`] === "1"} onChange={e => setForm({ ...form, [`${key}Verified`]: e.target.checked ? "1" : "" })} />확인함</label></div>)}
-      <button type="submit" disabled={!form.title?.trim() || !form.url?.trim() || !form.claim?.trim() || !form.applicability?.trim()}>등록</button>
+      <button type="submit" disabled={!form.title?.trim() || !form.url?.trim() || !form.claim?.trim() || !form.applicability?.trim()}>등록</button></>}
     </form>
-    {(list?.items ?? []).map(e => <section key={e.evidenceId} className="context-section"><h2>{evidenceTypeLabel[e.type] ?? e.type} · {e.title}</h2>
-      <p className="muted">{e.url} · 수집 {day(e.collectedAt)} · 게시 {e.publishedAtUnknown ? "모름" : day(e.publishedAt)}</p>
-      <p>주장: {e.claim}</p><p className="muted">적용 조건: {e.applicability}</p>
-      <p className="muted">{fourLabel.map(([key, label]) => { const cell = e[key as "similarities"]; return `${label}: ${cell.text || "-"}${cell.status === "UNVERIFIED" ? "(미확인)" : ""}`; }).join(" · ")}</p>
+    {(list?.items ?? []).map(e => <section key={e.evidenceId} className="context-section"><h2>#{e.evidenceId} {evidenceTypeLabel[e.type] ?? e.type} · {e.title}</h2>
+      {internalTypes.includes(e.type)
+        ? <p className="muted">{e.internalConversationId ? `Case #${e.internalConversationId}` : e.policyVersionId ? `정책 버전 #${e.policyVersionId}` : `지표 ${e.internalMetricCode}`}</p>
+        : <p className="muted">{e.url} · 수집 {day(e.collectedAt)} · 게시 {e.publishedAtUnknown ? "모름" : day(e.publishedAt)}</p>}
+      <p>주장: {e.claim}</p>{e.applicability && <p className="muted">적용 조건: {e.applicability}</p>}
+      {e.similarities && <p className="muted">{fourLabel.map(([key, label]) => { const cell = e[key as "similarities"]; return `${label}: ${cell?.text || "-"}${cell?.status === "UNVERIFIED" ? "(미확인)" : ""}`; }).join(" · ")}</p>}
     </section>)}
+  </div>;
+}
+
+/** 평가 후보(D51): 교정·사람 추가·AI 평가 과제 완료 원천. 승인한 것만 평가셋 버전에 들어간다(AC-VOC-25). */
+function EvaluationTab({ onError }: { onError: OnError }) {
+  const [decided, setDecided] = useState(false);
+  const [list, setList] = useState<{ items: EvaluationCandidate[]; total: number } | null>(null);
+  const reload = useCallback(async () => {
+    try { setList(await api.evaluationCandidates(decided ? "DECIDED" : undefined)); } catch (e) { onError((e as Error).message); setList(null); }
+  }, [decided, onError]);
+  const [sets, reloadSets] = useLoad(() => api.evaluationSets(), onError);
+  const [reasons, setReasons] = useState<Record<number, string>>({});
+  const [label, setLabel] = useState("");
+  const [exported, setExported] = useState<string>();
+  useEffect(() => { void reload(); }, [reload]);
+  async function decide(c: EvaluationCandidate, decision: "APPROVED" | "REJECTED") {
+    try { await api.decideCandidate(c.candidateId, decision, reasons[c.candidateId]); await reload(); } catch (e) { onError((e as Error).message); }
+  }
+  async function create(event: FormEvent) {
+    event.preventDefault();
+    try { await api.createEvaluationSet(label.trim()); setLabel(""); await reloadSets(); } catch (e) { onError((e as Error).message); }
+  }
+  async function exportSet(s: EvaluationSet) {
+    try {
+      const body = JSON.stringify(await api.exportEvaluationSet(s.label), null, 2);
+      setExported(`${s.label}: ${s.itemCount}건`);
+      const link = document.createElement("a");
+      link.href = URL.createObjectURL(new Blob([body], { type: "application/json" }));
+      link.download = `evaluation-${s.label}.json`;
+      link.click();
+    } catch (e) { onError((e as Error).message); }
+  }
+  return <div className="intel-pane">
+    <header className="panel-title"><div><span>평가 후보</span><strong>{list?.total ?? 0}건</strong></div>
+      <div className="filter-chips"><button className={!decided ? "active" : ""} onClick={() => setDecided(false)}>검토 대기</button>
+        <button className={decided ? "active" : ""} onClick={() => setDecided(true)}>결정됨</button></div></header>
+    <p className="muted">원문은 가린 상태로만 보입니다. 승인 전 후보는 어떤 평가셋에도 들어가지 않습니다.</p>
+    {(list?.items ?? []).map(c => <section key={c.candidateId} className="context-section">
+      <h2>후보 #{c.candidateId} · {candidateReasonLabel[c.reason] ?? c.reason}{c.actionId ? ` · 과제 #${c.actionId}` : ""}</h2>
+      <p>{c.maskedText}</p>
+      <ul className="plain-list">{c.observations.map((o, i) => <li key={i}>「{o.quote}」 {o.subjectType}·{o.attribute}·{o.polarity}</li>)}</ul>
+      {c.decision ? <p className="muted">{c.decision.decision === "APPROVED" ? "승인" : "제외"}{c.decision.reason ? ` · ${c.decision.reason}` : ""}</p>
+        : <div className="inline-form">
+          <label>제외 사유<input aria-label={`제외 사유 ${c.candidateId}`} value={reasons[c.candidateId] ?? ""} onChange={e => setReasons({ ...reasons, [c.candidateId]: e.target.value })} /></label>
+          <button onClick={() => decide(c, "APPROVED")}>승인</button>
+          <button onClick={() => decide(c, "REJECTED")} disabled={!reasons[c.candidateId]?.trim()}>제외</button>
+        </div>}
+    </section>)}
+    {!list?.items.length && <p className="muted">후보 없음</p>}
+    <section className="context-section"><h2>평가셋 버전</h2>
+      <form className="inline-form" onSubmit={create}>
+        <label>버전 이름<input aria-label="평가셋 이름" value={label} onChange={e => setLabel(e.target.value)} placeholder="feedback-2026-10" /></label>
+        <button type="submit" disabled={!label.trim()}>평가셋 만들기</button>
+      </form>
+      {(sets?.items ?? []).map(s => <div key={s.label} className="inline-form"><span>{s.label} · {s.itemCount}건 · {when(s.createdAt)}</span>
+        <button onClick={() => exportSet(s)}>내보내기</button></div>)}
+      {exported && <p className="muted">내보냄 {exported}</p>}
+    </section>
   </div>;
 }
 
@@ -556,7 +641,7 @@ export function ImprovementView({ mode, onError }: { mode: ImproveMode; onError:
   useEffect(() => { void (async () => { try { setMembers(await api.members()); } catch (e) { onError((e as Error).message); } })(); }, [onError]);
   setConsoleActor(actorId);
   const issueTabs: Array<[IssueTab, string]> = [["list", "반복 문제"], ["value", "고객 가치"]];
-  const actionTabs: Array<[ActionTab, string]> = [["actions", "개선 과제"], ["inbox", "보고서 전달함"], ["evidence", "근거 자료"], ["stage", "검수 단계"]];
+  const actionTabs: Array<[ActionTab, string]> = [["actions", "개선 과제"], ["inbox", "보고서 전달함"], ["evidence", "근거 자료"], ["evaluation", "평가 후보"], ["stage", "검수 단계"]];
   return <div className="workspace intel-workspace">
     <div className="intel-bar no-print">
       <label className="search-box">작업자<select aria-label="작업자" value={actorId} onChange={e => { setConsoleActor(Number(e.target.value)); setActorId(Number(e.target.value)); }}>
@@ -577,7 +662,8 @@ export function ImprovementView({ mode, onError }: { mode: ImproveMode; onError:
           : <ValueTab onError={onError} />)
           : actionTab === "actions" ? <ActionsTab onError={onError} />
             : actionTab === "inbox" ? <InboxTab onOpenReport={setReport} onError={onError} />
-              : actionTab === "evidence" ? <EvidenceTab onError={onError} /> : <StageTab onError={onError} />}
+              : actionTab === "evidence" ? <EvidenceTab onError={onError} />
+                : actionTab === "evaluation" ? <EvaluationTab onError={onError} /> : <StageTab onError={onError} />}
     </div>
   </div>;
 }

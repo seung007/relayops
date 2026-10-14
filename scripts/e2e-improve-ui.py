@@ -156,6 +156,25 @@ def main() -> int:
         page.get_by_label("적용 조건").fill("대형 몰")
         page.get_by_role("button", name="등록").click()
         expect(page.get_by_text(f"벤더 사례 {RUN}", exact=False)).to_be_visible()
+        page.get_by_label("근거 유형").select_option("INTERNAL_METRIC")  # 내부 근거(단계 5b)
+        page.get_by_label("제목").fill(f"반품률 {RUN}")
+        page.get_by_label("지표 코드").fill("PRODUCT_RETURN_RATE")
+        page.get_by_label("주장 원문").fill("지난달 반품 2건")
+        page.get_by_role("button", name="등록").click()
+        expect(page.get_by_text(f"내부 지표 · 반품률 {RUN}", exact=False)).to_be_visible()
+        page.get_by_role("button", name="평가 후보").click()  # 사람 추가 조각이 있는 원천이 후보(D51)
+        candidate = page.locator(".context-section").filter(has_text=RUN).filter(has_text="사람 추가")
+        expect(candidate).to_be_visible(timeout=20000)
+        candidate.get_by_role("button", name="승인", exact=True).click()
+        expect(candidate).to_have_count(0)
+        page.get_by_label("평가셋 이름").fill(f"e2e-{RUN}")
+        page.get_by_role("button", name="평가셋 만들기").click()
+        expect(page.get_by_text(f"e2e-{RUN} ·", exact=False)).to_be_visible()
+        with page.expect_download() as download:
+            page.locator(".inline-form").filter(has_text=f"e2e-{RUN}").get_by_role("button", name="내보내기").click()
+        cases = json.loads(Path(download.value.path()).read_text(encoding="utf-8"))
+        if not any(c["id"].startswith(f"e2e-{RUN}:") and RUN in c["messages"][0] for c in cases):
+            errors.append("내보낸 평가셋에 이번 후보가 없음")
         page.get_by_role("button", name="검수 단계").click()
         page.get_by_label("단계 사유").fill("올림")
         page.get_by_role("button", name="단계 변경(팀장)").click()
@@ -170,7 +189,7 @@ def main() -> int:
     if errors:
         print("FAIL 페이지 오류", errors)
         return 1
-    print(f"PASS  반복 문제·개선 화면: 탐지·확정·고객 가치·영향 분석·제안·승인 요청·승인·보고서·전달·과제·전달함·근거 자료·검수 단계 409·상담사 가치 차단 (run {RUN})")
+    print(f"PASS  반복 문제·개선 화면: 탐지·확정·고객 가치·영향 분석·제안·승인 요청·승인·보고서·전달·과제·전달함·근거 자료(외부·내부)·평가 후보 승인·평가셋 내보내기·검수 단계 409·상담사 가치 차단 (run {RUN})")
     return 0
 
 
