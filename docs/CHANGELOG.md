@@ -13,6 +13,7 @@
 - 평가 도구: 한도 초과·시간 초과로 멈춘 호출도 `attempts-*.jsonl`에 남김(상담 분석·VOC), `highRiskApprovalOmissions`는 검사를 통과한 응답만 셈(실패는 `highRiskNotEvaluated`), 실패 사례 초안 기록(`failedOutput`), `--ids`·`--report --expected`(재채점)·`--compare`(같은 사례 비교), 확인용 사례 결과 `.holdout` 파일 분리.
 - v3 Gemini 기록을 평가셋 v2로 재채점(재호출 없음): 다음 행동 50.00% → 45.83%(BLOCK-04). 실제 Gemini는 호출하지 않음.
 - 문서: SUPPORT_ANALYSIS_EVALUATION 1·2·4절, 6.6, 6.8(구현 상태, 6.8.1 내일 실행 순서, 6.8.2 결정 필요), CONTRACTS 4.1 반영 상태 문장, IMPLEMENTATION_GAP_AUDIT FR-102·FR-106·한계 3.
+- 시험(커밋 `6adef84`의 코드, 클라우드 Linux 컨테이너, Local Baseline, 실제 Gemini 미호출): Python `uv run pytest -q` 86건 통과(52 → 86), Python Local Baseline 평가셋 v1 24건 결과가 origin/main 코드와 같음, `npm run eval:ai` 결과 origin/main과 같음(전 지표 100%), `npm test` 45건 통과, `npm run docs:all` 오류 0·경고 23(새 경고 없음). Java `AxRoutingIntegrationTest`·`AgentAssistIntegrationTest`·`AiFailureClassificationTest`는 미실행: Gradle 의존성 내려받기가 Maven Central 429(Too Many Requests)로 2회 실패. Java 코드는 바꾸지 않음.
 
 ### CONTRACTS 10.8.7~10.8.10 사용자 승인 (2026-10-15)
 
