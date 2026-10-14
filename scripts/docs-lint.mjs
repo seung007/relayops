@@ -19,9 +19,16 @@ const STRICT = process.argv.includes('--warn');
 const SKIP_DIRS = [
   'node_modules', '.git', '.scratch', 'docs/archive', 'docs/research', 'outputs', 'Claude outputs',
   '.next', '.venv', '.pytest_cache', '.playwright-cli', 'apps/ai/.venv', 'apps/ai/.pytest_cache',
-  'apps/web/.next'
+  'apps/web/.next', 'apps/backend/build'
 ];
+// 이름만으로 제외하는 생성 폴더. 위치와 무관하게 건너뛴다(예: apps/web/node_modules). 2026-10-14
+const SKIP_DIR_NAMES = new Set(['node_modules', '.next', '.venv', '.pytest_cache', '__pycache__', '.gradle']);
 const SKIP_FILES = ['docs/CHANGELOG.md', 'docs/UBIQUITOUS-LANGUAGE.md', 'docs/AUTO_LOG.md'];
+
+// 외부 수집 원문(research 아래 raw/ 폴더): 원문을 고치지 않으므로 용어 규칙(term/*)만 경고로 낮춘다.
+// 숫자 주장 규칙은 그대로 둔다. 낮춘 진단도 출력하고 건수를 따로 센다. (2026-10-13)
+const RAW_SOURCE = /^research\/(.+\/)?raw\//;
+const DOWNGRADE_IN_RAW = /^term\//;
 
 const DEFINITION = '판정 기준을 시스템에 두는';
 const DEFINITION_SOURCE = 'docs/DOMAIN.md';
@@ -101,6 +108,7 @@ function collect(dir, out = []) {
     const full = join(dir, name);
     const rel = relative(ROOT, full).split('\\').join('/');
     if (SKIP_DIRS.some((d) => rel === d || rel.startsWith(d + '/'))) continue;
+    if (SKIP_DIR_NAMES.has(name)) continue;
     if (statSync(full).isDirectory()) collect(full, out);
     else if (name.endsWith('.md') && !SKIP_FILES.includes(rel)) out.push(rel);
   }
@@ -122,9 +130,10 @@ for (const rel of files) {
     for (const rule of RULES) {
       if (!rule.pattern.test(line)) continue;
       if (rule.allow && rule.allow.test(line)) continue;
+      const raw = RAW_SOURCE.test(rel) && DOWNGRADE_IN_RAW.test(rule.id) && rule.severity === 'error';
       findings.push({
-        file: rel, line: i + 1, id: rule.id, severity: rule.severity,
-        message: rule.message, text: line.trim().slice(0, 100),
+        file: rel, line: i + 1, id: rule.id, severity: raw ? 'warn' : rule.severity, raw,
+        message: raw ? `${rule.message} (외부 수집 원문이라 경고)` : rule.message, text: line.trim().slice(0, 100),
       });
     }
   });
@@ -160,7 +169,9 @@ for (const f of findings) {
   if (f.text) console.log(`         > ${f.text}`);
 }
 
-console.log(`\n[docs-lint] 문서 ${files.length}개 검사. 오류 ${errors.length}건, 경고 ${warns.length}건.`);
+const rawWarns = warns.filter((f) => f.raw).length;
+console.log(`\n[docs-lint] 문서 ${files.length}개 검사. 오류 ${errors.length}건, 경고 ${warns.length}건` +
+  (rawWarns ? ` (그중 외부 수집 원문의 용어 경고 ${rawWarns}건).` : '.'));
 console.log('억제하려면 해당 줄 끝에 <!-- lint-ok: 사유 --> 를 붙인다.');
 
 if (errors.length > 0 || (STRICT && warns.length > 0)) process.exit(1);
