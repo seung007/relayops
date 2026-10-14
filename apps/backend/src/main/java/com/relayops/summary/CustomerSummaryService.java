@@ -180,7 +180,7 @@ public class CustomerSummaryService {
         List<Map<String, Object>> cases = db.query("""
                 SELECT c.id, h.closed_at, c.resolution_outcome,
                        (SELECT a.summary FROM ax_analysis_runs a WHERE a.organization_id=c.organization_id AND a.conversation_id=c.id
-                          AND a.summary IS NOT NULL ORDER BY a.id DESC LIMIT 1) AS summary
+                          AND a.summary IS NOT NULL AND a.created_at <= ? AND a.created_at <= ? ORDER BY a.id DESC LIMIT 1) AS summary
                 FROM conversations c
                 JOIN LATERAL (SELECT max(x.created_at) AS closed_at FROM conversation_status_history x
                               WHERE x.organization_id=c.organization_id AND x.conversation_id=c.id AND x.to_status='CLOSED') h ON TRUE
@@ -193,10 +193,11 @@ public class CustomerSummaryService {
             m.put("summary", rs.getString(4));
             m.put("resolution", rs.getString(3));
             return m;
-        }, org, group, Timestamp.from(asOf), Timestamp.from(cutoff), MAX_CASES);
+        }, Timestamp.from(asOf), Timestamp.from(cutoff), org, group, Timestamp.from(asOf), Timestamp.from(cutoff), MAX_CASES);
         List<Map<String, Object>> observations = new ArrayList<>();
+        // 교정·파생 축은 기록 시점(cutoff) 이하만 본다(설계 v6 D8)
         db.query("SELECT v.id, v.source_id, v.source_type, v.quote, v.subject_type, v.attribute, v.polarity FROM ("
-                + VocService.CURRENT_VALUES + """
+                + VocService.currentValuesAt(cutoff) + """
                  WHERE o.organization_id=? AND s.customer_id = ANY(?) AND s.occurred_at <= ? AND s.collected_at <= ? AND o.created_at <= ?) v
                 WHERE NOT v.dismissed ORDER BY v.occurred_at DESC, v.id DESC LIMIT ?
                 """, rs -> {

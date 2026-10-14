@@ -24,3 +24,5 @@
 - 2026-10-14T15:44:48.630Z · changed · `apps/backend/src/test/java/com/relayops/cdp/Stage2IntegrationTest.java`
 - 2026-10-14T15:55:30.729Z · changed · `apps/web/app/customer-intel-view.tsx`
 - 2026-10-14T15:56:14.206Z · changed · `scripts/e2e-intel-ui.py`
+- 2026-10-14T17:29:27.794Z · changed · `apps/backend/src/main/java/com/relayops/voc/SafetyFlagRecorder.java`
+- 2026-10-14T17:30:46.793Z · changed · `apps/backend/src/test/java/com/relayops/cdp/ReviewFixesIntegrationTest.java`

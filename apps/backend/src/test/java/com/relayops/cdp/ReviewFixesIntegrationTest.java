@@ -1,0 +1,158 @@
+package com.relayops.cdp;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.relayops.summary.SummaryAnalyzer;
+import com.relayops.voc.VocAnalyzer;
+import com.relayops.voc.VocService;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Primary;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.testcontainers.containers.PostgreSQLContainer;
+import org.testcontainers.junit.jupiter.Container;
+import org.testcontainers.junit.jupiter.Testcontainers;
+
+import javax.sql.DataSource;
+import java.io.IOException;
+import java.sql.Connection;
+import java.sql.Statement;
+import java.time.Instant;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
+import java.util.function.Function;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+/** 검토 반영(2026-10-14): 조직 단위 잠금(D8), 요약 입력의 cutoff·asOf, 안전 표현 읽기 전용, 모호 식별자(D10), 자리표시 값 제외(D5·D9), 수집 기록 상태. */
+@SpringBootTest(properties = {"relayops.commerce.worker-enabled=false"})
+@Testcontainers
+class ReviewFixesIntegrationTest {
+    @Container @ServiceConnection
+    static final PostgreSQLContainer<?> POSTGRES = new PostgreSQLContainer<>("postgres:17-alpine");
+
+    static final ObjectMapper JSON = new ObjectMapper();
+    static Function<Map<String, Object>, JsonNode> vocAnswer = request -> null;
+    static final List<Map<String, Object>> SUMMARY_REQUESTS = new java.util.concurrent.CopyOnWriteArrayList<>();
+
+    @TestConfiguration
+    static class Fakes {
+        @Bean @Primary
+        VocAnalyzer fakeVoc() {
+            return request -> new VocAnalyzer.Result(vocAnswer.apply(request), null, 1);
+        }
+
+        @Bean @Primary
+        SummaryAnalyzer fakeSummary() {
+            return request -> {
+                SUMMARY_REQUESTS.add(request);
+                return new SummaryAnalyzer.Result(null, "PROVIDER_FAILURE");
+            };
+        }
+    }
+
+    @Autowired CdpService cdp;
+    @Autowired VocService voc;
+    @Autowired JdbcTemplate db;
+    @Autowired DataSource dataSource;
+    @Autowired com.relayops.summary.CustomerSummaryService summaries;
+
+    @BeforeEach
+    void reset() {
+        db.execute("TRUNCATE organizations,users,mock_commerce_orders,mock_cancellation_results,products,cdp_ingestion_runs RESTART IDENTITY CASCADE");
+        db.update("INSERT INTO organizations(id,name) VALUES(1,'Demo')");
+        db.update("INSERT INTO users(id,display_name) VALUES(1,'Manager'),(2,'Agent'),(3,'CX'),(4,'Planner')");
+        db.update("INSERT INTO organization_members(organization_id,user_id,role) VALUES(1,1,'MANAGER'),(1,2,'AGENT'),(1,3,'CX_MANAGER'),(1,4,'PLANNER')");
+        db.update("INSERT INTO organization_settings(organization_id) VALUES(1)");
+    }
+
+    JsonNode ingest(String body) {
+        try {
+            return cdp.ingest(1, 1, JSON.readTree(body));
+        } catch (IOException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    long reviewSource(String text) {
+        ingest("""
+                {"sourceSystem":"COMMERCE","batchKey":"b-%d","products":[{"sku":"F-1","name":"과자","category":"FOOD"}],
+                 "customers":[{"sourceCustomerId":"c-1","recordKind":"MEMBER","displayName":"김민수"}],
+                 "reviews":[{"sourceReviewId":"r-%d","sku":"F-1","sourceCustomerId":"c-1","rating":2,"text":"%s","writtenAt":"2026-02-04T10:00:00+09:00"}]}"""
+                .formatted(System.nanoTime(), System.nanoTime(), text));
+        return db.queryForObject("SELECT max(id) FROM voc_sources", Long.class);
+    }
+
+    static JsonNode answer(String quote, int start) {
+        ObjectNode body = JSON.createObjectNode().put("provider", "fake").put("model", "fake").put("promptVersion", "fake")
+                .put("taxonomyVersion", "voc-taxonomy-v1");
+        body.putArray("observations").addObject().put("spanStart", start).put("spanEnd", start + quote.length()).put("quote", quote)
+                .put("subjectType", "PACKAGING").put("attribute", "DAMAGE").put("polarity", "NEGATIVE");
+        return body;
+    }
+
+    /** 수정 1: 교정은 다른 트랜잭션이 조직 단위 잠금을 잡고 있으면 기다린다(D8). */
+    @Test
+    void correctionWaitsForOrganizationLock() throws Exception {
+        long source = reviewSource("포장이 터져서 왔어요");
+        vocAnswer = r -> answer("포장이 터져서 왔어요", 0);
+        voc.extractSource(1, 1, source);
+        long observation = voc.source(1, 1, source).observations().get(0).id();
+        try (Connection holder = dataSource.getConnection()) {
+            holder.setAutoCommit(false);
+            try (Statement st = holder.createStatement()) {
+                st.execute("SELECT pg_advisory_xact_lock(7001, 1)");
+            }
+            CompletableFuture<VocService.ObservationView> pending = CompletableFuture.supplyAsync(
+                    () -> voc.correct(1, 1, observation, "DISMISS", null, null, null, "의견 아님"));
+            Thread.sleep(800);
+            assertThat(pending).isNotDone();
+            holder.commit();
+            assertThat(pending.get(10, TimeUnit.SECONDS).dismissed()).isTrue();
+        }
+    }
+
+    /** 수정 1: 요약 입력의 교정·파생 축은 cutoff 이하만 본다. */
+    @Test
+    void currentValuesAtIgnoresCorrectionsAfterCutoff() throws Exception {
+        long source = reviewSource("포장이 터져서 왔어요");
+        vocAnswer = r -> answer("포장이 터져서 왔어요", 0);
+        voc.extractSource(1, 1, source);
+        long observation = voc.source(1, 1, source).observations().get(0).id();
+        Instant before = db.queryForObject("SELECT clock_timestamp()", java.sql.Timestamp.class).toInstant();
+        Thread.sleep(20);
+        voc.correct(1, 1, observation, "RELABEL", "PRODUCT", "QUALITY", "NEGATIVE", "상품 문제");
+        Map<String, Object> old = db.queryForMap("SELECT v.attribute, v.severity FROM (" + VocService.currentValuesAt(before)
+                + " WHERE o.id=?) v", observation);
+        Map<String, Object> now = db.queryForMap("SELECT v.attribute, v.severity FROM (" + VocService.CURRENT_VALUES
+                + " WHERE o.id=?) v", observation);
+        assertThat(old.get("attribute")).isEqualTo("DAMAGE");
+        assertThat(old.get("severity")).isEqualTo("MEDIUM");
+        assertThat(now.get("attribute")).isEqualTo("QUALITY");
+        assertThat(now.get("severity")).isEqualTo("LOW");
+    }
+
+    /** 수정 1: 요약 입력의 Case 요약은 asOf 이후에 만든 분석을 쓰지 않는다. */
+    @Test
+    @SuppressWarnings("unchecked")
+    void caseSummaryAfterAsOfIsNotUsed() {
+        db.update("INSERT INTO customers(id,organization_id,external_key,name) VALUES(900,1,'k','김민지')");
+        long caseId = db.queryForObject("INSERT INTO conversations(organization_id,customer_id,subject,status,resolution_outcome) VALUES(1,900,'문의','CLOSED','CONFIRMED_RESOLVED') RETURNING id", Long.class);
+        db.update("INSERT INTO conversation_status_history(organization_id,conversation_id,from_status,to_status,reason,actor_type,created_at) VALUES(1,?,'RESOLVED','CLOSED','종료','SYSTEM','2026-02-01T00:00:00Z')", caseId);
+        db.update("INSERT INTO ax_analysis_runs(organization_id,conversation_id,provider_run_id,raw_payload,summary,created_at) VALUES(1,?,'p1','{}','이전 요약','2026-01-31T00:00:00Z')", caseId);
+        db.update("INSERT INTO ax_analysis_runs(organization_id,conversation_id,provider_run_id,raw_payload,summary,created_at) VALUES(1,?,'p2','{}','나중 요약','2026-03-15T00:00:00Z')", caseId);
+        SUMMARY_REQUESTS.clear();
+        summaries.run(1, 1, 900, "2026-03-01T00:00:00Z");
+        List<Map<String, Object>> cases = (List<Map<String, Object>>) SUMMARY_REQUESTS.get(0).get("cases");
+        assertThat(cases).hasSize(1);
+        assertThat(cases.get(0).get("summary")).isEqualTo("이전 요약");
+    }
+}

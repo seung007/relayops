@@ -7,6 +7,7 @@ import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.relayops.api.Actor;
 import com.relayops.api.ApiException;
+import com.relayops.cdp.CdpService;
 import com.relayops.cdp.PersonalMasker;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -93,10 +94,12 @@ public class VocService {
     private final Map<Long, ReentrantLock> locks = new ConcurrentHashMap<>();
     private final PersonalMasker masker;
     private final VocAxes axes;
+    private final CdpService cdp;
 
     public VocService(JdbcTemplate db, ObjectMapper json, VocTaxonomy taxonomy, VocAnalyzer analyzer,
-                      PlatformTransactionManager transactions, PersonalMasker masker, VocAxes axes) {
+                      PlatformTransactionManager transactions, PersonalMasker masker, VocAxes axes, CdpService cdp) {
         this.db = db;
+        this.cdp = cdp;
         this.masker = masker;
         this.axes = axes;
         this.json = json;
@@ -146,13 +149,19 @@ public class VocService {
                 text.append(body);
                 position += length;
             }
-            int inserted = db.update("""
+            Long orderId = orderFor(org, caseId);
+            // 분석 입력을 쓰는 작업은 조직 단위 잠금을 잡는다(설계 v6 D8)
+            Integer insertedRows = tx.execute(status -> {
+                cdp.lockOrganization(org);
+                return db.update("""
                     INSERT INTO voc_sources(organization_id, source_type, source_system, source_record_id, original_text,
                                             message_segments, occurred_at, conversation_id, customer_id, order_id)
                     VALUES (?, 'SUPPORT_REQUEST', ?, ?, ?, CAST(? AS jsonb), ?, ?, ?, ?)
                     ON CONFLICT (organization_id, source_system, source_record_id) DO NOTHING
                     """, org, SOURCE_SYSTEM, "conversation:" + caseId, text.toString(), segments.toString(),
-                    messages.get(0).get("created_at"), caseId, row.get("customer_id"), orderFor(org, caseId));
+                    messages.get(0).get("created_at"), caseId, row.get("customer_id"), orderId);
+            });
+            int inserted = insertedRows == null ? 0 : insertedRows;
             if (inserted == 1) created++;
             else skipped++;
         }
@@ -331,6 +340,7 @@ public class VocService {
     }
 
     private Long save(long org, long sourceId, Outcome outcome) {
+        cdp.lockOrganization(org);
         Long runId = db.queryForObject("""
                 INSERT INTO voc_extraction_runs(organization_id, source_id, provider, model, prompt_version, taxonomy_version,
                                                 status, proposed_count, saved_count, rejected_items, failure_code, latency_ms)
@@ -426,6 +436,15 @@ public class VocService {
                 v.spanStart(), v.spanEnd(), maskText(org, v.sourceId(), v.quote()), v.current(), v.original(), v.dismissed(),
                 v.corrected(), v.confidence(), v.reason(), v.occurredAt(), v.createdAt(), v.corrections(), v.journeyStage(),
                 v.severity(), v.dictionaryMatches(), v.aiSeverity(), v.productId(), v.contactReason());
+    }
+
+    /**
+     * 기록 시점(cutoff) 이하의 교정·파생 축만 보고 현재 값을 계산한다(설계 v6 D8). 고객 누적 요약처럼 실행 시점의 입력을 고정할 때 쓴다.
+     * cutoff는 Instant 문자열이라 SQL에 그대로 넣어도 안전하다.
+     */
+    public static String currentValuesAt(java.time.Instant cutoff) {
+        String bound = "WHERE x.organization_id=o.organization_id AND x.observation_id=o.id AND x.created_at <= TIMESTAMPTZ '" + cutoff + "'";
+        return CURRENT_VALUES.replace("WHERE x.organization_id=o.organization_id AND x.observation_id=o.id", bound);
     }
 
     /** 원래 분류 + 마지막 값 바꾸기 + 마지막 교정 종류로 현재 값을 계산한다. */
@@ -555,6 +574,7 @@ public class VocService {
             throw badRequest("VOC_INVALID_LABEL", "분류 값 목록에 없는 대상·속성·감정 신호입니다.");
         }
         tx.executeWithoutResult(status -> {
+            cdp.lockOrganization(org);
             // 같은 조각의 교정을 줄 세운다. 행 잠금은 UPDATE Trigger를 부르지 않는다.
             // 잠근 뒤 현재 값을 다시 읽어야 동시에 들어온 두 번째 "의견 아님"이 409가 되고 이전 값이 정확하다.
             db.queryForList("SELECT id FROM voc_observations WHERE organization_id=? AND id=? FOR UPDATE",
@@ -593,6 +613,7 @@ public class VocService {
             throw badRequest("VOC_INVALID_LABEL", "심각도 또는 여정 단계 값이 목록 밖입니다.");
         }
         tx.executeWithoutResult(status -> {
+            cdp.lockOrganization(org);
             db.queryForList("SELECT id FROM voc_observations WHERE organization_id=? AND id=? FOR UPDATE", org, observationId);
             Map<String, Object> locked = db.queryForMap(
                     "SELECT v.* FROM (" + CURRENT_VALUES + " WHERE o.organization_id=? AND o.id=?) v", org, observationId);
@@ -694,10 +715,14 @@ public class VocService {
         }
         String trimmed = requireReason(reason);
         if (db.queryForList("SELECT id FROM voc_safety_flags WHERE organization_id=? AND id=?", Long.class, org, flagId).isEmpty()) throw notFound();
-        int inserted = db.update("""
+        Integer insertedRows = tx.execute(status -> {
+            cdp.lockOrganization(org);
+            return db.update("""
                 INSERT INTO voc_safety_flag_decisions(organization_id, flag_id, decision, reason, actor_id)
                 VALUES (?, ?, ?, ?, ?) ON CONFLICT (flag_id) DO NOTHING
                 """, org, flagId, decision, trimmed, actorId);
+        });
+        int inserted = insertedRows == null ? 0 : insertedRows;
         if (inserted == 0) throw conflict("VOC_SAFETY_FLAG_DECIDED", "이미 결정한 안전 표현입니다.");
         return Map.of("flagId", flagId, "decision", decision, "decidedBy", actorId);
     }
@@ -728,6 +753,7 @@ public class VocService {
         }
         String quote = substring(text, spanStart, spanEnd);
         Long observationId = tx.execute(status -> {
+            cdp.lockOrganization(org);
             Long id = db.queryForObject("""
                     INSERT INTO voc_observations(organization_id, source_id, origin, span_start, span_end, quote, reason, created_by)
                     VALUES (?, ?, 'HUMAN', ?, ?, ?, ?, ?) RETURNING id
