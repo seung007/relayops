@@ -36,9 +36,10 @@ function day(value?: string | null) {
 function won(value?: number | null) {
   return value === null || value === undefined ? "알 수 없음" : `${value.toLocaleString("ko-KR")}원`;
 }
-/** 날짜 입력값(YYYY-MM-DD)을 그날 서울 23:59로. 비면 지금 */
+/** 날짜 입력값(YYYY-MM-DD)을 그날 서울 23:59로. 비었거나 아직 오지 않은 시각이면 지금(asOf는 미래일 수 없음) */
 function asOfOf(date: string) {
-  return date ? new Date(`${date}T23:59:00+09:00`).toISOString() : new Date().toISOString();
+  const end = date ? new Date(`${date}T23:59:00+09:00`) : new Date();
+  return (end.getTime() > Date.now() ? new Date() : end).toISOString();
 }
 const nowDate = () => new Date(Date.now() + 9 * 3600 * 1000).toISOString().slice(0, 10);
 
@@ -184,7 +185,8 @@ function ApprovalForm({ proposal, members, onDone, onError }: { proposal: Propos
   const [metric, setMetric] = useState(proposal.metricCode);
   const [period, setPeriod] = useState(56);
   const [asOfDate, setAsOfDate] = useState(nowDate());
-  const [measureFrom, setMeasureFrom] = useState(nowDate());
+  // 측정 시작일은 승인 기준 시각 이후여야 한다(D43). 기본은 다음 날
+  const [measureFrom, setMeasureFrom] = useState(new Date(Date.now() + 33 * 3600 * 1000).toISOString().slice(0, 10));
   const [reason, setReason] = useState("");
   async function decide(decision: "APPROVED" | "REJECTED") {
     try {

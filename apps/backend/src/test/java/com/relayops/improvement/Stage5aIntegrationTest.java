@@ -141,6 +141,30 @@ class Stage5aIntegrationTest {
         assertThat(inbox).hasSize(1);
         assertThat(inbox.get(0).get("problem")).isEqualTo("배탈 후기");
         assertThatThrownBy(() -> db.update("UPDATE improvement_proposal_revisions SET problem='x'")).hasMessageContaining("append-only");
+
+        // 화면용 읽기(출력물 설계 S3~S7·5.1)
+        Map<String, Object> report = improvements.report(1, 1, proposal);
+        assertThat(report.get("revisionNumber")).isEqualTo(2);
+        assertThat(report.get("hypothesis")).isEqualTo("원료 보관 문제 가설");
+        assertThat(((JsonNode) report.get("comparison")).path("fixedNote").asText()).contains("불량률 아님");
+        assertThat((List<?>) report.get("excerpts")).hasSize(1);
+        assertThat(((Map<?, ?>) report.get("metric")).get("maturationDays")).isEqualTo(30);
+        assertThatThrownBy(() -> improvements.report(1, 2, proposal)).as("상담사 보고서 403").isInstanceOf(ApiException.class);
+        Map<?, ?> plannerExcerpt = (Map<?, ?>) ((List<?>) improvements.report(1, 4, proposal).get("excerpts")).get(0);
+        assertThat(plannerExcerpt.get("masked")).isEqualTo(true);
+        assertThat((List<?>) improvements.proposals(1, 2, issue).get("items")).hasSize(1);
+        assertThat(((List<?>) improvements.proposal(1, 1, proposal).get("revisions"))).hasSize(2);
+        assertThat((List<?>) improvements.actions(1, 1, false).get("items")).hasSize(1);
+        assertThat((List<?>) improvements.impacts(1, 3, issue).get("items")).hasSize(1);
+        assertThatThrownBy(() -> improvements.impacts(1, 2, issue)).as("상담사는 가치 담긴 영향 분석 403").isInstanceOf(ApiException.class);
+        Map<String, Object> page = issues.list(1, 2, null, 0, 20);
+        assertThat(page.get("lastRun")).isNotNull();
+        assertThat((List<?>) page.get("items")).hasSize(1);
+        assertThat(((Map<?, ?>) ((List<?>) issues.evidence(1, 4, issue).get("items")).get(0)).get("masked")).isEqualTo(true);
+        // Customer 360: 가치 스냅샷은 팀장에게만, 상담사에게는 value 없음
+        long customer = db.queryForObject("SELECT customer_id FROM voc_sources LIMIT 1", Long.class);
+        assertThat(((Map<?, ?>) cdp.profile(1, 1, customer).get("value")).get("latestSnapshot")).isNotNull();
+        assertThat(cdp.profile(1, 2, customer)).doesNotContainKey("value");
     }
 
     @Test
