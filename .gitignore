@@ -2,6 +2,7 @@ data/*.db
 data/*.db-shm
 data/*.db-wal
 data/runtime/
+data/world/
 test-data/
 apps/backend/.gradle/
 apps/backend/build/

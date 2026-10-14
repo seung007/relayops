@@ -1,0 +1,29 @@
+{
+ "counts": {
+  "chats": 120,
+  "commerceCustomers": 524,
+  "crmCustomers": 260,
+  "goldTexts": 109,
+  "interactionCustomers": 109,
+  "orders": 3767,
+  "persons": 300,
+  "products": 40,
+  "reasonTexts": 260,
+  "reviews": 860,
+  "reviewsWithText": 693
+ },
+ "files": {
+  "answers/gold.json": "25c3fd54e18f1c6316fbf17ef6271ae2ef9517995607b87ea3e1918eaac34f92",
+  "answers/identity.json": "0d49bd38f84170b292f51403d288b0a666bb565f1f0562aff855fc5c775ca32c",
+  "answers/injected.json": "97fdc22ea214a08baaf6daeafc1b38fd8be49eef7870c7b9f376d7acc86bd4a3",
+  "batches/1-crm.json": "ff74c79d123585ffbf08d0f5a6c7f04397169669e55c9f735be363e4a1c413a2",
+  "batches/2-commerce.json": "f5ded5602acd5547c48769b7c0affbab6e4eded4d25ee68e6511899707ee3730",
+  "batches/3-interaction.json": "fbca46c8c0b19e50d05d83fde098d305e6e5780ae1dd9d804c345e3431150800"
+ },
+ "generator": "world-v1.0",
+ "period": [
+  "2024-10-01T00:00:00+09:00",
+  "2026-09-30T23:00:00+09:00"
+ ],
+ "seed": 20261006
+}
