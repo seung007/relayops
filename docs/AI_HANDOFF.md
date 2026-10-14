@@ -1,7 +1,7 @@
 # RelayOps AI 인수인계
 
 마지막 갱신: 2026-10-15 (단계 3 반복 문제(V17)·단계 4 고객 가치(V18) API·DB 구현, CI 정비, ADR-056. 작업 브랜치 `claude/exciting-mendel-08utyf`, PR #1 열림·main 미반영)
-현재 단계: **MVP 1 핵심 흐름 구현, 잔여 구현·검증 있음 + MVP 2~3 구현 단계 0~2 구현, 단계 3·4 API·DB 구현(콘솔 화면·일부 API 미구현, 아래 대조표). ADR-056으로 Gemini 측정 전 단계 3을 시작했고 측정 전이라 탐지 성능을 주장하지 않는다. 다음은 단계 5a(V19)이며 Gemini 확인용 측정은 남아 있다.**
+현재 단계: **MVP 1 핵심 흐름 구현, 잔여 구현·검증 있음 + MVP 2~3 구현 단계 0~2 구현, 단계 3·4 API·DB 구현(콘솔 화면·일부 API 미구현, 아래 대조표). ADR-056으로 Gemini 측정 전 단계 3을 시작했고 측정 전이라 탐지 성능을 주장하지 않는다. 단계 5a는 일부(V19), 5b·6은 시작하지 않았다. Gemini 확인용 측정은 남아 있다.**
 
 ## 구현 진행 기록 (작업 브랜치 `claude/exciting-mendel-08utyf`, 검토 전 main에 합치지 않음)
 
@@ -34,7 +34,9 @@
 |---|---|---|---|
 | CI 정비 | 완료 | GitHub CI #8(새 액션 버전) 통과 | 없음 |
 | 3 반복 문제 (V17) | API·DB 구현 | `Stage3IntegrationTest` 5건, Java 전체 179건(커밋 `2745831`), Python 52건 | 재계산 API·작업 의견(댓글)·D32 해결 확인·재문의 비율·콘솔 화면: 시간 제한으로 건너뜀. 시험 코드(`spike_rules.py`) 분포 비교 미실행 |
-| 4 고객 가치 (V18) | API·DB 구현 | `Stage4IntegrationTest` 4건, Java 전체는 아래 최종 기록 | Customer 360 스냅샷 연결·콘솔 화면 건너뜀 |
+| 4 고객 가치 (V18) | API·DB 구현 | `Stage4IntegrationTest` 4건, Java 전체 183건(커밋 `a6e0a1a`) | Customer 360 스냅샷 연결·콘솔 화면 건너뜀 |
+| 5a 개선 흐름 (V19) | 일부 구현 | `Stage5aIntegrationTest` 4건, Java 전체·E2E는 아래 최종 기록 | 건너뜀(시간 제한): AI 초안·결과 기록·지표·계보·작업 의견·보고서 조립·콘솔 화면 |
+| 5b·6 | 시작 안 함 | — | 시간 제한(04:20 KST) |
 
 | 단계 | 조건(출처) | 구현됨 | 시험됨 | 보류·이유 |
 |---|---|---|---|---|
@@ -52,6 +54,14 @@
 | 4 | `AC-VOC-15` 권리 판정 독립 | 패키지 분리 | `routingApprovalLegalAndConversationCodeDoNotDependOnValue_AC_VOC_15` | — |
 | 4 | 가치 손계산 대조(취소·환불·회수 가정) | D35 | `observedValueFollowsD35_andSegmentsFollowD39` | — |
 | 4 | RFM 동점, 세그먼트 경계 | D36·D39 | `rfmScoreUsesMinimumRankForTies_D36`, 세그먼트 3종 | **보류**: AT_RISK 60일 경계·HIGH_VALUE 동점 경계 시험 없음 |
+| 5a | `AC-VOC-09` 승인 없는 과제 0 | 승인 때만 과제 | `flowFromConfirmedIssueToApprovedActionAndDelivery_…`, `rejectedProposalCreatesNoActionAndCanBeSuperseded_U4` | — |
+| 5a | `AC-VOC-13` 두 고객군·가설 표시 | 영향 분석 | 위 시험(가설·요소·고객 수) | — |
+| 5a | `AC-VOC-27` AI 초안 인용 검사 | 없음 | — | **건너뜀**: AI 초안 미구현(시간) |
+| 5a | `AC-VOC-11` 결과 필수값·분모 0 | 결과 기록 없음, 완료 409 | `actionTransitionsAndCompletionNeedsOutcome_D44_AC_VOC_11` | **부분**: 결과 기록·지표·성숙 지연 미구현 |
+| 5a | `AC-VOC-10` 반영 대상 | 주·보조 대상 기록, 자동 변경 없음 | 승인 시험 | **부분**: 완료 뒤 표시(D48)는 결과 기록과 함께 미구현 |
+| 5a | `AC-VOC-26` 계보 | 없음 | — | **건너뜀**: 계보 API 미구현 |
+| 5a | `AC-VOC-32` 승인 뒤 전달 | 409·전달함 | 위 흐름 시험 | — |
+| 5a | `AC-VOC-36` 뒷부분 검수 단계 | 기준값 비면 409 | `reviewStageIsFixedWhileThresholdsAreEmpty_AC_VOC_36` | 자동 되돌림은 미구현 |
 
 ### 단계 0~2 조건 대조표 (REQUIREMENTS 11절 5·8·9행, TEST-PLAN 4.5 단계 1·2)
 

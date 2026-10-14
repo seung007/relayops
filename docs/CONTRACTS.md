@@ -984,3 +984,19 @@ SubjectType → Attribute
 | RFM 점수 방향 | R은 경과일이 짧을수록 높은 점수(경과일에 음수를 붙여 순위), F·M은 클수록 높은 점수 | D36 | 공식 1 + ⌊5 × (RANK − 1) / n⌋ 그대로 |
 | 12개월 기준 | asOf에서 UTC 달력 12개월 전 초과, 주문 시각 기준 | RFM·공헌이익 12개월 | D40 VIP 기준과 같은 방식 |
 | 권한 | 실행·재계산 ADMIN·MANAGER, 읽기 ADMIN·MANAGER·CX_MANAGER·PLANNER(AGENT 403) | 10.4 표 그대로 | — |
+
+#### 10.8.9 단계 5a에서 구현으로 정한 값 (구현에서 정함, 사용자 승인 대기)
+
+> **상태: 구현에서 정함, 사용자 승인 대기.** 구현 단계 5a 일부(V19, 2026-10-15)에서 설계 v6·10.2·10.7·10.8.4에 이름이나 형식이 없어 정한 값이다. 확정 계약이 아니다.
+
+| 구분 | 값 | 어디서 | 뜻·이유 |
+|---|---|---|---|
+| 영향 분석 응답 | `{ impactAnalysisId, issueId, asOf, drivers[], expectedEffect, verificationMetricCode, businessImpact: "HYPOTHESIS", comparison{ complainants{count, valueRunId, segmentShares, observedValueSum, observedValueMedian}, exposed{…}, window{from,to}, fixedNote } }` | `POST /api/console/issues/{id}/impacts` | D41·AC-VOC-13. 노출 고객군 기간은 유효 근거 원천 발생 시각의 처음~끝 |
+| 제안 응답 | `{ proposalId, issueId, status, supersedesProposalId, approvalRequested, revisionId, revisionCount, problem, ltvDrivers, businessImpactHypothesis, metricCode, impactAnalysisId, actionId }` | 제안·개정판·승인 요청·결정 | — |
+| 과제 응답 | `{ actionId, proposalId, status, ownerId, primaryTarget, secondaryTargets, metricCode, periodDays, measureFrom }` | `GET /api/console/improvement-actions/{id}`, `POST …/{id}/status` | — |
+| 오류 | 409 `ISSUE_NOT_CONFIRMED`, 409 `PROPOSAL_NOT_DRAFT`, 409 `OUTCOME_REQUIRED`(결과 기록 없이 완료), 409 `INVALID_STATUS_TRANSITION`, 400 `INVALID_LTV_DRIVER`·`INVALID_METRIC_CODE`·`INVALID_TARGET`·`INVALID_PERIOD`·`INVALID_MEASURE_FROM`·`INVALID_OWNER`·`INVALID_FORMAT`·`INVALID_STAGE`·`PROPOSAL_FIELDS_REQUIRED`·`APPROVAL_FIELDS_REQUIRED`·`IMPACT_ANALYSIS_REQUIRED`·`EXPECTED_EFFECT_REQUIRED` | 단계 5a API | 10.8.5에 없는 이름 |
+| 반영 대상 값 | `PRODUCT`·`LOGISTICS`·`SERVICE_PROCESS`·`SUPPORT_POLICY`·`AI_EVALUATION` | 과제·전달 | DOMAIN의 반영 대상 목록을 코드 값으로 |
+| 전달 응답·전달함 | `{ proposalId, deliveries[{deliveryId, target, format}] }`, `GET /api/console/report-inbox?target=` → `{ target, items[{deliveryId, proposalId, revisionId, format, deliveredAt, problem}] }` | D56 | 받는 쪽 정보는 `feedback_target_recipients[target]`을 전달 행에 복사 |
+| 검수 단계 응답 | `{ stage, thresholds }`, 변경 요청 `{ stage, reason }` | `GET·POST /api/console/settings/report-review-stage` | D57 |
+| 권한 | 영향 분석·제안·개정·승인 요청: 상담사 제외 전원, 결정: 팀장(설정 시 기획자), 과제 전이: 팀장·담당자, 전달: 팀장·CS/CX 관리자·기획자, 검수 단계 변경: 팀장 | 단계 5a | 10.4 표 해석 |
+
