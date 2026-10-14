@@ -74,17 +74,41 @@ services:
       timeout: 5s
       retries: 10
 
+  # 고객 화면 앱. 콘솔 앱(web)과 따로 띄운다(ADR-055). Java의 /api/customer/…만 전달한다
+  customer:
+    image: ghcr.io/${GHCR_OWNER:-seung007}/relayops-customer:${TAG:-latest}
+    build:
+      context: ../apps/customer
+      args:
+        RELAYOPS_BACKEND_URL: http://backend:8080
+    restart: unless-stopped
+    depends_on:
+      backend:
+        condition: service_healthy
+    environment:
+      RELAYOPS_BACKEND_URL: http://backend:8080
+      DEMO_CUSTOMER_IDS: ${DEMO_CUSTOMER_IDS:-1}
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://localhost:3001/').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
   caddy:
     image: caddy:2-alpine
     restart: unless-stopped
     depends_on:
       web:
         condition: service_healthy
+      customer:
+        condition: service_healthy
     ports:
       - "80:80"
       - "443:443"
+      - "8081:8081"
     environment:
       SITE_ADDRESS: ${SITE_ADDRESS:-:80}          # 예: 3-35-1-2.sslip.io → 자동 HTTPS
+      CUSTOMER_SITE_ADDRESS: ${CUSTOMER_SITE_ADDRESS:-:8081}   # 고객 화면 앱 입구(ADR-055)
       BASIC_AUTH_USER: ${BASIC_AUTH_USER:-demo}
       BASIC_AUTH_HASH: ${BASIC_AUTH_HASH:?BASIC_AUTH_HASH 필요 (caddy hash-password로 생성)}
     volumes:

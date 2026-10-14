@@ -84,6 +84,18 @@ jobs:
           cache-from: type=gha,scope=web
           cache-to: type=gha,scope=web,mode=max
           labels: org.opencontainers.image.source=https://github.com/${{ github.repository }}
+      - name: customer 이미지 (고객 화면 앱, ADR-055)
+        uses: docker/build-push-action@v6
+        with:
+          context: apps/customer
+          build-args: RELAYOPS_BACKEND_URL=http://backend:8080
+          push: true
+          tags: |
+            ${{ env.REGISTRY }}/${{ env.OWNER }}/relayops-customer:${{ steps.meta.outputs.tag }}
+            ${{ env.REGISTRY }}/${{ env.OWNER }}/relayops-customer:latest
+          cache-from: type=gha,scope=customer
+          cache-to: type=gha,scope=customer,mode=max
+          labels: org.opencontainers.image.source=https://github.com/${{ github.repository }}
 
   deploy:
     name: 데모 서버 배포

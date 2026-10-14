@@ -1,5 +1,5 @@
 import type {
-  ConsoleBootstrap, ConversationDetail, CustomerBootstrap, CustomerDetail, InquiryType, QueueKey, RejectionReasonCode,
+  ConsoleBootstrap, ConversationDetail, InquiryType, QueueKey, RejectionReasonCode,
   VocFilter, VocLabels, VocObservation, VocObservationPage, VocRun, VocSource, VocTaxonomyView,
 } from "./contracts";
 
@@ -7,7 +7,6 @@ import type {
 let consoleActorId = 1;
 export function setConsoleActor(id: number) { consoleActorId = id; }
 const consoleHeaders = () => ({ "Content-Type": "application/json", "X-Organization-Id": "1", "X-Actor-Id": String(consoleActorId) });
-const customerHeaders = { "Content-Type": "application/json", "X-Organization-Id": "1", "X-Customer-Id": "1" };
 
 async function request<T>(url: string, init?: RequestInit): Promise<T> {
   const response = await fetch(`/backend${url}`, { cache: "no-store", ...init });
@@ -43,21 +42,6 @@ export const api = {
         ? { decision, reason: "정책과 주문 상태 확인" }
         : { decision, reasonCode: rejection?.reasonCode, reason: rejection?.memo }),
     }),
-  customerBootstrap: () => request<CustomerBootstrap>("/customer/conversations/bootstrap", { headers: customerHeaders }),
-  customerDetail: (id: number) => request<CustomerDetail>(`/customer/conversations/${id}`, { headers: customerHeaders }),
-  // 종료된 Case를 보다가 새로 문의하면 그 Case를 관련 Case로 넘긴다(FR-109). 연결 가능 여부는 Java가 판단한다.
-  createCase: (subject: string, message: string, relatedConversationId?: number) => request<CustomerDetail>("/customer/conversations", {
-    method: "POST", headers: customerHeaders, body: JSON.stringify({ subject, message, relatedConversationId }),
-  }),
-  customerMessage: (id: number, body: string) => request<CustomerDetail>(`/customer/conversations/${id}/messages`, {
-    method: "POST", headers: customerHeaders, body: JSON.stringify({ body }),
-  }),
-  resolve: (id: number, resolved: boolean, reason?: string) => request<CustomerDetail>(`/customer/conversations/${id}/resolution`, {
-    method: "POST", headers: customerHeaders, body: JSON.stringify({ resolved, reason }),
-  }),
-  satisfaction: (id: number, score: number, comment: string) => request(`/customer/conversations/${id}/satisfaction`, {
-    method: "POST", headers: customerHeaders, body: JSON.stringify({ score, comment }),
-  }),
   vocTaxonomy: () => request<VocTaxonomyView>("/console/voc/taxonomy", { headers: consoleHeaders() }),
   vocObservations: (filter: VocFilter, page: number) => {
     const query = new URLSearchParams({ page: String(page), size: "30", includeDismissed: String(filter.includeDismissed) });

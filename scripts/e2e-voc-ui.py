@@ -7,7 +7,9 @@
 - 담당하지 않은 상담사의 교정이 거절되는지(AC-VOC-18)
 세 스택(PostgreSQL relayops-postgres, Java AI 사용, Python AI_PROVIDER=local, Next.js)이 떠 있어야 한다.
 
-실행: python scripts/e2e-voc-ui.py [--web http://localhost:3000] [--shots 폴더]
+고객 문의는 고객 화면 앱(--customer, 기본 3001)으로, 콘솔 조작은 콘솔 앱(--web)으로 보낸다(ADR-055).
+
+실행: python scripts/e2e-voc-ui.py [--web http://localhost:3000] [--customer http://localhost:3001] [--shots 폴더]
 """
 from __future__ import annotations
 
@@ -29,9 +31,13 @@ def sql(query: str) -> str:
     return subprocess.run(PSQL + [query], capture_output=True, text=True, encoding="utf-8", check=True).stdout.strip()
 
 
+CUSTOMER_APP = "http://localhost:3001"
+
+
 def call(web: str, method: str, path: str, headers: dict[str, str], body: object | None = None) -> dict:
     data = None if body is None else json.dumps(body).encode()
-    request = urllib.request.Request(f"{web}/backend{path}", data=data, method=method, headers={
+    base = CUSTOMER_APP if path.startswith("/customer/") else web
+    request = urllib.request.Request(f"{base}/backend{path}", data=data, method=method, headers={
         "Content-Type": "application/json", "X-Organization-Id": "1", **headers})
     with urllib.request.urlopen(request, timeout=90) as response:
         text = response.read().decode()
@@ -71,8 +77,11 @@ def open_source(page: Page, quote: str) -> None:
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--web", default="http://localhost:3000")
+    parser.add_argument("--customer", default="http://localhost:3001")
     parser.add_argument("--shots", type=Path)
     args = parser.parse_args()
+    global CUSTOMER_APP
+    CUSTOMER_APP = args.customer
     compound_source, emoji_source = prepare(args.web)
     if args.shots:
         args.shots.mkdir(parents=True, exist_ok=True)

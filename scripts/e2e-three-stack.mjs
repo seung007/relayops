@@ -1,19 +1,22 @@
 #!/usr/bin/env node
 // 세 스택 E2E (FR-124 AC-E2E, FR-113, FR-108, FR-121).
 // 브라우저가 쓰는 경로와 같게 Next.js 프록시(/backend → Java /api)를 거쳐 호출하고, Java는 Python AI 서버를 호출한다.
+// 고객 API는 고객 화면 앱(3001), 콘솔 API는 콘솔 앱(3000)의 프록시를 거친다(ADR-055).
 // 원장 확인과 시험용 주문 준비만 PostgreSQL에 직접 한다.
 //
-// 준비: PostgreSQL, Java(RELAYOPS_AI_ENABLED=true), Python(AI_PROVIDER=local), Next.js(next start)
+// 준비: PostgreSQL, Java(RELAYOPS_AI_ENABLED=true), Python(AI_PROVIDER=local), 콘솔 앱·고객 화면 앱(next start)
 // 유예 종결 시나리오는 Java를 RELAYOPS_CLOSURE_POLL_MS=2000 RELAYOPS_CLOSURE_INITIAL_DELAY_MS=2000 으로 띄워야 빨리 끝난다.
 // Provider 실패 시나리오는 AI 서버를 내린 상태에서 --only E2E-08 로 따로 돌린다.
 //
 // 환경 변수
-//   RELAYOPS_E2E_WEB   기본 http://localhost:3000
+//   RELAYOPS_E2E_WEB       콘솔 앱. 기본 http://localhost:3000
+//   RELAYOPS_E2E_CUSTOMER  고객 화면 앱. 기본 http://localhost:3001
 //   RELAYOPS_E2E_PSQL  기본 "docker exec relayops-postgres psql -U relayops -d relayops"
 
 import { execFileSync } from "node:child_process";
 
 const WEB = process.env.RELAYOPS_E2E_WEB ?? "http://localhost:3000";
+const CUSTOMER_APP = process.env.RELAYOPS_E2E_CUSTOMER ?? "http://localhost:3001";
 const PSQL = (process.env.RELAYOPS_E2E_PSQL ?? "docker exec relayops-postgres psql -U relayops -d relayops").split(" ");
 const only = process.argv.includes("--only") ? process.argv[process.argv.indexOf("--only") + 1].split(",") : null;
 const MANAGER = 1;
@@ -26,16 +29,16 @@ function sql(query) {
 }
 const one = (query) => sql(query)[0]?.[0] ?? null;
 
-async function call(method, path, headers, body, attempt = 1) {
+async function call(method, path, headers, body, attempt = 1, base = path.startsWith("/customer/") ? CUSTOMER_APP : WEB) {
   let response;
   try {
-    response = await fetch(`${WEB}/backend${path}`, {
+    response = await fetch(`${base}/backend${path}`, {
       method, headers: { "Content-Type": "application/json", "X-Organization-Id": "1", ...headers },
       body: body === undefined ? undefined : JSON.stringify(body),
     });
   } catch (error) {
     // 긴 대기 뒤에는 서버가 이미 닫은 keep-alive 연결을 재사용하다 끊길 수 있다. 서버가 받지 못한 요청이라 한 번만 다시 보낸다
-    if (error.cause?.code === "ECONNRESET" && attempt === 1) return call(method, path, headers, body, 2);
+    if (error.cause?.code === "ECONNRESET" && attempt === 1) return call(method, path, headers, body, 2, base);
     // "fetch failed"만으로는 어느 요청이 왜 끊겼는지 알 수 없다
     throw new Error(`${method} ${path} 요청 실패: ${error.cause?.code ?? ""} ${error.cause?.message ?? error.message}`);
   }
@@ -155,6 +158,17 @@ const scenarios = [
     const row = caseRow(caseId);
     expect(row.status === "CLOSED" && row.outcome === "CONFIRMED_RESOLVED", `${row.status} ${row.outcome}`);
     return `Case ${caseId} CLOSED CONFIRMED_RESOLVED`;
+  }],
+  ["ADR-055", "화면 분리: 경로와 신원이 다르면 SURFACE_MISMATCH, 두 앱은 서로의 경로를 전달하지 않음", async () => {
+    const consoleAsCustomer = await call("GET", "/console/bootstrap?queue=ALL", { "X-Customer-Id": "1" });
+    expect(consoleAsCustomer.status === 403 && consoleAsCustomer.json?.code === "SURFACE_MISMATCH", `콘솔 경로+고객 신원 ${consoleAsCustomer.status}`);
+    const customerAsActor = await call("GET", "/customer/conversations/bootstrap", { "X-Actor-Id": String(MANAGER) });
+    expect(customerAsActor.status === 403 && customerAsActor.json?.code === "SURFACE_MISMATCH", `고객 경로+작업자 신원 ${customerAsActor.status}`);
+    const viaCustomerApp = await call("GET", "/console/bootstrap?queue=ALL", { "X-Actor-Id": String(MANAGER) }, undefined, 1, CUSTOMER_APP);
+    expect(viaCustomerApp.status === 404, `고객 화면 앱이 콘솔 경로 전달 ${viaCustomerApp.status}`);
+    const viaConsoleApp = await call("GET", "/customer/conversations/bootstrap", { "X-Customer-Id": "1" }, undefined, 1, WEB);
+    expect(viaConsoleApp.status === 404, `콘솔 앱이 고객 경로 전달 ${viaConsoleApp.status}`);
+    return "403 SURFACE_MISMATCH 2건, 서로 다른 앱의 경로 404 2건";
   }],
   ["E2E-11", "고객이 해결되지 않음 선택 → 진행중 재개, 자동 답변 재생성 없음", async () => {
     const { customerId, caseId } = await autoAnswered("e11");

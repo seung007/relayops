@@ -4,6 +4,15 @@
 
 ## Unreleased
 
+### 고객 화면 앱 분리 구현 (ADR-055, MVP 2~3 구현 단계 0)
+
+- 새 고객 화면 앱 `apps/customer`(Next.js, 3001): 문의 접수·처리 상태·답변·추가 회신·해결 여부·만족도. `/backend/customer/…`만 Java `/api/customer/…`로 전달. 시험 고객은 앱 설정 `DEMO_CUSTOMER_IDS`(쉼표 구분, 기본 1)에서 고르고 1번 고정을 없앰. 고객 목록 API는 만들지 않음.
+- 콘솔 `apps/web`: 왼쪽 막대의 고객 탭과 고객 API 호출 제거, 프록시를 `/backend/console/…`만 전달하도록 좁힘.
+- Java `SurfaceGuardFilter`: `/api/customer/…`에 `X-Actor-Id`, `/api/console/…`에 `X-Customer-Id`가 오면 컨트롤러 전에 403 `SURFACE_MISMATCH`.
+- 배포: `deploy/compose.prod.yaml`에 `customer` 서비스, Caddy에 고객 화면 입구(`CUSTOMER_SITE_ADDRESS`, 기본 :8081, 같은 기본 인증), `deploy.sh` 상태 확인 대상, Deploy 워크플로에 이미지, CI에 타입 검사·빌드 작업 추가. 입구 주소·포트는 설계에 없어 배포 설정값으로 둠(기본 :8081).
+- 시험 스크립트: `e2e-three-stack.mjs`(고객 API는 고객 화면 앱 경유, `ADR-055` 시나리오: SURFACE_MISMATCH 2건·서로의 경로 404 2건), `e2e-customer-ui.py`(기본 3001, 콘솔 메뉴 미표시 확인), `e2e-console-ui.py`·`e2e-voc-ui.py`(고객 접수를 고객 화면 앱으로).
+- 검증(2026-10-14, 클라우드 Linux, Docker PostgreSQL 17, Local Baseline): Java 전체 139건 통과(Testcontainers, `SurfaceGuardFilterTest` 3건·`WithdrawalJudgeTest` 25건 포함), 세 스택 API E2E 14개 통과(AC-E2E-01~06·09~13, ADR-055, FR-104·105·108·113·121), AI 서버를 내린 E2E-07·08 2개 통과, 고객 화면·콘솔 역할별·고객 의견 브라우저 E2E 통과, Python 38건 통과, web·customer 타입 검사·프로덕션 빌드 통과.
+
 ### 고객 화면을 콘솔과 다른 앱으로 분리 결정 (ADR-055 채택, 문서만)
 
 - 고객 화면 앱과 상담사·팀장 콘솔 앱을 따로 띄우고 Java 서버는 하나로 둔다. 경로와 신원이 맞지 않으면 403 `SURFACE_MISMATCH`. 데모 고객은 앱 설정으로 고르고 1번 고객 고정을 없앤다. 개발·운영 기능은 콘솔 팀장 메뉴와 명령어로 두고 세 번째 앱은 만들지 않는다.

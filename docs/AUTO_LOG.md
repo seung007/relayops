@@ -4,3 +4,12 @@
 의미 있는 변경 이유와 검증 결과는 반드시 `CHANGELOG.md`에 별도로 기록한다.
 
 <!-- lifecycle entries append below -->
+- 2026-10-14T14:48:13.597Z · changed · `apps/backend/src/main/java/com/relayops/api/SurfaceGuardFilter.java`
+- 2026-10-14T14:48:23.548Z · changed · `apps/backend/src/test/java/com/relayops/api/SurfaceGuardFilterTest.java`
+- 2026-10-14T14:48:46.841Z · changed · `apps/customer/next.config.ts`
+- 2026-10-14T14:48:48.682Z · changed · `apps/customer/app/layout.tsx`
+- 2026-10-14T14:48:51.264Z · changed · `apps/customer/lib/contracts.ts`
+- 2026-10-14T14:48:57.271Z · changed · `apps/customer/lib/api.ts`
+- 2026-10-14T14:49:01.588Z · changed · `apps/customer/app/page.tsx`
+- 2026-10-14T14:49:23.813Z · changed · `apps/customer/app/customer-app.tsx`
+- 2026-10-14T14:52:06.954Z · changed · `/tmp/claude-0/-home-user-relayops/28006d63-5ad6-5f5b-8b83-a0c031a62224/scratchpad/stack.sh`
