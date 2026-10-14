@@ -212,7 +212,7 @@ class Stage2IntegrationTest {
         assertThat(after.journeyStage()).isEqualTo("USE");
         voc.correct(1, 1, defect.id(), "DISMISS", null, null, null, "의견 아님");
         assertThatThrownBy(() -> voc.correct(1, 1, defect.id(), "REGRADE", null, null, null, "LOW", null, "x"))
-                .isInstanceOf(ApiException.class).extracting(e -> ((ApiException) e).code()).isEqualTo("VOC_DISMISSED");
+                .isInstanceOf(ApiException.class).extracting(e -> ((ApiException) e).code()).isEqualTo("REGRADE_NOT_ALLOWED");
         // 심각도로 거르기
         assertThat(voc.observations(1, 1, new VocService.ObservationFilter(null, null, null, null, false, null, null,
                 "RETURN_REASON", null, "CRITICAL", null), 0, 50).items()).hasSize(1);

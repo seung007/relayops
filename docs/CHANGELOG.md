@@ -8,7 +8,7 @@
 
 - V16: `voc_sources`의 상품·원천 고객 레코드·문의 이유(변경 금지 트리거 갱신, 백필 없음), 조회 뷰 `voc_source_context`, `voc_observation_axes`(추가만), `voc_classifications.ai_severity`, 교정 `REGRADE`와 이전·새 심각도·여정 단계, 안전 표현 검토 `voc_safety_flags`와 결정 `voc_safety_flag_decisions`(결정 행은 따로 둠), `customer_summary_runs`(추가만).
 - 수집: 글 있는 후기·고객이 쓴 취소·반품 사유·외부 상담 기록을 VOC 원천으로 만든다. 별점만·사유 코드만·주문 이벤트는 맥락으로만(D17·D18). Customer 360에 수집 상담 기록을 `origin: IMPORTED`로 표시(U1).
-- 분류 축: `voc-taxonomy-v2.yaml`(v1 + 속성별 여정·기본 심각도·LTV 요소 + 심각도 표현 사전), `VocAxes` 결정론 파생, 기동 때 빠진 축 행 채움(데이터 있는 DB에서 기존 조각 10개 채움 확인), AI 심각도 제안은 올리기만, `REGRADE`(의견 아님 조각은 409 `VOC_DISMISSED`), 목록 조건 4종, 응답에 여정·심각도·사전 일치·상품·문의 이유. 안전 표현 검토 `GET /api/console/voc/safety-flags`·`POST …/{id}/decision`(상담사 불가).
+- 분류 축: `voc-taxonomy-v2.yaml`(v1 + 속성별 여정·기본 심각도·LTV 요소 + 심각도 표현 사전), `VocAxes` 결정론 파생, 기동 때 빠진 축 행 채움(데이터 있는 DB에서 기존 조각 10개 채움 확인), AI 심각도 제안은 올리기만, `REGRADE`(의견 아님 조각은 409 `REGRADE_NOT_ALLOWED`), 목록 조건 4종, 응답에 여정·심각도·사전 일치·상품·문의 이유. 안전 표현 검토 `GET /api/console/voc/safety-flags`·`POST …/{id}/decision`(상담사 불가).
 - Python: 의견 분석 요청의 선택 맥락(`rating`·`productName`·`returnReasonCode`)과 응답 `severity`, `VOC_AI_PROVIDER`(비면 `AI_PROVIDER`)와 정답 분석기 `world-gold`(`WORLD_GOLD_PATH`), `POST /ai/customers/summary` Local Baseline `summary-rules-v1`. 기존 VOC 계약 시험의 기대값에 선택 필드 `severity: null`을 더함.
 - 고객 누적 요약(D59): 사람 요청 때만 생성, 입력 밖·빈 인용이면 실패 실행으로 남기고 직전 성공 요약만 보임, `inputChanged`, 기획자 403, 요약 패키지에 경로·승인·법정·대화 코드가 의존하지 않음(소스 검사 시험).
 - 설계에 없어 구현에서 정한 값: 인용 표기 `case:{id}`·`source:{id}`, 실패 사유 `SUMMARY_CITATION_OUT_OF_INPUT`·`SUMMARY_EMPTY_CITATION`·`AS_OF_IN_FUTURE`, 외부 상담 기록 원천의 `message_segments`는 `messageIndex`(RelayOps 메시지 ID 없음).

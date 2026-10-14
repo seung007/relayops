@@ -169,6 +169,10 @@ class CdpIntegrationTest {
         assertThat(cdp.profile(1, 1, target)).containsKey("value");
         assertThatThrownBy(() -> cdp.profile(1, 4, target)).isInstanceOf(ApiException.class);
         assertThatThrownBy(() -> db.update("UPDATE customer_aliases SET reason='x'")).hasMessageContaining("append-only");
+        // 합친 뒤에도 고객 화면은 원래 고객 번호로 본인 것만 본다(출력물 설계 S2 시험)
+        db.update("INSERT INTO conversations(organization_id, customer_id, subject) VALUES (1, ?, '대상 고객 문의')", target);
+        assertThat(conversations.customerBootstrap(1, alias).conversations()).isEmpty();
+        assertThat(conversations.customerBootstrap(1, target).conversations()).hasSize(1);
     }
 
     Map<Long, Long> orderOwners() {

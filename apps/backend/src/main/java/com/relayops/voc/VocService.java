@@ -597,7 +597,7 @@ public class VocService {
             Map<String, Object> locked = db.queryForMap(
                     "SELECT v.* FROM (" + CURRENT_VALUES + " WHERE o.organization_id=? AND o.id=?) v", org, observationId);
             if (Boolean.TRUE.equals(locked.get("dismissed"))) {
-                throw conflict("VOC_DISMISSED", "의견 아님으로 처리한 조각은 심각도·여정 단계를 바꿀 수 없습니다.");
+                throw conflict("REGRADE_NOT_ALLOWED", "의견 아님으로 처리한 조각은 심각도·여정 단계를 바꿀 수 없습니다. 먼저 RELABEL하세요.");
             }
             db.update("""
                     INSERT INTO classification_corrections(organization_id, observation_id, correction_type, taxonomy_version,
