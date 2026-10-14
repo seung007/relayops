@@ -237,3 +237,19 @@ def test_matching_rule_and_metrics() -> None:
     assert result["M-45_overSplitRate"] == round(2 / 3, 4)
     assert result["M-46_axisAgreement"] == {"subjectType": 1.0, "attribute": 1.0, "polarity": 1.0}
     assert result["rejectedProposalRate"] == 0.25
+
+
+def test_harness_keeps_attempt_log_for_stopped_and_recorded_calls(tmp_path) -> None:
+    from app.evaluation.support_analysis import attempt_log_path, load_results
+    from app.evaluation.voc_observations import run, report
+    cases = json.loads(DEFAULT_CASES.read_text(encoding="utf-8"))[:2]
+    out = tmp_path / "voc-test.jsonl"
+    run(FakeProvider(error=TimeoutError("read timed out")), cases, out, None, 10, lambda _: None)
+    run(FakeProvider(error=OSError("429 RESOURCE_EXHAUSTED key=AIzaSyFAKEFAKEFAKEFAKE")), cases, out, None, 10,
+        lambda _: None)
+    run(FakeProvider(error=OutputParserException("bad json")), cases, out, None, 10, lambda _: None)
+    attempts = load_results(attempt_log_path(out))
+    assert [item["outcome"] for item in attempts] == ["STOPPED_TIMEOUT", "STOPPED_QUOTA", "INVALID_SCHEMA",
+                                                       "INVALID_SCHEMA"]
+    assert "AIza" not in attempt_log_path(out).read_text(encoding="utf-8")
+    assert "시도 4회" in report(tmp_path, cases)

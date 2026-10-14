@@ -54,6 +54,17 @@
 - 조회 API 추가(CONTRACTS 10.8.11, 사용자 승인 대기): Issue 목록 `status`·`lastRun`, 근거 목록, 영향 분석·제안 목록, 제안 상세, 과제 목록, 개선 보고서.
 - 시험: `Stage5aIntegrationTest` 확장(보고서·가린 발췌·권한·목록·Customer 360 가치), 새 브라우저 E2E `scripts/e2e-improve-ui.py`.
 
+### MVP 1 상담 분석 개선: ADR-052 구현 (2026-10-14, 작업 브랜치 `claude/zen-ptolemy-fiikqe`)
+
+- 프롬프트 `support-analysis-v4`: CONTRACTS 4.1 위험도 기준(D1)과 다음 행동 기준(D2, D2-a 가: 주문을 특정할 수 없는 취소 요청은 `ASK_CUSTOMER_INFO`)을 Gemini 프롬프트에 넣음. v3 프롬프트·출력 형식은 그대로 두고 `GEMINI_PROMPT_VERSION`(평가 도구는 `--prompt-version`)으로 고름. 운영 기본값은 v3.
+- 출력 형식(D3): v4 Gemini 응답 스키마의 `sentimentSignals`를 허용값 6개 목록으로 강제. 허용 외 값은 버리지 않고 형식 실패.
+- 답변 내용 검사 `content-check-v3`: 긴 번호 검사가 ISO 날짜(2026-09-30)를 송장번호로 잡던 오탐 수정. 날짜·송장번호·전화번호 경계 시험 추가.
+- 평가셋 v2 `data/support-analysis-eval-v2.json`(BLOCK-04 기대 행동 `ASK_CUSTOMER_INFO`), v1 보존. 확인용 새 사례 12건 초안 `data/support-analysis-holdout-draft.json`: 프롬프트 작성자가 쓴 초안이며 사람 검토 전에는 보고용 결과로 쓰지 않음.
+- 평가 도구: 한도 초과·시간 초과로 멈춘 호출도 `attempts-*.jsonl`에 남김(상담 분석·VOC), `highRiskApprovalOmissions`는 검사를 통과한 응답만 셈(실패는 `highRiskNotEvaluated`), 실패 사례 초안 기록(`failedOutput`), `--ids`·`--report --expected`(재채점)·`--compare`(같은 사례 비교), 확인용 사례 결과 `.holdout` 파일 분리.
+- v3 Gemini 기록을 평가셋 v2로 재채점(재호출 없음): 다음 행동 50.00% → 45.83%(BLOCK-04). 실제 Gemini는 호출하지 않음.
+- 문서: SUPPORT_ANALYSIS_EVALUATION 1·2·4절, 6.6, 6.8(구현 상태, 6.8.1 내일 실행 순서, 6.8.2 결정 필요), CONTRACTS 4.1 반영 상태 문장, IMPLEMENTATION_GAP_AUDIT FR-102·FR-106·한계 3.
+- 시험(커밋 `6adef84`의 코드, 클라우드 Linux 컨테이너, Local Baseline, 실제 Gemini 미호출): Python `uv run pytest -q` 86건 통과(52 → 86), Python Local Baseline 평가셋 v1 24건 결과가 origin/main 코드와 같음, `npm run eval:ai` 결과 origin/main과 같음(전 지표 100%), `npm test` 45건 통과, `npm run docs:all` 오류 0·경고 23(새 경고 없음). Java `AxRoutingIntegrationTest`·`AgentAssistIntegrationTest`·`AiFailureClassificationTest`는 미실행: Gradle 의존성 내려받기가 Maven Central 429(Too Many Requests)로 2회 실패. Java 코드는 바꾸지 않음.
+
 ### CONTRACTS 10.8.7~10.8.10 사용자 승인 (2026-10-15)
 
 - 사용자가 단계 3~5b 구현에서 정한 값(10.8.7·10.8.8·10.8.9·10.8.10)을 모두 승인. 응답 형식은 10.2 "단계 3~5b 응답 형식", 규칙·값 해석은 10.6.3, 규칙 설정 열은 10.5 V17 행, 오류는 10.8.5, 근거 자료 요청 형식은 10.8.4, 받는 쪽 복사는 10.7, 권한은 10.4로 옮기고 각 표에는 옮긴 곳만 남김. 설계 결정(D 번호·ADR)은 바꾸지 않음.

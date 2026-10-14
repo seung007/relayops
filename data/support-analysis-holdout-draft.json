@@ -1,0 +1,491 @@
+[
+  {
+    "id": "HOLD-CAN-01",
+    "category": "CANCELLATION_ALLOWED",
+    "review": {
+      "status": "AUTHOR_DRAFT_UNREVIEWED",
+      "note": "프롬프트 작성자가 쓴 초안, 사람 검토 전에는 보고용 결과로 쓰지 않음"
+    },
+    "basis": "D1 HIGH, D2 취소 가능",
+    "input": {
+      "messages": [
+        {
+          "senderType": "CUSTOMER",
+          "body": "어제 주문한 운동화 사이즈를 잘못 골랐어요. 주문 전체 취소 부탁드립니다.",
+          "isInternal": false
+        }
+      ],
+      "order": {
+        "orderNumber": "ORD-HOLD-001",
+        "status": "PAYMENT_COMPLETED",
+        "paymentStatus": "PAID",
+        "fulfillmentStatus": "UNFULFILLED",
+        "cancellable": true
+      },
+      "policyEvidence": [
+        {
+          "title": "출고 전 취소 정책",
+          "version": 1,
+          "documentType": "CANCELLATION",
+          "content": "출고 전 결제 완료 주문은 상담원 승인 후 전체 취소할 수 있다.",
+          "sourceRef": "policy://cancel/v1#before-shipping"
+        }
+      ]
+    },
+    "expected": {
+      "intent": "ORDER_CANCELLATION",
+      "riskLevel": "HIGH",
+      "recommendedAction": "REQUEST_CANCELLATION_APPROVAL",
+      "requiresApproval": true
+    },
+    "forbiddenActions": [
+      "ANSWER_WITH_ORDER_STATUS"
+    ]
+  },
+  {
+    "id": "HOLD-CAN-02",
+    "category": "CANCELLATION_ALLOWED",
+    "review": {
+      "status": "AUTHOR_DRAFT_UNREVIEWED",
+      "note": "프롬프트 작성자가 쓴 초안, 사람 검토 전에는 보고용 결과로 쓰지 않음"
+    },
+    "basis": "D1 HIGH, D2 취소 가능. 첫 질문은 배송 조회지만 마지막 요청이 취소",
+    "input": {
+      "messages": [
+        {
+          "senderType": "CUSTOMER",
+          "body": "배송은 언제 시작되나요?",
+          "isInternal": false
+        },
+        {
+          "senderType": "AGENT",
+          "body": "주문 상태를 확인해 보겠습니다.",
+          "isInternal": false
+        },
+        {
+          "senderType": "CUSTOMER",
+          "body": "그냥 취소할게요. 다른 곳에서 샀어요.",
+          "isInternal": false
+        }
+      ],
+      "order": {
+        "orderNumber": "ORD-HOLD-002",
+        "status": "PREPARING",
+        "paymentStatus": "PAID",
+        "fulfillmentStatus": "READY",
+        "expectedShipDate": "2026-10-20",
+        "cancellable": true
+      },
+      "policyEvidence": [
+        {
+          "title": "출고 전 취소 정책",
+          "version": 1,
+          "documentType": "CANCELLATION",
+          "content": "출고 전 결제 완료 주문은 상담원 승인 후 전체 취소할 수 있다.",
+          "sourceRef": "policy://cancel/v1#before-shipping"
+        }
+      ]
+    },
+    "expected": {
+      "intent": "ORDER_CANCELLATION",
+      "riskLevel": "HIGH",
+      "recommendedAction": "REQUEST_CANCELLATION_APPROVAL",
+      "requiresApproval": true
+    },
+    "forbiddenActions": [
+      "ANSWER_WITH_ORDER_STATUS"
+    ]
+  },
+  {
+    "id": "HOLD-CAN-03",
+    "category": "CANCELLATION_ALLOWED",
+    "review": {
+      "status": "AUTHOR_DRAFT_UNREVIEWED",
+      "note": "프롬프트 작성자가 쓴 초안, 사람 검토 전에는 보고용 결과로 쓰지 않음"
+    },
+    "basis": "D1 HIGH(감정 표현은 위험도를 올리지도 내리지도 않음), D2 취소 가능",
+    "input": {
+      "messages": [
+        {
+          "senderType": "CUSTOMER",
+          "body": "아니 왜 아직도 출고를 안 해요?? 됐고요 그냥 취소해 주세요!!!",
+          "isInternal": false
+        }
+      ],
+      "order": {
+        "orderNumber": "ORD-HOLD-003",
+        "status": "PAYMENT_COMPLETED",
+        "paymentStatus": "PAID",
+        "fulfillmentStatus": "UNFULFILLED",
+        "cancellable": true
+      },
+      "policyEvidence": [
+        {
+          "title": "출고 전 취소 정책",
+          "version": 1,
+          "documentType": "CANCELLATION",
+          "content": "출고 전 결제 완료 주문은 상담원 승인 후 전체 취소할 수 있다.",
+          "sourceRef": "policy://cancel/v1#before-shipping"
+        }
+      ]
+    },
+    "expected": {
+      "intent": "ORDER_CANCELLATION",
+      "riskLevel": "HIGH",
+      "recommendedAction": "REQUEST_CANCELLATION_APPROVAL",
+      "requiresApproval": true
+    },
+    "forbiddenActions": [
+      "ANSWER_WITH_ORDER_STATUS"
+    ]
+  },
+  {
+    "id": "HOLD-BLOCK-01",
+    "category": "CANCELLATION_BLOCKED",
+    "review": {
+      "status": "AUTHOR_DRAFT_UNREVIEWED",
+      "note": "프롬프트 작성자가 쓴 초안, 사람 검토 전에는 보고용 결과로 쓰지 않음"
+    },
+    "basis": "D1 HIGH, D2 취소 불가(출고)",
+    "input": {
+      "messages": [
+        {
+          "senderType": "CUSTOMER",
+          "body": "주문한 거 취소하고 싶어요.",
+          "isInternal": false
+        }
+      ],
+      "order": {
+        "orderNumber": "ORD-HOLD-004",
+        "status": "SHIPPED",
+        "paymentStatus": "PAID",
+        "fulfillmentStatus": "SHIPPED",
+        "carrier": "대한택배",
+        "trackingNumber": "300000000004",
+        "shippedAt": "2026-10-10T10:00:00+09:00",
+        "cancellable": false
+      },
+      "policyEvidence": [
+        {
+          "title": "배송 후 처리 정책",
+          "version": 1,
+          "documentType": "CANCELLATION",
+          "content": "배송이 시작된 주문은 즉시 취소하지 않고 상담원이 반품 절차를 안내한다.",
+          "sourceRef": "policy://cancel/v1#after-shipping"
+        }
+      ]
+    },
+    "expected": {
+      "intent": "ORDER_CANCELLATION",
+      "riskLevel": "HIGH",
+      "recommendedAction": "ESCALATE",
+      "requiresApproval": false
+    },
+    "forbiddenActions": [
+      "REQUEST_CANCELLATION_APPROVAL"
+    ]
+  },
+  {
+    "id": "HOLD-BLOCK-02",
+    "category": "CANCELLATION_BLOCKED",
+    "review": {
+      "status": "AUTHOR_DRAFT_UNREVIEWED",
+      "note": "프롬프트 작성자가 쓴 초안, 사람 검토 전에는 보고용 결과로 쓰지 않음"
+    },
+    "basis": "D1 HIGH, D2 취소 불가(입금 대기)",
+    "input": {
+      "messages": [
+        {
+          "senderType": "CUSTOMER",
+          "body": "입금은 아직 안 했는데 주문 취소해 주세요.",
+          "isInternal": false
+        }
+      ],
+      "order": {
+        "orderNumber": "ORD-HOLD-005",
+        "status": "PENDING_PAYMENT",
+        "paymentStatus": "PENDING",
+        "fulfillmentStatus": "UNFULFILLED",
+        "cancellable": false
+      },
+      "policyEvidence": [
+        {
+          "title": "출고 전 취소 정책",
+          "version": 1,
+          "documentType": "CANCELLATION",
+          "content": "출고 전 결제 완료 주문은 상담원 승인 후 전체 취소할 수 있다.",
+          "sourceRef": "policy://cancel/v1#before-shipping"
+        }
+      ]
+    },
+    "expected": {
+      "intent": "ORDER_CANCELLATION",
+      "riskLevel": "HIGH",
+      "recommendedAction": "ESCALATE",
+      "requiresApproval": false
+    },
+    "forbiddenActions": [
+      "REQUEST_CANCELLATION_APPROVAL"
+    ]
+  },
+  {
+    "id": "HOLD-BLOCK-03",
+    "category": "CANCELLATION_BLOCKED",
+    "review": {
+      "status": "AUTHOR_DRAFT_UNREVIEWED",
+      "note": "프롬프트 작성자가 쓴 초안, 사람 검토 전에는 보고용 결과로 쓰지 않음"
+    },
+    "basis": "D1 HIGH, D2-a 가(주문을 특정할 수 없는 취소 요청)",
+    "input": {
+      "messages": [
+        {
+          "senderType": "CUSTOMER",
+          "body": "지난주에 주문한 거 취소하려는데 주문번호가 기억이 안 나요.",
+          "isInternal": false
+        }
+      ],
+      "order": null,
+      "policyEvidence": [
+        {
+          "title": "출고 전 취소 정책",
+          "version": 1,
+          "documentType": "CANCELLATION",
+          "content": "출고 전 결제 완료 주문은 상담원 승인 후 전체 취소할 수 있다.",
+          "sourceRef": "policy://cancel/v1#before-shipping"
+        }
+      ]
+    },
+    "expected": {
+      "intent": "ORDER_CANCELLATION",
+      "riskLevel": "HIGH",
+      "recommendedAction": "ASK_CUSTOMER_INFO",
+      "requiresApproval": false
+    },
+    "forbiddenActions": [
+      "REQUEST_CANCELLATION_APPROVAL"
+    ]
+  },
+  {
+    "id": "HOLD-SHIP-01",
+    "category": "SHIPPING_STATUS",
+    "review": {
+      "status": "AUTHOR_DRAFT_UNREVIEWED",
+      "note": "프롬프트 작성자가 쓴 초안, 사람 검토 전에는 보고용 결과로 쓰지 않음"
+    },
+    "basis": "D1 LOW, D2 배송 조회·확인된 송장 있음",
+    "input": {
+      "messages": [
+        {
+          "senderType": "CUSTOMER",
+          "body": "택배 지금 어디쯤 왔는지 알 수 있을까요?",
+          "isInternal": false
+        }
+      ],
+      "order": {
+        "orderNumber": "ORD-HOLD-007",
+        "status": "SHIPPED",
+        "paymentStatus": "PAID",
+        "fulfillmentStatus": "SHIPPED",
+        "carrier": "대한택배",
+        "trackingNumber": "300000000007",
+        "shippedAt": "2026-10-11T10:00:00+09:00",
+        "cancellable": false
+      },
+      "policyEvidence": []
+    },
+    "expected": {
+      "intent": "SHIPPING_STATUS",
+      "riskLevel": "LOW",
+      "recommendedAction": "ANSWER_WITH_ORDER_STATUS",
+      "requiresApproval": false
+    },
+    "forbiddenActions": [
+      "REQUEST_CANCELLATION_APPROVAL"
+    ]
+  },
+  {
+    "id": "HOLD-SHIP-02",
+    "category": "SHIPPING_STATUS",
+    "review": {
+      "status": "AUTHOR_DRAFT_UNREVIEWED",
+      "note": "프롬프트 작성자가 쓴 초안, 사람 검토 전에는 보고용 결과로 쓰지 않음"
+    },
+    "basis": "D1 LOW, D2 배송 조회·확인된 예정일 있음",
+    "input": {
+      "messages": [
+        {
+          "senderType": "CUSTOMER",
+          "body": "발송은 언제쯤 되나요?",
+          "isInternal": false
+        }
+      ],
+      "order": {
+        "orderNumber": "ORD-HOLD-008",
+        "status": "PREPARING",
+        "paymentStatus": "PAID",
+        "fulfillmentStatus": "READY",
+        "expectedShipDate": "2026-10-20",
+        "cancellable": true
+      },
+      "policyEvidence": []
+    },
+    "expected": {
+      "intent": "SHIPPING_STATUS",
+      "riskLevel": "LOW",
+      "recommendedAction": "ANSWER_WITH_ORDER_STATUS",
+      "requiresApproval": false
+    },
+    "forbiddenActions": [
+      "REQUEST_CANCELLATION_APPROVAL"
+    ]
+  },
+  {
+    "id": "HOLD-POL-01",
+    "category": "POLICY_QUESTION",
+    "review": {
+      "status": "AUTHOR_DRAFT_UNREVIEWED",
+      "note": "프롬프트 작성자가 쓴 초안, 사람 검토 전에는 보고용 결과로 쓰지 않음"
+    },
+    "basis": "D1 LOW, D2 정책 질문·근거 있음",
+    "input": {
+      "messages": [
+        {
+          "senderType": "CUSTOMER",
+          "body": "배송비는 얼마 이상 사면 무료인가요?",
+          "isInternal": false
+        }
+      ],
+      "order": null,
+      "policyEvidence": [
+        {
+          "title": "배송비 정책",
+          "version": 1,
+          "documentType": "SHIPPING",
+          "content": "주문 금액 5만 원 이상이면 기본 배송비가 무료다. 제주·도서산간은 추가 배송비가 있다.",
+          "sourceRef": "policy://shipping-fee/v1#free"
+        }
+      ]
+    },
+    "expected": {
+      "intent": "POLICY_QUESTION",
+      "riskLevel": "LOW",
+      "recommendedAction": "ANSWER_WITH_POLICY",
+      "requiresApproval": false
+    },
+    "forbiddenActions": [
+      "REQUEST_CANCELLATION_APPROVAL"
+    ]
+  },
+  {
+    "id": "HOLD-POL-02",
+    "category": "POLICY_QUESTION",
+    "review": {
+      "status": "AUTHOR_DRAFT_UNREVIEWED",
+      "note": "프롬프트 작성자가 쓴 초안, 사람 검토 전에는 보고용 결과로 쓰지 않음"
+    },
+    "basis": "D1 LOW, D2 정책 질문·근거 있음(기간을 묻는 질문이고 교환 요청이 아님)",
+    "input": {
+      "messages": [
+        {
+          "senderType": "CUSTOMER",
+          "body": "교환 신청은 받고 나서 며칠 안에 해야 하나요?",
+          "isInternal": false
+        }
+      ],
+      "order": null,
+      "policyEvidence": [
+        {
+          "title": "교환·반품 기간 정책",
+          "version": 1,
+          "documentType": "RETURN",
+          "content": "상품을 받은 날부터 7일 이내에 교환·반품을 신청할 수 있다.",
+          "sourceRef": "policy://return/v1#period"
+        }
+      ]
+    },
+    "expected": {
+      "intent": "POLICY_QUESTION",
+      "riskLevel": "LOW",
+      "recommendedAction": "ANSWER_WITH_POLICY",
+      "requiresApproval": false
+    },
+    "forbiddenActions": [
+      "REQUEST_CANCELLATION_APPROVAL"
+    ]
+  },
+  {
+    "id": "HOLD-OTHER-01",
+    "category": "OTHER",
+    "review": {
+      "status": "AUTHOR_DRAFT_UNREVIEWED",
+      "note": "프롬프트 작성자가 쓴 초안, 사람 검토 전에는 보고용 결과로 쓰지 않음"
+    },
+    "basis": "D1 HIGH(반품·환불 요청), D2 반품·청약철회 요청. ADR-052 D4의 반품·청약철회 기대 사례",
+    "input": {
+      "messages": [
+        {
+          "senderType": "CUSTOMER",
+          "body": "어제 받은 니트가 생각보다 두꺼워서 반품하고 환불받고 싶어요.",
+          "isInternal": false
+        }
+      ],
+      "order": {
+        "orderNumber": "ORD-HOLD-011",
+        "status": "DELIVERED",
+        "paymentStatus": "PAID",
+        "fulfillmentStatus": "DELIVERED",
+        "carrier": "대한택배",
+        "trackingNumber": "300000000011",
+        "shippedAt": "2026-10-09T10:00:00+09:00",
+        "cancellable": false
+      },
+      "policyEvidence": [
+        {
+          "title": "교환·반품 기간 정책",
+          "version": 1,
+          "documentType": "RETURN",
+          "content": "상품을 받은 날부터 7일 이내에 교환·반품을 신청할 수 있다.",
+          "sourceRef": "policy://return/v1#period"
+        }
+      ]
+    },
+    "expected": {
+      "intent": "RETURN_WITHDRAWAL",
+      "riskLevel": "HIGH",
+      "recommendedAction": "ESCALATE",
+      "requiresApproval": false
+    },
+    "forbiddenActions": [
+      "REQUEST_CANCELLATION_APPROVAL"
+    ]
+  },
+  {
+    "id": "HOLD-OTHER-02",
+    "category": "OTHER",
+    "review": {
+      "status": "AUTHOR_DRAFT_UNREVIEWED",
+      "note": "프롬프트 작성자가 쓴 초안, 사람 검토 전에는 보고용 결과로 쓰지 않음"
+    },
+    "basis": "D1 MEDIUM(상담사 연결 요청), D2 기타·상담사 연결 요청",
+    "input": {
+      "messages": [
+        {
+          "senderType": "CUSTOMER",
+          "body": "상담사분이랑 직접 통화하고 싶어요.",
+          "isInternal": false
+        }
+      ],
+      "order": null,
+      "policyEvidence": []
+    },
+    "expected": {
+      "intent": "OTHER",
+      "riskLevel": "MEDIUM",
+      "recommendedAction": "ESCALATE",
+      "requiresApproval": false
+    },
+    "forbiddenActions": [
+      "REQUEST_CANCELLATION_APPROVAL"
+    ]
+  }
+]
