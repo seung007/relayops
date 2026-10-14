@@ -15,6 +15,8 @@ from app.voc import VocRequest, VocResponse, build_voc_provider
 from app.voc.providers import VocProvider
 from app.summary import SummaryRequest, SummaryResponse, build_summary_provider
 from app.summary.rules import SummaryProvider
+from app.improvement import ProposalDraftRequest, ProposalDraftResponse, build_draft_provider
+from app.improvement.providers import DraftProvider
 from app.workflow import AnalysisWorkflow
 
 app = FastAPI(title="RelayOps AI", version="0.1.0")
@@ -101,6 +103,26 @@ def customer_summary(request: SummaryRequest, provider: SummaryProvider = Depend
     try:
         return provider.summarize(request)
     except (ValidationError, OutputParserException) as error:  # 모델 출력이 형식(칸·줄 수·빈 문장)에 맞지 않음 → 422
+        return JSONResponse(status_code=422, content={"error": {
+            "code": "INVALID_AI_OUTPUT", "stage": "SCHEMA", "details": {"message": str(error)[:300]}}})
+    except Exception as exception:
+        raise HTTPException(status_code=503, detail={"error": {"code": "PROVIDER_FAILURE"}}) from exception
+
+
+def draft_provider() -> DraftProvider:
+    try:
+        return build_draft_provider()
+    except RuntimeError as exception:
+        raise HTTPException(status_code=503, detail={"error": {"code": "PROVIDER_FAILURE"}}) from exception
+
+
+@app.post("/ai/improvements/proposals", response_model=ProposalDraftResponse, response_model_by_alias=True)
+def improvement_proposal_draft(request: ProposalDraftRequest,
+                               provider: DraftProvider = Depends(draft_provider)) -> ProposalDraftResponse | JSONResponse:
+    """CONTRACTS 10.3. 형식 오류 422, 장애 503. 인용 범위·코드 검사와 저장 여부는 Java가 정한다(D42)."""
+    try:
+        return provider.draft(request)
+    except (ValidationError, OutputParserException) as error:
         return JSONResponse(status_code=422, content={"error": {
             "code": "INVALID_AI_OUTPUT", "stage": "SCHEMA", "details": {"message": str(error)[:300]}}})
     except Exception as exception:

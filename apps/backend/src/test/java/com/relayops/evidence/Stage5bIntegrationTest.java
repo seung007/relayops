@@ -61,13 +61,21 @@ class Stage5bIntegrationTest {
     }
 
     @Test
-    void requiredFieldsAndPermissions_D50_P5() {
+    void requiredFieldsAndPermissions_D50_P5() throws Exception {
         assertThatThrownBy(() -> evidence.register(1, 2, JSON.readTree(vendor("")))).isInstanceOf(ApiException.class);
         assertThatThrownBy(() -> evidence.register(1, 1, JSON.readTree(vendor("").replace("\"publishedAtUnknown\":true,", ""))))
                 .isInstanceOf(ApiException.class).extracting(e -> ((ApiException) e).code()).isEqualTo("EVIDENCE_FIELD_REQUIRED");
         assertThatThrownBy(() -> evidence.register(1, 1, JSON.readTree(vendor("").replace("\"limitations\":{\"text\":\"벤더 발표\"}", "\"x\":1"))))
                 .isInstanceOf(ApiException.class).extracting(e -> ((ApiException) e).code()).isEqualTo("EVIDENCE_FIELD_REQUIRED");
-        assertThatThrownBy(() -> evidence.register(1, 1, JSON.readTree(vendor("").replace("VENDOR_CASE", "INTERNAL_METRIC"))))
+        assertThatThrownBy(() -> evidence.register(1, 1, JSON.readTree(vendor("").replace("VENDOR_CASE", "MAGAZINE"))))
                 .isInstanceOf(ApiException.class).extracting(e -> ((ApiException) e).code()).isEqualTo("EVIDENCE_TYPE_NOT_AVAILABLE");
+        // 내부 유형은 내부 참조가 필수(D50)
+        assertThatThrownBy(() -> evidence.register(1, 1, JSON.readTree("{\"type\":\"INTERNAL_METRIC\",\"title\":\"재문의율\",\"claim\":\"3%\"}")))
+                .isInstanceOf(ApiException.class).extracting(e -> ((ApiException) e).code()).isEqualTo("INTERNAL_REF_REQUIRED");
+        Map<String, Object> metric = evidence.register(1, 3, JSON.readTree("{\"type\":\"INTERNAL_METRIC\",\"title\":\"재문의율\",\"claim\":\"지난달 3%\",\"internalMetricCode\":\"M-12\"}"));
+        assertThat(metric.get("internalMetricCode")).isEqualTo("M-12");
+        assertThat(metric.get("similarities")).isNull();
+        assertThatThrownBy(() -> evidence.register(1, 1, JSON.readTree("{\"type\":\"INTERNAL_CASE\",\"title\":\"사례\",\"claim\":\"x\",\"internalConversationId\":99999}")))
+                .isInstanceOf(ApiException.class).extracting(e -> ((ApiException) e).code()).isEqualTo("INTERNAL_REF_REQUIRED");
     }
 }

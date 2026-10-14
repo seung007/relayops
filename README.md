@@ -45,6 +45,37 @@ cd ../web
 npm run build
 ```
 
+## PC 시연 모드 (Windows Docker Desktop)
+
+검토자에게 사이트를 보여 줄 때 쓴다. PC에 Java·Python(uv)을 깔지 않고 Docker Compose로 전부 띄운다(postgres·ai·backend·web·customer·기본 인증 caddy). 데이터는 합성 세계 v1(시드 20261006)뿐이다.
+
+필요한 것: Docker Desktop(Compose v2.24 이상, 실행 중), Node 22, 선택: cloudflared(외부 주소)
+
+```powershell
+# 저장소 루트에서. 비밀번호는 검토자에게 따로 알려 준다(파일·로그에 남지 않음)
+$env:DEMO_PASSWORD = "검토용-비밀번호"
+npm run demo:up          # 처음에는 이미지 빌드·세계 v1 생성·수집·의견 분석까지 10~20분
+npm run demo:down        # 컨테이너·터널 끄기(데이터는 남음)
+npm run demo:down -- --reset   # 데이터까지 지우고 처음부터
+```
+
+- 끝나면 콘솔(이 PC `http://127.0.0.1:8088`)과 고객 화면(`http://127.0.0.1:8089`) 주소, cloudflared가 있으면 외부 주소 두 개(`https://….trycloudflare.com`), 시연 고객 번호를 출력한다. 기본 인증 사용자는 `demo`.
+- 역할은 콘솔 각 화면 위 "작업자" 목록에서 고른다: 팀장(1)·상담사(2)·CS/CX 관리자(3)·기획자(4).
+- 외부 주소 없이 이 PC에서만: `npm run demo:up -- --no-tunnel`. cloudflared 설치: `winget install Cloudflare.cloudflared`.
+- 상담 분석은 Local Baseline, 고객 의견 분석은 세계 v1 정답 분석기(`world-gold`). 실제 Gemini를 부르지 않는다.
+- 검토자가 볼 화면 순서는 `docs/DEPLOYMENT.md` 11절.
+
+문제 해결
+
+| 증상 | 확인 |
+|---|---|
+| `DEMO_PASSWORD가 없어 시작하지 않습니다` | 같은 PowerShell 창에서 `$env:DEMO_PASSWORD = "…"` 뒤 다시 실행 |
+| `docker compose를 찾지 못했습니다` | Docker Desktop을 켜고 `docker compose version`이 2.24 이상인지 확인 |
+| 8088·8089 포트 사용 중 | `$env:DEMO_CONSOLE_PORT = "9088"; $env:DEMO_CUSTOMER_PORT = "9089"` 뒤 다시 실행 |
+| 이미지 빌드 중 네트워크 오류 | 회사망 프록시면 Docker Desktop 설정의 프록시를 확인하고 다시 실행(이미 받은 단계는 재사용) |
+| 외부 주소가 안 나옴 | `cloudflared --version` 확인. 없으면 위 설치 명령, 있으면 출력된 수동 명령으로 직접 연다 |
+| 화면이 비어 있음 | `docker compose -p relayops-demo logs backend` 확인. 처음부터: `npm run demo:down -- --reset` 뒤 `npm run demo:up` |
+
 ## CI/CD와 데모 서버
 
 - CI: PR과 `main` 반영마다 GitHub Actions가 Java·Python·web 검사와 Node 참조 회귀를 병렬로 실행합니다(`.github/workflows/ci.yml`).

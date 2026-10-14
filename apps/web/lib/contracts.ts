@@ -214,7 +214,7 @@ export type CustomerProfile = {
   orders: Array<{ orderId: number; orderedAt: string; status: string; items: Array<{ productName: string; quantity: number }>; canceledAt?: string; return?: { requestedAt: string; reasonCode?: string; refundedAt?: string } | null }>;
   cases: Array<{ caseId: number | null; sourceId?: number; openedAt?: string; closedAt?: string; csType?: string; resolution?: string; origin: "RELAYOPS" | "IMPORTED" }>;
   vocSources: { count: number; byType: Record<string, number> };
-  value?: { latestSnapshot: unknown; segments: string[]; vipCriteriaMet: boolean };
+  value?: { latestSnapshot: { runId: number; asOf: string; revenue: number; cost: number; contribution: number; contribution12m: number; completedOrders: number; rfm: Array<number | null> } | null; segments: string[]; vipCriteriaMet: boolean };
   issues: Array<{ issueId: number; title: string; status: string }>;
   summary: { lastRun: LastRun; result: ResultState; inputChanged?: boolean };
   syntheticData: boolean;
@@ -233,3 +233,101 @@ export type IngestionRun = {
 };
 export type SafetyFlag = { id: number; sourceId: number; sourceType: string; expression: string; spanStart: number; spanEnd: number; context: string; createdAt: string };
 export type MemberView = { id: number; displayName: string; role: string; availableForAssignment: boolean };
+
+// MVP 2~3 단계 3~5b (CONTRACTS 10.2 "단계 3~5b 응답 형식")
+export type IssueView = {
+  issueId: number; title: string; status: "CANDIDATE" | "CONFIRMED" | "REJECTED" | "CLOSED";
+  subjectType: string; attribute: string; productId: number | null; rules: string[];
+  sourceCount: number; customerCount: number; sourceBreakdown: Record<string, number>;
+  validEvidenceCount: number; hasNoEvidence: boolean; maxSeverity: string | null;
+  lastHit?: { runId: number; asOf: string; sourceCount: number; customerCount: number };
+  resolution?: IssueResolution;
+};
+export type IssueResolution = {
+  relayopsCases: number; confirmedResolved: number; resolvedRate: number | null;
+  closedCases: number; recontacts: number; recontactRate: number | null; note: string;
+};
+export type IssuePage = Page<IssueView> & { lastRun: LastRun; inputCount: number; canDecide: boolean };
+export type DetectionResult = {
+  asOf: string; preview: boolean; previewReason?: string; runId: number | null;
+  items: Array<{ subjectType: string; attribute: string; productId: number | null; rules: string[]; sourceCount: number; customerCount: number; issueId?: number; created?: boolean }>;
+};
+export type IssueEvidence = { observationId: number; sourceId: number; sourceType: string; quote: string; masked: boolean; occurredAt: string; severity: string | null; valid: boolean };
+export type GroupSummary = { count: number; valueRunId: number | null; segmentShares: Record<string, number>; observedValueSum: number | null; observedValueMedian: number | null };
+export type ImpactView = {
+  impactAnalysisId: number; issueId: number; asOf: string; drivers: string[]; expectedEffect: string; verificationMetricCode: string;
+  businessImpact: "HYPOTHESIS";
+  comparison: { complainants: GroupSummary; exposed: GroupSummary; window: { from: string; to: string } | null; fixedNote: string };
+};
+export type ProposalContent = {
+  problem: string; scope: string; rootCauseHypothesis: string; proposedAction: string; ltvDrivers: string[];
+  businessImpactHypothesis: string; metricCode: string; evidenceIds?: number[];
+};
+export type ProposalRevision = ProposalContent & { revisionId: number; number: number; origin: "HUMAN" | "AI"; impactAnalysisId: number | null; createdAt: string };
+export type ProposalView = {
+  proposalId: number; issueId: number; status: "DRAFT" | "APPROVED" | "REJECTED"; supersedesProposalId: number | null;
+  approvalRequested: boolean; revisionId: number; revisionCount: number; problem: string; ltvDrivers: string[];
+  businessImpactHypothesis: string; metricCode: string; impactAnalysisId: number | null; actionId: number | null;
+  revisions?: ProposalRevision[]; decidedAt?: string | null; decisionReason?: string | null;
+};
+export type ActionView = {
+  actionId: number; proposalId: number; status: string; ownerId: number; primaryTarget: string; secondaryTargets: string[];
+  metricCode: string; periodDays: number; measureFrom: string; problem?: string; issueTitle?: string;
+  evidenceCorrectedAfterApproval?: { count: number; latestAt: string };
+  policyReviewNeeded?: boolean; supportAnalysisEvaluationTarget?: boolean; hasOutcome?: boolean;
+};
+export type ReportView = {
+  title: string; proposalId: number; revisionNumber: number; approvedAt: string; approvedBy: string;
+  recipients: Array<{ target: string; role: "PRIMARY" | "SECONDARY"; recipient: { department?: string; owner?: string } }>;
+  syntheticData: boolean;
+  decision: { owner: string; measureFrom: string; periodDays: number; primaryTarget: string; secondaryTargets: string[] };
+  observed: { sourceCount: number; from: string | null; to: string | null };
+  excerpts: Array<{ observationId: number; sourceType: string; quote: string; masked: boolean; correctedAfterApproval: boolean }>;
+  impactAnalysis: { id: number; asOf: string; newerExists: boolean } | null;
+  comparison: Partial<ImpactView["comparison"]> & { fixedNote: string };
+  hypothesis: string; proposedAction: string; businessImpactHypothesis: string; ltvDrivers: string[];
+  evidence: EvidenceItem[];
+  metric: { code: string; baseline: { from: string; to: string }; measurement: { from: string; to: string }; maturationDays: number };
+};
+export type InboxItem = { deliveryId: number; proposalId: number; revisionId: number; format: string; deliveredAt: string; problem: string };
+export type ValueLatest = { lastRun: { runId: number; asOf: string; createdAt: string } | null; result: { state: "NONE" | "HAS_RESULT"; customerCount?: number; costMissingOrders?: number; valueVersion?: string; segmentVersion?: string; segments?: Record<string, number> } };
+export type ValueSnapshot = { customerId: number; revenue: number; cost: number; contribution: number; contribution12m: number; completedOrders: number; costMissingOrders: number; rfm: Record<string, string>; segments: string[] };
+export type FourCell = { text: string; status: "UNVERIFIED" | "VERIFIED" };
+export type EvidenceItem = {
+  evidenceId: number; type: string; title: string; url: string | null; collectedAt: string | null; publishedAt: string | null; publishedAtUnknown: boolean;
+  claim: string; applicability: string | null; similarities: FourCell | null; differences: FourCell | null; sideEffects: FourCell | null; limitations: FourCell | null;
+  internalConversationId?: number | null; internalMetricCode?: string | null; policyVersionId?: number | null;
+};
+export type EvaluationObservation = { quote: string; subjectType: string; attribute: string; polarity: string };
+export type EvaluationCandidate = {
+  candidateId: number; sourceId: number; reason: "CORRECTION" | "HUMAN_ADDITION" | "AI_EVALUATION_ACTION"; actionId: number | null; createdAt: string;
+  maskedText: string; observations: EvaluationObservation[]; decision: { decision: string; reason: string | null } | null;
+};
+export type EvaluationSet = { label: string; itemCount: number; createdAt: string };
+export const ltvDriverLabel: Record<string, string> = {
+  RETENTION: "재구매 유지", PURCHASE_FREQUENCY: "구매 빈도", AOV: "객단가", CONTRIBUTION_MARGIN: "공헌이익률", SERVICE_COST: "상담 비용",
+};
+export const metricLabel: Record<string, string> = {
+  ISSUE_SOURCES_PER_1000_ORDERS: "주문 1000건당 문제 원천 수", PRODUCT_RETURN_RATE: "상품 반품률", ISSUE_SUPPORT_CASE_RATE: "문제 관련 상담 비율",
+};
+export const targetLabel: Record<string, string> = {
+  PRODUCT: "상품", LOGISTICS: "물류", SERVICE_PROCESS: "서비스 절차", SUPPORT_POLICY: "상담 정책", AI_EVALUATION: "AI 평가",
+};
+export const segmentLabel: Record<string, string> = { HIGH_VALUE: "고가치", AT_RISK: "이탈 위험", NEW: "신규", REGULAR: "일반" };
+export type CommentView = { commentId: number; targetType: "ISSUE" | "PROPOSAL" | "ACTION"; body: string; author: string; authorRole: string; onBehalfOfTarget: string | null; createdAt: string };
+export type Recalculation = { runId: number; asOf: string; cutoff: string; same: boolean; items: Array<{ subjectType: string; attribute: string; productId: number | null; rules: string[]; same: boolean }> };
+export type OutcomeView = {
+  outcomeId: number; actionId: number; asOf: string; metricCode: string; maturationDays: number;
+  baseline: { from: string; to: string; numerator: number; denominator: number; value: number; unlinkedRatio: number | string };
+  result: { from: string; to: string; numerator: number; denominator: number; value: number; unlinkedRatio: number | string };
+  externalFactors: string; limitations: string; interpretation: string; fixedNote: string; syntheticData: boolean;
+};
+export type LineageView = {
+  from: string; id: number; masked: boolean;
+  outcomes: Array<{ outcomeId: number; actionId: number; asOf: string }>; actions: Array<{ actionId: number; proposalId: number; status: string }>;
+  proposals: Array<{ proposalId: number; issueId: number; status: string }>; issues: Array<{ issueId: number; title: string; status: string }>;
+  observations: Array<{ observationId: number; sourceId: number; issueId: number; quote: string }>;
+  sources: Array<{ sourceId: number; sourceType: string; occurredAt: string; orderId: number | null; sourceRecordId: number | null }>;
+  sourceRecords: Array<{ recordId: number; sourceSystem: string; sourceCustomerId: string }>; orders: Array<{ orderId: number; orderNumber: string }>;
+};
+export type DraftRun = { runId: number; status: "SUCCEEDED" | "FAILED"; failureReason: string | null; provider: string | null; promptVersion: string | null; proposalId: number | null; createdAt: string };

@@ -32,13 +32,15 @@ public class IssueService {
     private final CdpService cdp;
     private final VocAxes axes;
     private final ObjectMapper json;
+    private final VocService voc;
 
-    public IssueService(JdbcTemplate db, TransactionTemplate tx, CdpService cdp, VocAxes axes, ObjectMapper json) {
+    public IssueService(JdbcTemplate db, TransactionTemplate tx, CdpService cdp, VocAxes axes, ObjectMapper json, VocService voc) {
         this.db = db;
         this.tx = tx;
         this.cdp = cdp;
         this.axes = axes;
         this.json = json;
+        this.voc = voc;
     }
 
     /** 규칙 설정(D29). */
@@ -123,12 +125,109 @@ public class IssueService {
         });
     }
 
+    /**
+     * 과거 탐지 실행의 재계산(D30, AC-VOC-23): 그 실행의 asOf·기록 시점·규칙 설정으로 다시 판정해 저장된 결과와 비교한다.
+     * 읽기 전용이며 Issue·링크를 바꾸지 않는다. 그 사이 교정·새 원천이 있어도 기록 시점 이후 것은 보지 않는다.
+     */
+    public Map<String, Object> recalculate(long org, long actorId, long runId) {
+        requireDecider(member(org, actorId), "재계산");
+        List<Map<String, Object>> runs = db.queryForList("SELECT as_of, cutoff, rule_settings::text AS rules FROM issue_detection_runs WHERE organization_id=? AND id=?", org, runId);
+        if (runs.isEmpty()) throw new ApiException(HttpStatus.NOT_FOUND, "NOT_FOUND", "탐지 실행을 찾을 수 없습니다.");
+        Instant asOf = ((Timestamp) runs.get(0).get("as_of")).toInstant();
+        Instant cutoff = ((Timestamp) runs.get(0).get("cutoff")).toInstant();
+        Rules rules;
+        try {
+            rules = json.readValue((String) runs.get(0).get("rules"), Rules.class);
+        } catch (Exception e) {
+            throw new IllegalStateException(e);
+        }
+        Map<Key, Map<String, Object>> stored = new HashMap<>();
+        db.query("""
+                SELECT i.subject_type, i.attribute, i.product_id, h.rules, h.source_count, h.customer_count FROM issue_detection_hits h
+                JOIN issues i ON i.id=h.issue_id WHERE h.organization_id=? AND h.run_id=?""", rs -> {
+            long p = rs.getLong(3);
+            Long product = rs.wasNull() ? null : p;
+            Key key = new Key(rs.getString(1), rs.getString(2), product);
+            stored.put(key, Map.of("rules", List.of((String[]) rs.getArray(4).getArray()), "sourceCount", rs.getInt(5), "customerCount", rs.getInt(6)));
+        }, org, runId);
+        List<Map<String, Object>> items = new ArrayList<>();
+        boolean same = true;
+        Set<Key> seen = new HashSet<>();
+        for (Hit hit : evaluate(org, asOf, cutoff, rules)) {
+            seen.add(hit.key());
+            Map<String, Object> original = stored.get(hit.key());
+            boolean equal = original != null && original.get("rules").equals(hit.rules())
+                    && original.get("sourceCount").equals(hit.sources()) && original.get("customerCount").equals(hit.customers());
+            same &= equal;
+            Map<String, Object> item = new LinkedHashMap<>();
+            item.put("subjectType", hit.key().subject());
+            item.put("attribute", hit.key().attribute());
+            item.put("productId", hit.key().productId());
+            item.put("rules", hit.rules());
+            item.put("sourceCount", hit.sources());
+            item.put("customerCount", hit.customers());
+            item.put("original", original);
+            item.put("same", equal);
+            items.add(item);
+        }
+        for (var e : stored.entrySet()) {
+            if (seen.contains(e.getKey())) continue;
+            same = false;
+            Map<String, Object> item = new LinkedHashMap<>();
+            item.put("subjectType", e.getKey().subject());
+            item.put("attribute", e.getKey().attribute());
+            item.put("productId", e.getKey().productId());
+            item.put("rules", List.of());
+            item.put("original", e.getValue());
+            item.put("same", false);
+            items.add(item);
+        }
+        Map<String, Object> view = new LinkedHashMap<>();
+        view.put("runId", runId);
+        view.put("asOf", asOf.toString());
+        view.put("cutoff", cutoff.toString());
+        view.put("same", same);
+        view.put("items", items);
+        return view;
+    }
+
+    /**
+     * D32 지표: 근거 중 RelayOps 상담(Case) 원천의 고객 해결 확인 비율과 "관련 재문의"(고객이 그 종료 Case에서 이어 연 새 Case, 종료 뒤 7일 안) 비율.
+     * M-12(사람이 같은 문제를 확인한 비율)와 다른 값이다.
+     */
+    Map<String, Object> resolution(long org, long issueId) {
+        Map<String, Object> r = db.queryForMap("""
+                WITH cases AS (
+                  SELECT DISTINCT c.id, c.status, c.resolution_outcome,
+                         (SELECT max(h.created_at) FROM conversation_status_history h WHERE h.conversation_id=c.id AND h.to_status='CLOSED') AS closed_at
+                  FROM issue_observation_links l JOIN voc_sources s ON s.id=l.source_id
+                  JOIN conversations c ON c.id=s.conversation_id AND c.organization_id=s.organization_id
+                  WHERE l.organization_id=? AND l.issue_id=?)
+                SELECT count(*) AS total,
+                       count(*) FILTER (WHERE status='CLOSED') AS closed,
+                       count(*) FILTER (WHERE resolution_outcome='CONFIRMED_RESOLVED') AS confirmed,
+                       count(*) FILTER (WHERE status='CLOSED' AND EXISTS (SELECT 1 FROM conversations n WHERE n.related_conversation_id=cases.id
+                                        AND n.created_at <= cases.closed_at + interval '7 days')) AS recontacts
+                FROM cases""", org, issueId);
+        int total = ((Number) r.get("total")).intValue(), closed = ((Number) r.get("closed")).intValue();
+        int confirmed = ((Number) r.get("confirmed")).intValue(), recontacts = ((Number) r.get("recontacts")).intValue();
+        Map<String, Object> v = new LinkedHashMap<>();
+        v.put("relayopsCases", total);
+        v.put("closedCases", closed);
+        v.put("confirmedResolved", confirmed);
+        v.put("resolvedRate", closed == 0 ? null : Math.round(confirmed * 1000.0 / closed) / 1000.0);
+        v.put("recontacts", recontacts);
+        v.put("recontactRate", closed == 0 ? null : Math.round(recontacts * 1000.0 / closed) / 1000.0);
+        v.put("note", "사람이 같은 문제를 확인한 비율(M-12)과 다른 값");
+        return v;
+    }
+
     /** 규칙 판정(결정론). 저장하지 않는다. */
     List<Hit> evaluate(long org, Instant asOf, Instant cutoff, Rules rules) {
         Instant from = asOf.minus(Duration.ofDays(Math.max(rules.productRepeatDays(),
                 Math.max(rules.window() + rules.baselineWeeks() * 7L, rules.surgeDays() + rules.surgeCompareWeeks() * 7L))));
         List<Evidence> all = load(org, from, asOf, cutoff);
-        Map<Key, Instant> decided = decidedKeys(org);
+        Map<Key, Instant> decided = decidedKeys(org, cutoff);
         Map<Key, List<Evidence>> byKey = new TreeMap<>(Comparator.comparing(Key::subject).thenComparing(Key::attribute)
                 .thenComparing(k -> k.productId() == null ? -1L : k.productId()));
         for (Evidence e : all) {
@@ -227,23 +326,29 @@ public class IssueService {
             VocAxes.Axis axis = axes.axis(subject, attribute);
             int base = negative && axis != null && axis.defaultSeverity() != null ? VocAxes.SEVERITIES.indexOf(axis.defaultSeverity()) : 0;
             boolean raisedHigh = rank >= VocAxes.SEVERITIES.indexOf("HIGH") && rank > base;
-            long productId = rs.getLong("product_id");
+            long productValue = rs.getLong("product_id");
+            Long productId = rs.wasNull() ? null : productValue; // wasNull은 바로 앞에 읽은 열 기준이라 곧바로 확인한다
             out.add(new Evidence(rs.getLong("id"), rs.getLong("source_id"), rs.getTimestamp("occurred_at").toInstant(), subject, attribute,
-                    rs.wasNull() ? null : productId, rs.getLong("canonical"), severity, raisedHigh, "CRITICAL".equals(severity)));
+                    productId, rs.getLong("canonical"), severity, raisedHigh, "CRITICAL".equals(severity)));
         }, org, Timestamp.from(from), Timestamp.from(asOf), Timestamp.from(cutoff));
         return out;
     }
 
-    private Map<Key, Instant> decidedKeys(long org) {
+    /** 기록 시점(cutoff)에 반려·종결 상태였던 키와 그 결정 기준 시각(D30). 과거 실행 재계산은 그 cutoff로 되돌려 읽는다. */
+    private Map<Key, Instant> decidedKeys(long org, Instant cutoff) {
         Map<Key, Instant> out = new HashMap<>();
         db.query("""
-                SELECT i.subject_type, i.attribute, i.product_id, max(h.decided_as_of) FROM issues i
-                JOIN issue_status_history h ON h.issue_id=i.id AND h.organization_id=i.organization_id
-                WHERE i.organization_id=? AND i.status IN ('REJECTED','CLOSED') AND h.to_status IN ('REJECTED','CLOSED')
-                GROUP BY 1,2,3""", rs -> {
+                SELECT i.subject_type, i.attribute, i.product_id, h.to_status, h.decided_as_of FROM issues i
+                JOIN LATERAL (SELECT x.to_status, x.decided_as_of FROM issue_status_history x
+                              WHERE x.issue_id=i.id AND x.organization_id=i.organization_id AND x.created_at <= ?
+                              ORDER BY x.id DESC LIMIT 1) h ON TRUE
+                WHERE i.organization_id=? AND h.to_status IN ('REJECTED','CLOSED')""", rs -> {
             long p = rs.getLong(3);
-            out.put(new Key(rs.getString(1), rs.getString(2), rs.wasNull() ? null : p), rs.getTimestamp(4).toInstant());
-        }, org);
+            Long product = rs.wasNull() ? null : p;
+            Key key = new Key(rs.getString(1), rs.getString(2), product);
+            Instant at = rs.getTimestamp(5).toInstant();
+            out.merge(key, at, (x, y) -> x.isAfter(y) ? x : y);
+        }, Timestamp.from(cutoff), org);
         return out;
     }
 
@@ -317,19 +422,60 @@ public class IssueService {
         return n == null ? 0 : n;
     }
 
-    public Map<String, Object> list(long org, long actorId, Integer page, Integer size) {
-        member(org, actorId);
+    /** 목록(출력물 설계 1.3): 상태(후보→확정→반려·종결), 최고 심각도 내림차순, 원천 수 내림차순, id. 기본은 열린 Issue만. */
+    public Map<String, Object> list(long org, long actorId, String status, Integer page, Integer size) {
+        Actor actor = member(org, actorId);
         int p = page == null || page < 0 ? 0 : page, s = size == null || size < 1 || size > 100 ? 20 : size;
+        boolean all = "ALL".equals(status);
+        String where = all ? "" : " AND i.status IN ('CANDIDATE','CONFIRMED')";
         List<Map<String, Object>> items = new ArrayList<>();
         for (Long id : db.queryForList("""
-                SELECT i.id FROM issues i WHERE i.organization_id=?
-                ORDER BY CASE i.status WHEN 'CANDIDATE' THEN 0 WHEN 'CONFIRMED' THEN 1 ELSE 2 END,
+                SELECT i.id FROM issues i WHERE i.organization_id=?""" + where + """
+                 ORDER BY CASE i.status WHEN 'CANDIDATE' THEN 0 WHEN 'CONFIRMED' THEN 1 ELSE 2 END,
+                         (SELECT max(array_position(ARRAY['NONE','LOW','MEDIUM','HIGH','CRITICAL']::varchar[], ax.severity))
+                          FROM issue_observation_links l JOIN voc_observation_axes ax ON ax.observation_id=l.observation_id
+                          WHERE l.issue_id=i.id) DESC NULLS LAST,
                          (SELECT count(DISTINCT source_id) FROM issue_observation_links l WHERE l.issue_id=i.id) DESC, i.id
                 LIMIT ? OFFSET ?""", Long.class, org, s, p * s)) {
             items.add(detail(org, id));
         }
-        Integer total = db.queryForObject("SELECT count(*) FROM issues WHERE organization_id=?", Integer.class, org);
-        return Map.of("items", items, "page", p, "size", s, "total", total == null ? 0 : total);
+        Integer total = db.queryForObject("SELECT count(*) FROM issues i WHERE i.organization_id=?" + where, Integer.class, org);
+        Map<String, Object> view = new LinkedHashMap<>();
+        view.put("items", items);
+        view.put("page", p);
+        view.put("size", s);
+        view.put("total", total == null ? 0 : total);
+        List<Map<String, Object>> runs = db.queryForList("SELECT id, as_of, created_at, result FROM issue_detection_runs WHERE organization_id=? ORDER BY id DESC LIMIT 1", org);
+        view.put("lastRun", runs.isEmpty() ? null : Map.of("id", runs.get(0).get("id"),
+                "asOf", ((Timestamp) runs.get(0).get("as_of")).toInstant().toString(), "status", "SUCCEEDED",
+                "finishedAt", ((Timestamp) runs.get(0).get("created_at")).toInstant().toString()));
+        view.put("inputCount", db.queryForObject("SELECT count(*) FROM voc_observations WHERE organization_id=?", Integer.class, org));
+        view.put("canDecide", actor.isManager() || actor.role() == Actor.Role.CX_MANAGER);
+        return view;
+    }
+
+    /** 상세의 근거 원천 목록(출력물 설계 S3). 기획자에게는 가린 발췌(10.4). 교정으로 빠진 조각도 보여 주고 표시한다. */
+    public Map<String, Object> evidence(long org, long actorId, long issueId) {
+        Actor actor = member(org, actorId);
+        get(org, actorId, issueId);
+        boolean masked = actor.role() == Actor.Role.PLANNER;
+        List<Map<String, Object>> items = db.query("SELECT cv.id, cv.source_id, cv.source_type, cv.quote, cv.occurred_at, cv.dismissed, cv.severity,"
+                + " cv.subject_type, cv.attribute, (cv.subject_type=i.subject_type AND cv.attribute=i.attribute) AS key_match FROM ("
+                + VocService.CURRENT_VALUES + ") cv JOIN issue_observation_links l ON l.observation_id=cv.id AND l.organization_id=cv.organization_id"
+                + " JOIN issues i ON i.id=l.issue_id WHERE l.organization_id=? AND l.issue_id=? ORDER BY cv.occurred_at DESC, cv.id", (rs, n) -> {
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("observationId", rs.getLong(1));
+            m.put("sourceId", rs.getLong(2));
+            m.put("sourceType", rs.getString(3));
+            String quote = rs.getString(4);
+            m.put("quote", masked ? voc.maskText(org, rs.getLong(2), quote) : quote);
+            m.put("masked", masked);
+            m.put("occurredAt", rs.getTimestamp(5).toInstant().toString());
+            m.put("severity", rs.getString(7));
+            m.put("valid", !rs.getBoolean(6) && rs.getBoolean(10));
+            return m;
+        }, org, issueId);
+        return Map.of("items", items, "total", items.size());
     }
 
     public Map<String, Object> get(long org, long actorId, long issueId) {
@@ -348,6 +494,7 @@ public class IssueService {
         view.put("subjectType", row.get("subject_type"));
         view.put("attribute", row.get("attribute"));
         view.put("productId", row.get("product_id"));
+        view.put("rules", row.get("rules") == null ? List.of() : List.of((String[]) arr(row.get("rules"))));
         Map<String, Object> metrics = db.queryForMap("""
                 SELECT count(DISTINCT l.source_id) AS sources,
                        count(DISTINCT COALESCE((SELECT a.canonical_customer_id FROM customer_aliases a WHERE a.organization_id=s.organization_id
@@ -360,10 +507,31 @@ public class IssueService {
                 SELECT s.source_type, count(DISTINCT s.id) FROM issue_observation_links l JOIN voc_sources s ON s.id=l.source_id
                 WHERE l.organization_id=? AND l.issue_id=? GROUP BY 1 ORDER BY 1""", rs -> { byType.put(rs.getString(1), rs.getLong(2)); }, org, issueId);
         view.put("sourceBreakdown", byType);
+        view.put("maxSeverity", db.query("""
+                SELECT ax.severity FROM issue_observation_links l JOIN voc_observation_axes ax ON ax.observation_id=l.observation_id
+                WHERE l.organization_id=? AND l.issue_id=? ORDER BY array_position(ARRAY['NONE','LOW','MEDIUM','HIGH','CRITICAL']::varchar[], ax.severity) DESC LIMIT 1""",
+                rs -> rs.next() ? rs.getString(1) : null, org, issueId));
+        List<Map<String, Object>> hit = db.queryForList("""
+                SELECT h.run_id, r.as_of, h.rules, h.source_count, h.customer_count FROM issue_detection_hits h JOIN issue_detection_runs r ON r.id=h.run_id
+                WHERE h.organization_id=? AND h.issue_id=? ORDER BY h.id DESC LIMIT 1""", org, issueId);
+        if (!hit.isEmpty()) {
+            Map<String, Object> h = hit.get(0);
+            view.put("lastHit", Map.of("runId", h.get("run_id"), "asOf", ((Timestamp) h.get("as_of")).toInstant().toString(),
+                    "sourceCount", h.get("source_count"), "customerCount", h.get("customer_count")));
+        }
+        view.put("resolution", resolution(org, issueId));
         int valid = validEvidence(org, issueId);
         view.put("validEvidenceCount", valid);
         view.put("hasNoEvidence", valid == 0);
         return view;
+    }
+
+    private static Object arr(Object sqlArray) {
+        try {
+            return ((java.sql.Array) sqlArray).getArray();
+        } catch (java.sql.SQLException e) {
+            throw new IllegalStateException(e);
+        }
     }
 
     private Actor member(long org, long actorId) {

@@ -11,15 +11,49 @@ import java.util.Map;
 @RequestMapping("/api/console")
 public class ImprovementController {
     private final ImprovementService service;
+    private final com.relayops.improvement.OutcomeService outcomes;
+    private final com.relayops.improvement.LineageService lineage;
 
-    public ImprovementController(ImprovementService service) {
+    public ImprovementController(ImprovementService service, com.relayops.improvement.OutcomeService outcomes, com.relayops.improvement.LineageService lineage) {
         this.service = service;
+        this.outcomes = outcomes;
+        this.lineage = lineage;
+    }
+
+    record OutcomeRequest(String asOf, String externalFactors, String limitations) {}
+
+    @PostMapping("/issues/{id}/proposal-drafts")
+    Map<String, Object> draft(@RequestHeader("X-Organization-Id") long org, @RequestHeader("X-Actor-Id") long actor, @PathVariable long id) {
+        return service.draft(org, actor, id);
+    }
+
+    @GetMapping("/issues/{id}/proposal-drafts")
+    Map<String, Object> draftRuns(@RequestHeader("X-Organization-Id") long org, @RequestHeader("X-Actor-Id") long actor, @PathVariable long id) {
+        return service.draftRuns(org, actor, id);
+    }
+
+    @PostMapping("/improvement-actions/{id}/outcome")
+    Map<String, Object> outcome(@RequestHeader("X-Organization-Id") long org, @RequestHeader("X-Actor-Id") long actor, @PathVariable long id,
+                                @RequestBody OutcomeRequest b) {
+        return outcomes.record(org, actor, id, b.asOf(), b.externalFactors(), b.limitations());
+    }
+
+    @GetMapping("/improvement-actions/{id}/outcome")
+    Map<String, Object> latestOutcome(@RequestHeader("X-Organization-Id") long org, @RequestHeader("X-Actor-Id") long actor, @PathVariable long id) {
+        Map<String, Object> v = outcomes.latestFor(org, id);
+        return v == null ? Map.of("state", "NONE") : v;
+    }
+
+    @GetMapping("/lineage")
+    Map<String, Object> lineage(@RequestHeader("X-Organization-Id") long org, @RequestHeader("X-Actor-Id") long actor,
+                                @RequestParam String from, @RequestParam long id) {
+        return lineage.lineage(org, actor, from, id);
     }
 
     record ImpactRequest(String asOf, List<String> drivers, String expectedEffect, String verificationMetricCode) {}
 
     record ProposalRequest(String problem, String scope, String rootCauseHypothesis, String proposedAction, List<String> ltvDrivers,
-                           String businessImpactHypothesis, String metricCode, Long impactAnalysisId, Long supersedesProposalId) {
+                           String businessImpactHypothesis, String metricCode, Long impactAnalysisId, Long supersedesProposalId, List<Long> evidenceIds) {
         ImprovementService.Content content() {
             return new ImprovementService.Content(problem, scope, rootCauseHypothesis, proposedAction, ltvDrivers, businessImpactHypothesis, metricCode);
         }
@@ -37,16 +71,42 @@ public class ImprovementController {
         return service.impact(org, actor, id, b.asOf(), b.drivers(), b.expectedEffect(), b.verificationMetricCode());
     }
 
+    @GetMapping("/issues/{id}/impacts")
+    Map<String, Object> impacts(@RequestHeader("X-Organization-Id") long org, @RequestHeader("X-Actor-Id") long actor, @PathVariable long id) {
+        return service.impacts(org, actor, id);
+    }
+
+    @GetMapping("/issues/{id}/proposals")
+    Map<String, Object> proposals(@RequestHeader("X-Organization-Id") long org, @RequestHeader("X-Actor-Id") long actor, @PathVariable long id) {
+        return service.proposals(org, actor, id);
+    }
+
+    @GetMapping("/proposals/{id}")
+    Map<String, Object> proposal(@RequestHeader("X-Organization-Id") long org, @RequestHeader("X-Actor-Id") long actor, @PathVariable long id) {
+        return service.proposal(org, actor, id);
+    }
+
+    @GetMapping("/proposals/{id}/report")
+    Map<String, Object> report(@RequestHeader("X-Organization-Id") long org, @RequestHeader("X-Actor-Id") long actor, @PathVariable long id) {
+        return service.report(org, actor, id);
+    }
+
+    @GetMapping("/improvement-actions")
+    Map<String, Object> actions(@RequestHeader("X-Organization-Id") long org, @RequestHeader("X-Actor-Id") long actor,
+                                @RequestParam(required = false) Boolean includeDone) {
+        return service.actions(org, actor, Boolean.TRUE.equals(includeDone));
+    }
+
     @PostMapping("/issues/{id}/proposals")
     Map<String, Object> propose(@RequestHeader("X-Organization-Id") long org, @RequestHeader("X-Actor-Id") long actor, @PathVariable long id,
                                 @RequestBody ProposalRequest b) {
-        return service.propose(org, actor, id, b.content(), b.impactAnalysisId(), b.supersedesProposalId());
+        return service.propose(org, actor, id, b.content(), b.impactAnalysisId(), b.supersedesProposalId(), b.evidenceIds());
     }
 
     @PostMapping("/proposals/{id}/revisions")
     Map<String, Object> revise(@RequestHeader("X-Organization-Id") long org, @RequestHeader("X-Actor-Id") long actor, @PathVariable long id,
                                @RequestBody ProposalRequest b) {
-        return service.revise(org, actor, id, b.content(), b.impactAnalysisId());
+        return service.revise(org, actor, id, b.content(), b.impactAnalysisId(), b.evidenceIds());
     }
 
     @PostMapping("/proposals/{id}/approval-requests")

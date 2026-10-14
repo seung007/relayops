@@ -256,6 +256,55 @@ class Stage2IntegrationTest {
         assertThatThrownBy(() -> summaries.run(1, 1, customer, "2999-01-01T00:00:00Z")).isInstanceOf(ApiException.class);
     }
 
+    @Test
+    void summaryInputIsCappedAtTwentyCasesAndSixtyObservationsNewestFirst() throws IOException {
+        StringBuilder reviews = new StringBuilder();
+        for (int r = 0; r < 7; r++) {
+            StringBuilder text = new StringBuilder();
+            for (int w = 0; w < 9; w++) text.append(w == 0 ? "" : " ").append("포장").append(r).append(w);
+            reviews.append(r == 0 ? "" : ",").append("""
+                    {"sourceReviewId":"cap-r-%d","sku":"F-1","sourceCustomerId":"cap-1","rating":2,"text":"%s","writtenAt":"2026-02-%02dT10:00:00+09:00"}"""
+                    .formatted(r, text, r + 1));
+        }
+        ingest("""
+                {"sourceSystem":"COMMERCE","batchKey":"cap","products":[{"sku":"F-1","name":"과자 세트","category":"FOOD"}],
+                 "customers":[{"sourceCustomerId":"cap-1","recordKind":"MEMBER","displayName":"이상한","email":"cap@example.com"}],
+                 "reviews":[%s]}""".formatted(reviews));
+        long customer = db.queryForObject("SELECT customer_id FROM voc_sources WHERE source_record_id='review:cap-r-0'", Long.class);
+        for (long source : db.queryForList("SELECT id FROM voc_sources WHERE source_record_id LIKE 'review:cap-r-%' ORDER BY id", Long.class)) {
+            String text = db.queryForObject("SELECT original_text FROM voc_sources WHERE id=?", String.class, source);
+            vocAnswer = request -> {
+                ObjectNode body = JSON.createObjectNode().put("provider", "fake").put("model", "fake").put("promptVersion", "fake").put("taxonomyVersion", "voc-taxonomy-v1");
+                ArrayNode list = body.putArray("observations");
+                for (String word : text.split(" ")) {
+                    int start = text.indexOf(word);
+                    list.addObject().put("spanStart", start).put("spanEnd", start + word.length()).put("quote", word)
+                            .put("subjectType", "PACKAGING").put("attribute", "DAMAGE").put("polarity", "NEGATIVE");
+                }
+                return body;
+            };
+            voc.extractSource(1, 1, source);
+        }
+        assertThat(db.queryForObject("SELECT count(*) FROM voc_observations", Integer.class)).isEqualTo(63);
+        for (int c = 0; c < 22; c++) {
+            long caseId = db.queryForObject("""
+                    INSERT INTO conversations(organization_id, customer_id, subject, status, resolution_outcome)
+                    VALUES (1, ?, ?, 'CLOSED', 'CONFIRMED_RESOLVED') RETURNING id""", Long.class, customer, "문의 " + c);
+            db.update("INSERT INTO conversation_status_history(organization_id, conversation_id, from_status, to_status, reason, actor_type, created_at) VALUES (1,?,'RESOLVED','CLOSED','종료','SYSTEM',?::timestamptz)",
+                    caseId, "2026-02-%02dT00:00:00Z".formatted(c + 1));
+        }
+        summaryAnswer = request -> line("case:1");
+        summaries.run(1, 3, customer, "2026-03-01T00:00:00+09:00");
+        Map<String, Object> sent = summaryRequests.get(summaryRequests.size() - 1);
+        List<?> cases = (List<?>) sent.get("cases"), observations = (List<?>) sent.get("observations");
+        assertThat(cases).as("Case 상한 20").hasSize(20);
+        assertThat(observations).as("조각 상한 60").hasSize(60);
+        assertThat(((Map<?, ?>) cases.get(0)).get("closedAt").toString()).as("최근 종료 먼저").startsWith("2026-02-22");
+        assertThat(((Map<?, ?>) cases.get(cases.size() - 1)).get("closedAt").toString()).as("오래된 2건이 빠짐").startsWith("2026-02-03");
+        assertThat(observations).extracting(o -> ((Map<?, ?>) o).get("quote").toString()).as("가장 오래된 원천의 조각 3개가 빠짐")
+                .doesNotContain("포장00", "포장01", "포장02");
+    }
+
     static JsonNode line(String citation) {
         ObjectNode body = JSON.createObjectNode().put("provider", "fake").put("model", "fake").put("promptVersion", "fake");
         for (String field : List.of("situation", "needs", "problems", "actions", "outcomes")) body.putArray(field);

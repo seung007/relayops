@@ -4,6 +4,57 @@
 
 ## Unreleased
 
+### 단계 6 전체 시험 (2026-10-15, 순서 6)
+
+- 새 자동 시험: AC-VOC-10(상품·물류 과제 완료가 상담 정책·AI 평가를 바꾸지 않음), AC-VOC-29(사전 표현이 있는 중립 조각도 CRITICAL), AC-VOC-31(사전에 없는 표현은 AI 심각도 제안이 있을 때만 후보), 상품 미상 묶음(고위험만), 식별 반대 근거 (a)(b), 고객 누적 요약 입력 상한(Case 20·조각 60), AT_RISK 60일·HIGH_VALUE 동점 경계. AC-VOC-01~36(12 제외) 대응 시험 표를 AI_HANDOFF에.
+- 세계 v1 미니 블렌더(I1) 시연 흐름 브라우저 E2E `scripts/e2e-world-i1-ui.py`(`--seed`로 수집·world-gold 분석).
+- 수정: 탐지에서 상품 미상 원천이 상품 0으로 묶이던 오류(`ResultSet.wasNull`을 다른 열 뒤에 확인), 결과 보고에서 주문 미연결 비율 0이 "-"로 보이던 표시.
+- `e2e-improve-ui.py`: AI 초안 제안 줄에도 상품명이 있어 목록 선택이 두 줄에 걸리던 시험 스크립트를 첫 줄(반복 문제 목록)로 좁힘. 최종 회귀 결과는 AI_HANDOFF.
+- origin/main(PR #3) 합침: CHANGELOG 충돌만 두 쪽 항목 유지로 풂. 합친 뒤 Java 전체 208건·Python 89건 통과, docs:all 오류 0.
+
+### 단계 5b 남은 것 (2026-10-15, 순서 5)
+
+- 내부 근거 3유형(`INTERNAL_CASE`·`INTERNAL_METRIC`·`POLICY`) 등록: Case·정책 버전은 있는 것만, 지표는 코드. 외부 4칸·URL은 비움.
+- 근거 연결: 제안·개정판 요청 `evidenceIds[]`를 개정판 인용으로 저장, 보고서 7칸에 표시. 없는 근거는 400 `EVIDENCE_NOT_FOUND`이고 제안도 저장 안 함. 내부 근거가 인용된 보고서가 수집일 없음으로 깨지던 문제 수정.
+- 평가 환류(D51): 교정·사람 추가·AI 평가 과제 완료 원천이 평가 후보가 되고, 팀장·CS/CX 관리자가 승인·제외(제외는 사유 필수). 승인한 후보만 평가셋 버전에 들어가고(AC-VOC-25) 하네스 `--cases` 형식으로 내보냄, 사례 id에 버전(AC-VOC-28).
+- 화면: 개선 과제 → "평가 후보" 탭(승인·제외·평가셋 만들기·내보내기), 근거 자료 탭에 내부 3유형, 제안 작성에 인용 근거 선택.
+- V23. 구현에서 정한 값은 CONTRACTS 10.8.13(사용자 승인 대기).
+- 시험: `Stage5bEvaluationIntegrationTest` 1건, `Stage5bIntegrationTest` 내부 근거 확인 추가, `Stage5aRemainingIntegrationTest` 근거 연결 1건, Python `test_evaluation_set_export.py` 1건(내보낸 사례를 하네스로 실행), 브라우저 E2E에 내부 근거·평가 후보·평가셋 내보내기.
+
+### 단계 5a 남은 것 (2026-10-15, 순서 4)
+
+- AI 개선 제안 초안(D42): Python `POST /ai/improvements/proposals`(규칙 기반 기준선 `proposal-template-v1`, Gemini `proposal-draft-v1`은 가짜 모델로만 시험), Java `POST /api/console/issues/{id}/proposal-drafts`가 인용 범위·인용 0건·코드·빈 글을 검사하고 통과하면 AI 원본 개정판으로 `DRAFT` 저장, 실패는 초안 실행 기록(AC-VOC-27). 개정판 인용 표로 보고서 7칸에 근거 자료.
+- 결과 기록(D46·D47): `POST·GET /api/console/improvement-actions/{id}/outcome`. 기준 기간·측정 기간 지표를 같은 기록 시점으로 다시 계산해 둘 다 저장, 측정 끝 + 성숙 지연 전·분모 0·미연결 50% 초과는 409, 외부 요인·한계 필수, 결과 없이는 완료 불가(AC-VOC-11).
+- 반영 대상(D48) 표시, 계보 `GET /api/console/lineage`(D49, AC-VOC-26), 검수 단계 자동 되돌림(D57, AI 초안 제안 반려 시).
+- 화면: AI 초안 만들기와 실행 기록, 결과 기록·결과 보고(출력물 설계 5.2), 계보 보기, 정책 검토 필요 표시. DEPLOYMENT 11절 검토 순서에 결과 기록·계보 추가.
+- V22(초안 실행·개정판 인용·결과·검수 변경 행위자). 구현에서 정한 값은 CONTRACTS 10.8.12(사용자 승인 대기).
+- 시험: `Stage5aRemainingIntegrationTest` 4건, Python 2건, 브라우저 E2E에 AI 초안 단계.
+
+### 단계 3 남은 것 (2026-10-15, 순서 3)
+
+- 탐지 재계산 `POST /api/console/issues/detections/{runId}/recalculations`: 그 실행의 asOf·기록 시점·규칙 설정으로 다시 판정해 저장 결과와 비교(읽기 전용, D30). 반려·종결 키 판정도 기록 시점 기준으로 되돌려 읽음(AC-VOC-23 후반).
+- 작업 의견 `POST·GET /api/console/comments`(D45, 10.4 권한, 10.8.4 P4 받는 쪽 대신 기록), V21 `comments`(추가만). Issue·제안·과제 화면에 작업 의견 칸.
+- D32: Issue 상세 `resolution`(RelayOps 상담 근거의 고객 해결 확인 비율·관련 재문의 7일 비율, M-12와 다름 표시).
+- 시험: `Stage3IntegrationTest` 5건 추가(경계값: 5원천·2명, 한 고객 5건, 직전 평균 0 SURGE, 속성 기본 HIGH 제외 / 재계산 동일 / 작업 의견·D32).
+
+### PC 시연 모드 (2026-10-15, 순서 2)
+
+- `npm run demo:up` / `npm run demo:down`(`scripts/demo.mjs`, Node만 사용해 Windows PowerShell에서도 동작): `deploy/compose.prod.yaml` 위에 `deploy/compose.demo.yaml`을 덧씌워 postgres·ai·backend·web·customer·caddy를 Docker Compose로 띄움. 서버용 설정은 그대로.
+- Java 서버는 `deploy/demo/backend.Dockerfile`이 이미지 안에서 jar를 만들어 PC에 Java가 없어도 됨. 세계 v1(시드 20261006)은 AI 이미지의 Python으로 생성.
+- 처음 띄울 때 세계 v1 수집 → 고객 의견 world-gold 분석 → `synthetic_world = true`, 반영 대상 받는 쪽(합성 부서), 시연 고객 번호(1과 미니 블렌더 후기 고객 2명). 상담 분석은 Local Baseline.
+- 기본 인증 비밀번호는 `DEMO_PASSWORD`로만 받고 저장·출력하지 않음. DB 비밀번호·식별 해시 키는 처음에 무작위로 만들어 `data/demo/`(저장소 밖)에 둠.
+- cloudflared가 있으면 콘솔·고객 화면 빠른 터널 두 개를 열고 주소를 출력, 없으면 설치·수동 명령 출력. `demo:down`은 컨테이너·터널을 끄고 `--reset`이면 볼륨도 지움.
+- 문서: README "PC 시연 모드"(필요한 것·사용법·문제 해결), DEPLOYMENT 11절(구성과 검토자가 볼 순서).
+- 검증: 덧씌운 compose 설정, 비밀번호 거부, 인증 해시, 세계 v1 수집과 world-gold 분석 1073건, I1 탐지·승인·보고서 흐름(API), `demo:down`. 이미지 빌드와 `demo:up` 전체는 이 환경의 프록시 인증서 문제로 미실행.
+
+### 콘솔 화면: 반복 문제·고객 가치·개선 과제 (2026-10-15, 순서 1)
+
+- 왼쪽 막대에 반복 문제(목록·탐지 실행·상세·근거·확정/반려/종결·영향 분석·제안·개정판·승인 요청·승인, 고객 가치 탭)와 개선 과제(과제·보고서 전달함·근거 자료 등록·검수 단계) 추가(설계 v6 D53, 출력물 설계 S3~S7).
+- 개선 보고서 화면: 출력물 설계 5.1의 8칸, 관측·가설·승인된 결정 표시, 인쇄용 스타일(인쇄·PDF), 받는 쪽 선택 전달.
+- Customer 360에 최근 고객 가치 스냅샷·세그먼트 연결(상담사 응답에는 여전히 `value` 없음).
+- 조회 API 추가(CONTRACTS 10.8.11, 사용자 승인 대기): Issue 목록 `status`·`lastRun`, 근거 목록, 영향 분석·제안 목록, 제안 상세, 과제 목록, 개선 보고서.
+- 시험: `Stage5aIntegrationTest` 확장(보고서·가린 발췌·권한·목록·Customer 360 가치), 새 브라우저 E2E `scripts/e2e-improve-ui.py`.
+
 ### MVP 1 상담 분석 개선: ADR-052 구현 (2026-10-14, 작업 브랜치 `claude/zen-ptolemy-fiikqe`)
 
 - 프롬프트 `support-analysis-v4`: CONTRACTS 4.1 위험도 기준(D1)과 다음 행동 기준(D2, D2-a 가: 주문을 특정할 수 없는 취소 요청은 `ASK_CUSTOMER_INFO`)을 Gemini 프롬프트에 넣음. v3 프롬프트·출력 형식은 그대로 두고 `GEMINI_PROMPT_VERSION`(평가 도구는 `--prompt-version`)으로 고름. 운영 기본값은 v3.

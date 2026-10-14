@@ -17,7 +17,9 @@
     "test": "node --test \"test/*.test.mjs\"",
     "docs:lint": "node scripts/docs-lint.mjs",
     "docs:all": "npm run docs:check && npm run docs:lint",
-    "world:reset": "node scripts/world-reset.mjs"
+    "world:reset": "node scripts/world-reset.mjs",
+    "demo:up": "node scripts/demo.mjs up",
+    "demo:down": "node scripts/demo.mjs down"
   },
   "engines": {
     "node": ">=22.5"

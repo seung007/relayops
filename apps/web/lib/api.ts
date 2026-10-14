@@ -2,6 +2,8 @@ import type {
   CustomerProfile, CustomerSearchItem, IngestionRun, LastRun, MemberView, Page, ReviewPage, SafetyFlag, SummaryView,
   ConsoleBootstrap, ConversationDetail, InquiryType, QueueKey, RejectionReasonCode,
   VocFilter, VocLabels, VocObservation, VocObservationPage, VocRun, VocSource, VocTaxonomyView,
+  ActionView, DetectionResult, EvaluationCandidate, EvaluationSet, EvidenceItem, ImpactView, InboxItem, IssueEvidence, IssuePage, IssueView, ProposalContent,
+  ProposalView, ReportView, ValueLatest, ValueSnapshot, CommentView, Recalculation, OutcomeView, LineageView, DraftRun,
 } from "./contracts";
 
 // 데모 콘솔의 작업자. 역할별 결정(ADR-038)을 화면에서 시연하려고 바꿀 수 있게 한다. 권한 검사는 Java가 한다.
@@ -90,4 +92,66 @@ export const api = {
   safetyFlags: () => request<Page<SafetyFlag>>("/console/voc/safety-flags?size=200", { headers: consoleHeaders() }),
   decideSafety: (id: number, decision: "ADDED_OBSERVATION" | "NOT_A_SAFETY_ISSUE", reason: string) =>
     request(`/console/voc/safety-flags/${id}/decision`, { method: "POST", headers: consoleHeaders(), body: JSON.stringify({ decision, reason }) }),
+  // MVP 2~3 단계 3~5b (CONTRACTS 10.2)
+  issues: (status: "OPEN" | "ALL") => request<IssuePage>(`/console/issues?status=${status}&size=50`, { headers: consoleHeaders() }),
+  issue: (id: number) => request<IssueView>(`/console/issues/${id}`, { headers: consoleHeaders() }),
+  issueEvidence: (id: number) => request<{ items: IssueEvidence[] }>(`/console/issues/${id}/evidence`, { headers: consoleHeaders() }),
+  detect: (asOf: string, preview: boolean) => request<DetectionResult>("/console/issues/detections", {
+    method: "POST", headers: consoleHeaders(), body: JSON.stringify({ asOf, preview }),
+  }),
+  decideIssue: (id: number, decision: "CONFIRMED" | "REJECTED" | "CLOSED", reason: string, decidedAsOf: string) =>
+    request<IssueView>(`/console/issues/${id}/decision`, { method: "POST", headers: consoleHeaders(), body: JSON.stringify({ decision, reason, decidedAsOf }) }),
+  impacts: (issueId: number) => request<{ items: ImpactView[] }>(`/console/issues/${issueId}/impacts`, { headers: consoleHeaders() }),
+  makeImpact: (issueId: number, body: { asOf: string; drivers: string[]; expectedEffect: string; verificationMetricCode: string }) =>
+    request<ImpactView>(`/console/issues/${issueId}/impacts`, { method: "POST", headers: consoleHeaders(), body: JSON.stringify(body) }),
+  proposals: (issueId: number) => request<{ items: ProposalView[] }>(`/console/issues/${issueId}/proposals`, { headers: consoleHeaders() }),
+  proposal: (id: number) => request<ProposalView>(`/console/proposals/${id}`, { headers: consoleHeaders() }),
+  propose: (issueId: number, content: ProposalContent, impactAnalysisId?: number, supersedesProposalId?: number) =>
+    request<ProposalView>(`/console/issues/${issueId}/proposals`, {
+      method: "POST", headers: consoleHeaders(), body: JSON.stringify({ ...content, impactAnalysisId, supersedesProposalId }),
+    }),
+  revise: (id: number, content: ProposalContent, impactAnalysisId?: number) => request<ProposalView>(`/console/proposals/${id}/revisions`, {
+    method: "POST", headers: consoleHeaders(), body: JSON.stringify({ ...content, impactAnalysisId }),
+  }),
+  requestApproval: (id: number) => request<ProposalView>(`/console/proposals/${id}/approval-requests`, { method: "POST", headers: consoleHeaders() }),
+  decideProposal: (id: number, body: Record<string, unknown>) => request<ProposalView>(`/console/proposals/${id}/decision`, {
+    method: "POST", headers: consoleHeaders(), body: JSON.stringify(body),
+  }),
+  report: (id: number) => request<ReportView>(`/console/proposals/${id}/report`, { headers: consoleHeaders() }),
+  deliver: (id: number, targets: string[], format: "IN_APP" | "EXPORT") => request(`/console/proposals/${id}/report-deliveries`, {
+    method: "POST", headers: consoleHeaders(), body: JSON.stringify({ targets, format }),
+  }),
+  inbox: (target: string) => request<{ items: InboxItem[] }>(`/console/report-inbox?target=${target}`, { headers: consoleHeaders() }),
+  actions: (includeDone: boolean) => request<{ items: ActionView[] }>(`/console/improvement-actions?includeDone=${includeDone}`, { headers: consoleHeaders() }),
+  actionStatus: (id: number, status: string, reason?: string) => request<ActionView>(`/console/improvement-actions/${id}/status`, {
+    method: "POST", headers: consoleHeaders(), body: JSON.stringify({ status, reason }),
+  }),
+  reviewStage: () => request<{ stage: number; thresholds: Record<string, unknown> }>("/console/settings/report-review-stage", { headers: consoleHeaders() }),
+  changeReviewStage: (stage: number, reason: string) => request("/console/settings/report-review-stage", {
+    method: "POST", headers: consoleHeaders(), body: JSON.stringify({ stage, reason }),
+  }),
+  valueLatest: () => request<ValueLatest>("/console/customer-values/runs/latest", { headers: consoleHeaders() }),
+  valueRun: (asOf: string) => request<{ runId: number }>("/console/customer-values/runs", { method: "POST", headers: consoleHeaders(), body: JSON.stringify({ asOf }) }),
+  valueSnapshots: (runId: number) => request<{ items: ValueSnapshot[]; total: number }>(`/console/customer-values/runs/${runId}/snapshots?size=50`, { headers: consoleHeaders() }),
+  evidenceItems: () => request<{ items: EvidenceItem[] }>("/console/evidence-items", { headers: consoleHeaders() }),
+  addEvidence: (body: Record<string, unknown>) => request<EvidenceItem>("/console/evidence-items", { method: "POST", headers: consoleHeaders(), body: JSON.stringify(body) }),
+  evaluationCandidates: (status?: "DECIDED") => request<{ items: EvaluationCandidate[]; total: number }>(`/console/evaluation-candidates${status ? `?status=${status}` : ""}`, { headers: consoleHeaders() }),
+  decideCandidate: (id: number, decision: "APPROVED" | "REJECTED", reason?: string) => request(`/console/evaluation-candidates/${id}/decision`, {
+    method: "POST", headers: consoleHeaders(), body: JSON.stringify({ decision, reason: reason || undefined }),
+  }),
+  evaluationSets: () => request<{ items: EvaluationSet[] }>("/console/evaluation-sets", { headers: consoleHeaders() }),
+  createEvaluationSet: (label: string) => request<{ label: string; itemCount: number }>("/console/evaluation-sets", { method: "POST", headers: consoleHeaders(), body: JSON.stringify({ label }) }),
+  exportEvaluationSet: (label: string) => request<unknown[]>(`/console/evaluation-sets/${encodeURIComponent(label)}/export`, { headers: consoleHeaders() }),
+  comments: (targetType: string, targetId: number) => request<{ items: CommentView[] }>(`/console/comments?targetType=${targetType}&targetId=${targetId}`, { headers: consoleHeaders() }),
+  addComment: (targetType: string, targetId: number, body: string, onBehalfOfTarget?: string) => request<CommentView>("/console/comments", {
+    method: "POST", headers: consoleHeaders(), body: JSON.stringify({ targetType, targetId, body, onBehalfOfTarget: onBehalfOfTarget || undefined }),
+  }),
+  recalculate: (runId: number) => request<Recalculation>(`/console/issues/detections/${runId}/recalculations`, { method: "POST", headers: consoleHeaders() }),
+  makeDraft: (issueId: number) => request<ProposalView & { status: string; failureReason?: string }>(`/console/issues/${issueId}/proposal-drafts`, { method: "POST", headers: consoleHeaders() }),
+  draftRuns: (issueId: number) => request<{ items: DraftRun[] }>(`/console/issues/${issueId}/proposal-drafts`, { headers: consoleHeaders() }),
+  outcome: (actionId: number) => request<OutcomeView | { state: "NONE" }>(`/console/improvement-actions/${actionId}/outcome`, { headers: consoleHeaders() }),
+  recordOutcome: (actionId: number, asOf: string, externalFactors: string, limitations: string) => request<OutcomeView>(`/console/improvement-actions/${actionId}/outcome`, {
+    method: "POST", headers: consoleHeaders(), body: JSON.stringify({ asOf, externalFactors, limitations }),
+  }),
+  lineage: (from: "OUTCOME" | "ISSUE" | "SOURCE_RECORD", id: number) => request<LineageView>(`/console/lineage?from=${from}&id=${id}`, { headers: consoleHeaders() }),
 };

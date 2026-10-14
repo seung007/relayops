@@ -6,7 +6,7 @@ import { api, setConsoleActor } from "@/lib/api";
 import type {
   CustomerProfile, CustomerSearchItem, IngestionRun, LastRun, MemberView, ReviewGroup, SafetyFlag, SummaryView,
 } from "@/lib/contracts";
-import { roleLabel } from "@/lib/contracts";
+import { roleLabel, segmentLabel } from "@/lib/contracts";
 
 // MVP 2~3 단계 1·2 콘솔 화면 (출력물 설계 S1·S2·S3 앞 단계, CONTRACTS 10.8). 권한은 Java가 검사하고 화면은 결과만 보인다.
 type Tab = "customers" | "reviews" | "safety" | "ingestions";
@@ -89,7 +89,10 @@ function Customer360({ id, onError }: { id: number; onError: (e: string) => void
       <p>{profile.vocSources.count}건 {Object.entries(profile.vocSources.byType).map(([k, v]) => `${k} ${v}`).join(" · ")}</p>
     </section>
     {profile.value && <section className="context-section"><h2>고객 가치</h2>
-      <p className="muted">{profile.value.latestSnapshot ? "" : "가치 계산 안 함(단계 4 전)"} · VIP 기준 {profile.value.vipCriteriaMet ? "충족" : "미충족"}</p>
+      {profile.value.latestSnapshot
+        ? <p>기준 {when(profile.value.latestSnapshot.asOf)} · 공헌이익 {profile.value.latestSnapshot.contribution.toLocaleString("ko-KR")}원(12개월 {profile.value.latestSnapshot.contribution12m.toLocaleString("ko-KR")}원) · 완료 주문 {profile.value.latestSnapshot.completedOrders}건 · RFM {profile.value.latestSnapshot.rfm.map(v => v ?? "-").join("-")} · 세그먼트 {profile.value.segments.map(s => segmentLabel[s] ?? s).join(", ") || "-"}</p>
+        : <p className="muted">고객 가치를 계산하지 않았습니다(반복 문제 → 고객 가치 탭에서 실행)</p>}
+      <p className="muted">VIP 기준 {profile.value.vipCriteriaMet ? "충족" : "미충족"} · 상담사에게는 보이지 않음 · 처리 경로·승인에 쓰지 않음</p>
     </section>}
     <SummaryCard customerId={profile.customer.id} onError={onError} />
   </div>;

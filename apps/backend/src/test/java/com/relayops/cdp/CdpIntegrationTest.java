@@ -129,6 +129,39 @@ class CdpIntegrationTest {
         assertThat(record("COMMERCE", "k-1").get("linkStatus")).isEqualTo("REVIEW_REQUIRED");
     }
 
+    @SuppressWarnings("unchecked")
+    Map<String, Object> reviewRecord(String sourceCustomerId) {
+        for (Map<String, Object> g : (List<Map<String, Object>>) cdp.identityReviews(1, 3, "PENDING", 0, 50).get("items")) {
+            for (Map<String, Object> r : (List<Map<String, Object>>) g.get("records")) {
+                if (sourceCustomerId.equals(r.get("sourceCustomerId"))) return r;
+            }
+        }
+        throw new AssertionError("검토 대기 레코드 없음: " + sourceCustomerId);
+    }
+
+    @Test
+    void emailAndPhonePointingToDifferentCustomersIsReasonB_thenSharedPhoneIsReasonA() {
+        ingest(crm("b1", member("m-1", "김하나", "one@example.com", null)));
+        ingest(crm("b2", member("m-2", "김두울", null, "010-7777-7777")));
+        long a = ((Number) record("CRM", "m-1").get("customerId")).longValue();
+        long b = ((Number) record("CRM", "m-2").get("customerId")).longValue();
+        assertThat(a).isNotEqualTo(b);
+        // (b) 이메일은 A, 전화는 B를 가리킴
+        ingest("""
+                {"sourceSystem":"COMMERCE","batchKey":"c1","customers":[{"sourceCustomerId":"k-1","recordKind":"MEMBER",
+                 "displayName":"김셋","email":"one@example.com","phone":"010-7777-7777"}]}""");
+        Map<String, Object> first = reviewRecord("k-1");
+        assertThat(first.get("conflictReasons").toString()).contains("b");
+        // 사람이 A로 결정하면 전화 P가 A(k-1)와 B(m-2) 두 고객에 있게 된다 → 그 전화만 가진 새 레코드는 (a)
+        cdp.decide(1, 3, ((Number) first.get("recordId")).longValue(), "SAME_CUSTOMER", a, "주문자 확인");
+        ingest("""
+                {"sourceSystem":"COMMERCE","batchKey":"c2","customers":[{"sourceCustomerId":"k-2","recordKind":"GUEST",
+                 "displayName":"김넷","phone":"010-7777-7777"}]}""");
+        Map<String, Object> second = reviewRecord("k-2");
+        assertThat(second.get("conflictReasons").toString()).contains("a");
+        assertThat(second.get("candidateCustomerIds").toString()).contains(String.valueOf(a)).contains(String.valueOf(b));
+    }
+
     @Test
     void sameCustomerDecisionAddsAliasOnlyAndProfileShowsBoth_AC_VOC_20() {
         ingest("""

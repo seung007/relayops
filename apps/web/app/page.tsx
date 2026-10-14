@@ -1,7 +1,7 @@
 "use client";
 
 import {
-  Bot, Check, CircleAlert, Clock3, Inbox, LoaderCircle,
+  Bot, Check, CircleAlert, ClipboardList, Clock3, Inbox, LoaderCircle, Repeat2,
   MessageSquareQuote, MessageSquareText, Package, Pencil, RefreshCw, Search, Send, ShieldCheck,
   Trash2, UsersRound, X,
 } from "lucide-react";
@@ -9,6 +9,7 @@ import { FormEvent, ReactNode, useCallback, useEffect, useMemo, useState } from 
 import { api, setConsoleActor } from "@/lib/api";
 import { VocView } from "./voc-view";
 import { CustomerIntelView, SummaryCard } from "./customer-intel-view";
+import { ImprovementView } from "./improvement-view";
 import { roleLabel } from "@/lib/contracts";
 import type {
   AgentAssist, Cancellation, ConsoleBootstrap, ConversationDetail, InquiryType, Member, Message, QueueKey, RejectionReasonCode,
@@ -57,7 +58,7 @@ function StatusPill({ status }: { status: string }) {
 }
 
 // 고객 화면은 별도 앱(apps/customer, ADR-055)이다. 콘솔에는 고객 탭이 없다.
-type Mode = "console" | "voc" | "intel";
+type Mode = "console" | "voc" | "intel" | "issues" | "actions";
 
 function AppRail({ mode, setMode }: { mode: Mode; setMode: (mode: Mode) => void }) {
   return (
@@ -66,6 +67,8 @@ function AppRail({ mode, setMode }: { mode: Mode; setMode: (mode: Mode) => void 
       <button className={mode === "console" ? "active" : ""} onClick={() => setMode("console")} title="상담 운영"><Inbox /></button>
       <button className={mode === "voc" ? "active" : ""} onClick={() => setMode("voc")} title="고객 의견"><MessageSquareQuote /></button>
       <button className={mode === "intel" ? "active" : ""} onClick={() => setMode("intel")} title="고객 확인"><UsersRound /></button>
+      <button className={mode === "issues" ? "active" : ""} onClick={() => setMode("issues")} title="반복 문제"><Repeat2 /></button>
+      <button className={mode === "actions" ? "active" : ""} onClick={() => setMode("actions")} title="개선 과제"><ClipboardList /></button>
       <span className="rail-spacer" />
       <div className="avatar">팀</div>
     </nav>
@@ -394,5 +397,5 @@ export default function Home() {
   const [mode, setMode] = useState<Mode>("console");
   const [error, setError] = useState("");
   const report = useCallback((message: string) => setError(message), []);
-  return <div className="app-shell"><AppRail mode={mode} setMode={setMode} /><ErrorBar error={error} clear={() => setError("")} />{mode === "console" ? <ConsoleView onError={report} /> : mode === "voc" ? <VocView onError={report} /> : <CustomerIntelView onError={report} />}</div>;
+  return <div className="app-shell"><AppRail mode={mode} setMode={setMode} /><ErrorBar error={error} clear={() => setError("")} />{mode === "console" ? <ConsoleView onError={report} /> : mode === "voc" ? <VocView onError={report} /> : mode === "intel" ? <CustomerIntelView onError={report} /> : <ImprovementView key={mode} mode={mode} onError={report} />}</div>;
 }

@@ -1,0 +1,38 @@
+# PC 시연 모드(Windows Docker Desktop 등). npm run demo:up 이 compose.prod.yaml 위에 덧씌워 쓴다.
+#   docker compose -p relayops-demo -f deploy/compose.prod.yaml -f deploy/compose.demo.yaml ...
+# 서버용 설정(compose.prod.yaml·Caddyfile)은 바꾸지 않는다. 이미지는 PC에서 저장소 Dockerfile로 빌드한다(GHCR을 쓰지 않음).
+# 비밀값(DB 비밀번호·식별 해시 키·기본 인증 해시)은 demo 스크립트가 실행할 때 환경 변수로 넘긴다.
+services:
+  ai:
+    image: relayops-demo-ai:local
+    pull_policy: build
+    environment:
+      AI_PROVIDER: local                       # 상담 분석은 Local Baseline
+      VOC_AI_PROVIDER: world-gold              # 고객 의견 분석은 세계 v1 정답 분석기(D55). 시연 전용
+      WORLD_GOLD_PATH: /world/answers/gold.json
+    volumes:
+      - ../data/world/20261006:/world:ro
+
+  backend:
+    image: relayops-demo-backend:local
+    pull_policy: build
+    build:
+      context: ../apps/backend
+      dockerfile: ../../deploy/demo/backend.Dockerfile
+
+  web:
+    image: relayops-demo-web:local
+    pull_policy: build
+
+  customer:
+    image: relayops-demo-customer:local
+    pull_policy: build
+
+  caddy:
+    # 시연 PC에서는 80·443을 쓰지 않고 이 PC 안에서만 연다. 외부 접속은 Cloudflare 빠른 터널이 이 포트로 들어온다
+    ports: !override
+      - "127.0.0.1:${DEMO_CONSOLE_PORT:-8088}:8088"
+      - "127.0.0.1:${DEMO_CUSTOMER_PORT:-8089}:8089"
+    environment:
+      SITE_ADDRESS: ":8088"
+      CUSTOMER_SITE_ADDRESS: ":8089"

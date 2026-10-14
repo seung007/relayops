@@ -102,6 +102,32 @@ class Stage4IntegrationTest {
     }
 
     @Test
+    void atRiskStartsAfterSixtyDaysWhenTwiceMedianGapIsShorter_D39() {
+        db.update("INSERT INTO customers(id,organization_id,external_key,name) VALUES(604,1,'d','라'),(605,1,'e','마')");
+        order(604, "PAID", 10_000, 1_000L, 70, 68);
+        order(604, "PAID", 10_000, 1_000L, 60, 58);                           // 주문 간격 10일 → 기준 max(20, 60) = 60일, 마지막 완료 주문 정확히 60일 전
+        order(605, "PAID", 10_000, 1_000L, 71, 69);
+        order(605, "PAID", 10_000, 1_000L, 61, 59);                           // 61일 전
+        long runId = ((Number) values.run(1, 1, Instant.now().toString(), null).get("runId")).longValue();
+        assertThat(snapshot(runId, 604).get("segments").toString()).as("60일은 아직 아님").doesNotContain("AT_RISK");
+        assertThat(snapshot(runId, 605).get("segments").toString()).as("60일 초과").contains("AT_RISK");
+    }
+
+    @Test
+    void highValueIncludesTiesAtTheTwentyPercentCut_D39() {
+        db.update("INSERT INTO customers(id,organization_id,external_key,name) VALUES(611,1,'f','바'),(612,1,'g','사')");
+        order(601, "PAID", 100_000, 50_000L, 200, 198);                       // 공헌 50,000
+        order(602, "PAID", 100_000, 50_000L, 200, 198);                       // 공헌 50,000 (동점)
+        order(603, "PAID", 30_000, 10_000L, 200, 198);
+        order(611, "PAID", 20_000, 10_000L, 200, 198);
+        order(612, "PAID", 10_000, 5_000L, 200, 198);                         // 5명 → 상위 20% = 1명, 동점이라 2명
+        long runId = ((Number) values.run(1, 1, Instant.now().toString(), null).get("runId")).longValue();
+        assertThat(snapshot(runId, 601).get("segments").toString()).contains("HIGH_VALUE");
+        assertThat(snapshot(runId, 602).get("segments").toString()).contains("HIGH_VALUE");
+        for (long c : List.of(603L, 611L, 612L)) assertThat(snapshot(runId, c).get("segments").toString()).doesNotContain("HIGH_VALUE");
+    }
+
+    @Test
     void recalculationIsIdenticalUntilLedgerChanges_AC_VOC_22() {
         order(601, "PAID", 100_000, 40_000L, 100, 95);
         long b = order(602, "PAID", 30_000, 10_000L, 50, 45);
