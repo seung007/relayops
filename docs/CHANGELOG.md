@@ -10,6 +10,7 @@
 - 세계 v1 미니 블렌더(I1) 시연 흐름 브라우저 E2E `scripts/e2e-world-i1-ui.py`(`--seed`로 수집·world-gold 분석).
 - 수정: 탐지에서 상품 미상 원천이 상품 0으로 묶이던 오류(`ResultSet.wasNull`을 다른 열 뒤에 확인), 결과 보고에서 주문 미연결 비율 0이 "-"로 보이던 표시.
 - `e2e-improve-ui.py`: AI 초안 제안 줄에도 상품명이 있어 목록 선택이 두 줄에 걸리던 시험 스크립트를 첫 줄(반복 문제 목록)로 좁힘. 최종 회귀 결과는 AI_HANDOFF.
+- origin/main(PR #3) 합침: CHANGELOG 충돌만 두 쪽 항목 유지로 풂. 합친 뒤 Java 전체 208건·Python 89건 통과, docs:all 오류 0.
 
 ### 단계 5b 남은 것 (2026-10-15, 순서 5)
 
