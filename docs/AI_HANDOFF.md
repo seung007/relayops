@@ -13,7 +13,19 @@
 | 1 기반과 고객 연결 (V15) | 구현·인수 조건 통과, 세부 시험 보류 2건(대조표) | Java 전체 153건, 세 스택 API E2E 15개+E2E-07·08, 브라우저 E2E 3종, 데이터 있는 DB에 V15 적용 확인. 2026-10-14 보완: 생성기 결정론 3건, `world:reset` 1회 실행, 동시 수집 시험 | 대조표의 보류 항목 | 정순·역순 수집 비교 기록(M-47)은 단계 6 `evaluate-world.py` |
 | 2 원천 확장·분류 축·고객 누적 요약 (V16) | 구현·인수 조건 통과, 세부 시험 보류 1건(대조표) | Java 전체 161건, Python 40건, 세 스택 API E2E 16개+E2E-07·08, 브라우저 E2E 4종, V16 적용 확인. 2026-10-14 보완: Gemini 요약 가짜 응답 시험 9건, Java 요약 저장 검사 4건 | 실제 Gemini(지시로 호출하지 않음) | 분류 요청 버전 v2 전환(CONTRACTS 10.8.6), Gemini 요약 품질 측정 |
 
-최종 회귀(이 절 끝 "2026-10-14 A~F 뒤 재실행")는 대상 커밋·환경·명령·건수를 함께 적는다.
+**2026-10-14 A~F 뒤 재실행** (대상 커밋 `48e0533`, 클라우드 Linux 컨테이너, Java 17.0.20, Node 22.22.0, Python 3.13.16, Docker 29.8.2·PostgreSQL 17, Local Baseline, 실제 Gemini 미호출):
+
+| 명령 | 결과 |
+|---|---|
+| `apps/backend`: `./gradlew test` (Testcontainers `postgres:17-alpine`) | 174건 통과, 실패 0 |
+| `apps/ai`: `uv run pytest -q` | 52건 통과 |
+| `node scripts/e2e-three-stack.mjs` | 16개 중 16개 통과 |
+| `node scripts/e2e-three-stack.mjs --only E2E-07`, `--only E2E-08` (AI 서버 내린 상태) | 각 1개 중 1개 통과 |
+| `uv run --with playwright==1.56.0 python scripts/e2e-{customer,console,voc,intel}-ui.py` | 4종 통과 |
+| `npm run world:reset` (시드 20261006, 커밋 `4d83b5c` 시점) | 수집 고객 260·524·109, 주문 3767, 후기 860, VOC 원천 953+120, `synthetic_world = true` |
+| `npm run docs:all` | 통과. lint 오류 0, 경고 23(외부 수집 원문 16), 이번 변경으로 새 경고 없음 |
+| `npm test` | 45건 통과 |
+| 미실행 | web·customer 타입 검사·빌드(A~F에서 화면 코드 변경 없음, 직전 빌드 그대로 E2E에 사용), 배포 이미지 빌드(위 사유) |
 
 ### 단계 0~2 조건 대조표 (REQUIREMENTS 11절 5·8·9행, TEST-PLAN 4.5 단계 1·2)
 
