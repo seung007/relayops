@@ -68,10 +68,15 @@ public class VocController {
                                             @RequestParam(defaultValue = "false") boolean includeDismissed,
                                             @RequestParam(required = false) String from,
                                             @RequestParam(required = false) String to,
+                                            @RequestParam(required = false) String sourceType,
+                                            @RequestParam(required = false) Long productId,
+                                            @RequestParam(required = false) String severity,
+                                            @RequestParam(required = false) String journeyStage,
                                             @RequestParam(required = false) Integer page,
                                             @RequestParam(required = false) Integer size) {
         var filter = new VocService.ObservationFilter(blank(subjectType), blank(attribute), blank(polarity),
-                blank(origin), includeDismissed, time(from, "from"), time(to, "to"));
+                blank(origin), includeDismissed, time(from, "from"), time(to, "to"), blank(sourceType), productId,
+                blank(severity), blank(journeyStage));
         return service.observations(org, actor, filter, page, size);
     }
 
@@ -88,7 +93,7 @@ public class VocController {
                                        @PathVariable long id,
                                        @RequestBody Correction body) {
         return service.correct(org, actor, id, body.type(), body.subjectType(), body.attribute(), body.polarity(),
-                body.reason());
+                body.severity(), body.journeyStage(), body.reason());
     }
 
     @PostMapping("/sources/{id}/observations")
@@ -103,7 +108,23 @@ public class VocController {
 
     public record Limit(Integer limit) {}
 
-    public record Correction(String type, String subjectType, String attribute, String polarity, String reason) {}
+    public record Correction(String type, String subjectType, String attribute, String polarity, String severity,
+                             String journeyStage, String reason) {}
+
+    // 안전 표현 검토 (CONTRACTS 10.2 단계 2, 설계 v6 D21)
+    @org.springframework.web.bind.annotation.GetMapping("/safety-flags")
+    java.util.List<VocService.SafetyFlagView> safetyFlags(@RequestHeader("X-Organization-Id") long org,
+                                                          @RequestHeader("X-Actor-Id") long actor) {
+        return service.safetyFlags(org, actor);
+    }
+
+    public record SafetyDecision(String decision, String reason) {}
+
+    @PostMapping("/safety-flags/{id}/decision")
+    Map<String, Object> decideSafety(@RequestHeader("X-Organization-Id") long org, @RequestHeader("X-Actor-Id") long actor,
+                                     @PathVariable long id, @RequestBody SafetyDecision body) {
+        return service.decideSafetyFlag(org, actor, id, body.decision(), body.reason());
+    }
 
     public record HumanObservation(Integer spanStart, Integer spanEnd, String subjectType, String attribute,
                                    String polarity, String reason) {}

@@ -20,6 +20,9 @@ class Taxonomy(ContractModel):
     subjects: list[TaxonomySubject] = Field(min_length=1)
     polarities: list[str] = Field(min_length=1)
     polarity_guide: dict[str, str] = Field(default_factory=dict)
+    # CONTRACTS 10.3: 심각도 제안 값 목록. 제안은 Java가 올리기만 반영한다
+    severities: list[str] = Field(default_factory=list)
+    severity_guide: str | None = None
 
     def valid(self, subject_type: str, attribute: str, polarity: str) -> bool:
         return polarity in self.polarities and any(
@@ -28,6 +31,10 @@ class Taxonomy(ContractModel):
 
 class VocContext(ContractModel):
     cs_type: str | None = None
+    # 원천 확장(10.3) 선택 맥락
+    rating: int | None = None
+    product_name: str | None = None
+    return_reason_code: str | None = None
 
 
 class VocRequest(ContractModel):
@@ -49,6 +56,7 @@ class VocObservation(ContractModel):
     attribute: str
     polarity: str
     confidence: float | None = None
+    severity: str | None = None
 
 
 class VocResponse(ContractModel):

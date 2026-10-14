@@ -100,7 +100,7 @@ def test_endpoint_returns_contract_shape_with_local_baseline(client: TestClient,
     assert payload["taxonomyVersion"] == "voc-taxonomy-v1"
     assert payload["observations"][1] == {"spanStart": 7, "spanEnd": 18, "quote": "포장이 터져서 왔어요",
                                           "subjectType": "PACKAGING", "attribute": "DAMAGE", "polarity": "NEGATIVE",
-                                          "confidence": 0.5}
+                                          "confidence": 0.5, "severity": None}  # severity는 10.3에서 더한 선택 필드
 
 
 def test_endpoint_sends_null_span_for_unfound_quote(client: TestClient) -> None:

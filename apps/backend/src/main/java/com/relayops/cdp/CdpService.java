@@ -123,10 +123,7 @@ public class CdpService {
             ingestCustomers(batch, sorted(request.path("customers"), "sourceCustomerId"));
             ingestOrders(batch, sorted(request.path("orders"), "sourceOrderId"));
             ingestReviews(batch, sorted(request.path("reviews"), "sourceReviewId"));
-            for (JsonNode chat : sorted(request.path("chats"), "sourceChatId")) {
-                // 외부 상담 기록은 VOC 원천 확장(구현 단계 2, V16)에서 받는다
-                batch.reject("chat", text(chat, "sourceChatId"), "CHAT_INGESTION_NOT_AVAILABLE");
-            }
+            ingestChats(batch, sorted(request.path("chats"), "sourceChatId"));
             ObjectNode result = batch.result();
             db.update("UPDATE cdp_ingestion_runs SET result=CAST(? AS jsonb) WHERE id=?", write(result), runId);
             return runView(org, runId, true);
@@ -497,6 +494,14 @@ public class CdpService {
                         VALUES (?,?,?,?,?,?,?,?)
                         """, orderId, batch.org, ts(requestedAt == null ? orderedAt : requestedAt), ts(instant(ret, "receivedAt")),
                         ts(refundedAt), reasonCode, longOrNull(ret, "refundAmount"), returnProduct);
+                // 고객이 쓴 반품 사유 글만 원천이다. 사유 코드만 있으면 맥락으로만 남긴다(D17·D18)
+                vocSource(batch, "RETURN_REASON", "return:" + sourceOrderId, text(ret, "reasonText"),
+                        requestedAt == null ? orderedAt : requestedAt, customerId, orderId, returnProduct, record,
+                        reasonCode == null ? null : "RETURN_REASON_CODE", reasonCode, null);
+            }
+            if (canceledAt != null) {
+                vocSource(batch, "CANCELLATION_REASON", "cancel:" + sourceOrderId, text(cancellation, "reasonText"), canceledAt,
+                        customerId, orderId, items.size() == 1 ? items.get(0)[0] : null, record, null, null, null);
             }
             batch.created("orders");
         }
@@ -527,8 +532,72 @@ public class CdpService {
                     VALUES (?,?,?,?,?,?,?,?,?,?) ON CONFLICT (organization_id, source_system, source_review_id) DO NOTHING
                     """, batch.org, batch.sourceSystem, sourceId, product, order, record, rating,
                     body == null || body.isBlank() ? null : body, Timestamp.from(writtenAt), batch.runId);
-            if (inserted == 1) batch.created("reviews"); else batch.duplicate("reviews");
+            if (inserted == 1) {
+                batch.created("reviews");
+                // 글이 있는 후기만 원천이다. 별점만 있는 후기는 맥락으로만 남긴다(D18)
+                Long customer = record == null ? null : currentLink(batch.org, record).customerId();
+                vocSource(batch, "PRODUCT_REVIEW", "review:" + sourceId, body, writtenAt, customer, order, product, record, null, null, null);
+            } else batch.duplicate("reviews");
         }
+    }
+
+    /** 외부 상담 기록(D17): 고객 메시지만 2-1과 같은 방식으로 이어 붙인 SUPPORT_REQUEST 원천. 문의 이유는 수집값(D24). */
+    private void ingestChats(Batch batch, List<JsonNode> chats) {
+        for (JsonNode chat : chats) {
+            String chatId = text(chat, "sourceChatId");
+            Instant closedAt = instant(chat, "closedAt");
+            Long record = recordId(batch.org, batch.sourceSystem, text(chat, "sourceCustomerId"));
+            if (chatId == null || closedAt == null) { batch.reject("chat", chatId, "INVALID_CHAT"); continue; }
+            if (record == null) { batch.reject("chat", chatId, "CUSTOMER_RECORD_MISSING"); continue; }
+            StringBuilder text = new StringBuilder();
+            ArrayNode segments = json.createArrayNode();
+            int position = 0;
+            int index = 0;
+            for (JsonNode message : chat.path("messages")) {
+                index++;
+                String body = text(message, "body");
+                if (!"CUSTOMER".equals(text(message, "senderType")) || body == null || body.isBlank()) continue;
+                if (!text.isEmpty()) {
+                    text.append(SEPARATOR);
+                    position += SEPARATOR.length();
+                }
+                int length = body.codePointCount(0, body.length());
+                segments.addObject().put("messageIndex", index).put("start", position).put("end", position + length);
+                text.append(body);
+                position += length;
+            }
+            Long order = null;
+            String sourceOrderId = text(chat, "sourceOrderId");
+            if (sourceOrderId != null) {
+                List<Long> rows = db.queryForList("SELECT id FROM orders WHERE organization_id=? AND source_order_id=? ORDER BY id LIMIT 1",
+                        Long.class, batch.org, sourceOrderId);
+                order = rows.isEmpty() ? null : rows.get(0);
+            }
+            Long product = order == null ? null : singleProduct(batch.org, order);
+            String reason = text(chat, "contactReasonCode");
+            vocSource(batch, "SUPPORT_REQUEST", "chat:" + chatId, text.toString(), closedAt, currentLink(batch.org, record).customerId(),
+                    order, product, record, reason == null ? null : "CS_TYPE", reason, segments);
+        }
+    }
+
+    static final String SEPARATOR = "\n\n";
+
+    private Long singleProduct(long org, long orderId) {
+        List<Long> rows = db.queryForList("SELECT product_id FROM order_items WHERE organization_id=? AND order_id=?", Long.class, org, orderId);
+        return rows.size() == 1 ? rows.get(0) : null;
+    }
+
+    private void vocSource(Batch batch, String type, String recordId, String text, Instant occurredAt, Long customerId, Long orderId,
+                           Long productId, Long sourceRecordId, String reasonKind, String reasonCode, ArrayNode segments) {
+        if (text == null || text.isBlank()) return;
+        int inserted = db.update("""
+                INSERT INTO voc_sources(organization_id, source_type, source_system, source_record_id, original_text, message_segments,
+                    occurred_at, customer_id, order_id, product_id, source_customer_record_id, contact_reason_kind, contact_reason_code)
+                VALUES (?,?,?,?,?,CAST(? AS jsonb),?,?,?,?,?,?,?)
+                ON CONFLICT (organization_id, source_system, source_record_id) DO NOTHING
+                """, batch.org, type, batch.sourceSystem, recordId, text, segments == null ? "[]" : segments.toString(),
+                Timestamp.from(occurredAt), customerId, orderId, productId, sourceRecordId, reasonKind, reasonCode);
+        if (inserted == 1) batch.created("vocSources"); else batch.duplicate("vocSources");
     }
 
     private Long productId(long org, String sku) {
@@ -706,6 +775,25 @@ public class CdpService {
             m.put("origin", "RELAYOPS");
             return m;
         }, org, ids));
+        // 수집한 외부 상담 기록은 "수집 원천(과거 시각)"으로 따로 표시한다(U1)
+        @SuppressWarnings("unchecked") List<Map<String, Object>> cases = (List<Map<String, Object>>) view.get("cases");
+        List<Map<String, Object>> allCases = new ArrayList<>(cases);
+        allCases.addAll(db.query("""
+                SELECT id, occurred_at, contact_reason_code FROM voc_sources
+                WHERE organization_id=? AND customer_id = ANY(?) AND source_type='SUPPORT_REQUEST' AND conversation_id IS NULL
+                ORDER BY occurred_at DESC, id DESC
+                """, (rs, n) -> {
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("caseId", null);
+            m.put("sourceId", rs.getLong(1));
+            m.put("openedAt", null);
+            m.put("closedAt", rs.getTimestamp(2).toInstant().toString());
+            m.put("csType", rs.getString(3));
+            m.put("resolution", null);
+            m.put("origin", "IMPORTED");
+            return m;
+        }, org, ids));
+        view.put("cases", allCases);
         Map<String, Object> byType = new LinkedHashMap<>();
         db.query("SELECT source_type, count(*) FROM voc_sources WHERE organization_id=? AND customer_id = ANY(?) GROUP BY source_type ORDER BY source_type",
                 rs -> { byType.put(rs.getString(1), rs.getLong(2)); }, org, ids);

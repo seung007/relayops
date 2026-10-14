@@ -54,7 +54,9 @@ public class VocService {
                                   String origin, int spanStart, int spanEnd, String quote, Labels current,
                                   Labels original, boolean dismissed, boolean corrected, Double confidence,
                                   String reason, Instant occurredAt, Instant createdAt,
-                                  List<CorrectionView> corrections) {}
+                                  List<CorrectionView> corrections, String journeyStage, String severity,
+                                  List<String> dictionaryMatches, String aiSeverity, Long productId,
+                                  Map<String, String> contactReason) {}
 
     public record ObservationPage(List<ObservationView> items, long total, int page, int size) {}
 
@@ -64,10 +66,20 @@ public class VocService {
                              List<ObservationView> observations, List<RunView> runs) {}
 
     public record ObservationFilter(String subjectType, String attribute, String polarity, String origin,
-                                    boolean includeDismissed, Instant from, Instant to) {}
+                                    boolean includeDismissed, Instant from, Instant to, String sourceType,
+                                    Long productId, String severity, String journeyStage) {
+        public ObservationFilter(String subjectType, String attribute, String polarity, String origin,
+                                 boolean includeDismissed, Instant from, Instant to) {
+            this(subjectType, attribute, polarity, origin, includeDismissed, from, to, null, null, null, null);
+        }
+    }
 
     /** 원문 구간 검사를 통과한 제안 */
-    record Proposal(int start, int end, String quote, Labels labels, Double confidence) {}
+    record Proposal(int start, int end, String quote, Labels labels, Double confidence, String severity) {
+        Proposal(int start, int end, String quote, Labels labels, Double confidence) {
+            this(start, end, quote, labels, confidence, null);
+        }
+    }
 
     /** 한 번의 분석 결과를 저장 전에 판정한 값 (CONTRACTS 9.3) */
     record Outcome(String status, String failureCode, String provider, String model, String promptVersion,
@@ -80,11 +92,13 @@ public class VocService {
     private final TransactionTemplate tx;
     private final Map<Long, ReentrantLock> locks = new ConcurrentHashMap<>();
     private final PersonalMasker masker;
+    private final VocAxes axes;
 
     public VocService(JdbcTemplate db, ObjectMapper json, VocTaxonomy taxonomy, VocAnalyzer analyzer,
-                      PlatformTransactionManager transactions, PersonalMasker masker) {
+                      PlatformTransactionManager transactions, PersonalMasker masker, VocAxes axes) {
         this.db = db;
         this.masker = masker;
+        this.axes = axes;
         this.json = json;
         this.taxonomy = taxonomy;
         this.analyzer = analyzer;
@@ -222,8 +236,22 @@ public class VocService {
                     """, String.class, org, conversationId);
             if (!csType.isEmpty()) context.put("csType", csType.get(0));
         }
+        // 원천 확장(10.3): 후기 별점·상품 이름·반품 사유 코드는 선택 맥락이다
+        Object productId = source.get("product_id");
+        if (productId != null) {
+            db.queryForList("SELECT name FROM products WHERE organization_id=? AND id=?", String.class, org, productId)
+                    .stream().findFirst().ifPresent(name -> context.put("productName", name));
+        }
+        if ("PRODUCT_REVIEW".equals(source.get("source_type"))) {
+            db.queryForList("SELECT rating FROM product_reviews WHERE organization_id=? AND 'review:' || source_review_id=?",
+                    Integer.class, org, source.get("source_record_id")).stream().findFirst().ifPresent(r -> context.put("rating", r));
+        }
+        if ("RETURN_REASON_CODE".equals(source.get("contact_reason_kind"))) context.put("returnReasonCode", source.get("contact_reason_code"));
         request.put("context", context);
-        request.put("taxonomy", taxonomy.requestPayload());
+        Map<String, Object> taxonomyPayload = new LinkedHashMap<>(taxonomy.requestPayload());
+        taxonomyPayload.put("severities", VocAxes.SEVERITIES);
+        taxonomyPayload.put("severityGuide", "부정 의견의 위험도를 제안할 수 있다. 제안은 속성 기본값보다 높을 때만 반영된다");
+        request.put("taxonomy", taxonomyPayload);
         request.put("maxObservations", MAX_OBSERVATIONS);
         Outcome outcome = evaluate(text, analyzer.analyze(request), taxonomy, json);
         Long runId = tx.execute(status -> save(org, sourceId, outcome));
@@ -286,7 +314,10 @@ public class VocService {
             JsonNode confidence = node.get("confidence");
             Double value = confidence != null && confidence.isNumber()
                     && confidence.asDouble() >= 0 && confidence.asDouble() <= 1 ? confidence.asDouble() : null;
-            accepted.add(new Proposal(start, end, quote, labels, value));
+            // AI 심각도 제안은 올리기만 반영한다(10.3). 목록 밖 값은 버린다
+            String severity = textOrNull(node.get("severity"));
+            accepted.add(new Proposal(start, end, quote, labels, value,
+                    severity != null && VocAxes.SEVERITIES.contains(severity) ? severity : null));
         }
         String status;
         String failure = null;
@@ -314,10 +345,11 @@ public class VocService {
                     """, Long.class, org, sourceId, runId, proposal.start(), proposal.end(), proposal.quote());
             db.update("""
                     INSERT INTO voc_classifications(organization_id, observation_id, taxonomy_version, subject_type,
-                                                    attribute, polarity, confidence, origin)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, 'AI')
+                                                    attribute, polarity, confidence, origin, ai_severity)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, 'AI', ?)
                     """, org, observationId, taxonomy.version(), proposal.labels().subjectType(),
-                    proposal.labels().attribute(), proposal.labels().polarity(), proposal.confidence());
+                    proposal.labels().attribute(), proposal.labels().polarity(), proposal.confidence(), proposal.severity());
+            insertAxes(org, observationId, proposal.labels(), proposal.quote(), proposal.severity());
         }
         return runId;
     }
@@ -338,6 +370,10 @@ public class VocService {
         if (filter.origin() != null) { where.append(" AND v.origin=?"); args.add(filter.origin()); }
         if (filter.from() != null) { where.append(" AND v.occurred_at >= ?"); args.add(Timestamp.from(filter.from())); }
         if (filter.to() != null) { where.append(" AND v.occurred_at < ?"); args.add(Timestamp.from(filter.to())); }
+        if (filter.sourceType() != null) { where.append(" AND v.source_type=?"); args.add(filter.sourceType()); }
+        if (filter.productId() != null) { where.append(" AND v.product_id=?"); args.add(filter.productId()); }
+        if (filter.severity() != null) { where.append(" AND v.severity=?"); args.add(filter.severity()); }
+        if (filter.journeyStage() != null) { where.append(" AND v.journey_stage=?"); args.add(filter.journeyStage()); }
         args.add(pageSize);
         args.add((long) pageNumber * pageSize);
         List<Map<String, Object>> rows = db.queryForList(
@@ -388,7 +424,8 @@ public class VocService {
     private ObservationView maskQuote(long org, ObservationView v) {
         return new ObservationView(v.id(), v.sourceId(), v.conversationId(), v.messageId(), v.sourceType(), v.origin(),
                 v.spanStart(), v.spanEnd(), maskText(org, v.sourceId(), v.quote()), v.current(), v.original(), v.dismissed(),
-                v.corrected(), v.confidence(), v.reason(), v.occurredAt(), v.createdAt(), v.corrections());
+                v.corrected(), v.confidence(), v.reason(), v.occurredAt(), v.createdAt(), v.corrections(), v.journeyStage(),
+                v.severity(), v.dictionaryMatches(), v.aiSeverity(), v.productId(), v.contactReason());
     }
 
     /** 원래 분류 + 마지막 값 바꾸기 + 마지막 교정 종류로 현재 값을 계산한다. */
@@ -401,17 +438,39 @@ public class VocService {
                    COALESCE(rl.new_attribute, k.attribute) AS attribute,
                    COALESCE(rl.new_polarity, k.polarity) AS polarity,
                    COALESCE(lc.correction_type = 'DISMISS', FALSE) AS dismissed,
-                   (lc.id IS NOT NULL) AS corrected
+                   (lc.id IS NOT NULL) AS corrected,
+                   COALESCE(CASE WHEN rgj.id IS NOT NULL AND (rl.id IS NULL OR rgj.id > rl.id) THEN rgj.new_journey_stage END,
+                            ax.journey_stage) AS journey_stage,
+                   CASE WHEN rgs.id IS NULL THEN ax.severity
+                        WHEN rl.id IS NULL OR rgs.id > rl.id THEN rgs.new_severity
+                        WHEN array_position(ARRAY['NONE','LOW','MEDIUM','HIGH','CRITICAL']::varchar[], rgs.new_severity)
+                             >= array_position(ARRAY['NONE','LOW','MEDIUM','HIGH','CRITICAL']::varchar[], ax.severity) THEN rgs.new_severity
+                        ELSE ax.severity END AS severity,
+                   ax.dictionary_matches, k.ai_severity, o.organization_id,
+                   sc.product_id, sc.contact_reason_kind, sc.contact_reason_code
             FROM voc_observations o
             JOIN voc_sources s ON s.id=o.source_id AND s.organization_id=o.organization_id
             JOIN voc_classifications k ON k.observation_id=o.id AND k.organization_id=o.organization_id
             LEFT JOIN LATERAL (SELECT x.id, x.correction_type FROM classification_corrections x
                                WHERE x.organization_id=o.organization_id AND x.observation_id=o.id
+                                 AND x.correction_type IN ('RELABEL', 'DISMISS')
                                ORDER BY x.id DESC LIMIT 1) lc ON TRUE
-            LEFT JOIN LATERAL (SELECT x.new_subject_type, x.new_attribute, x.new_polarity FROM classification_corrections x
+            LEFT JOIN LATERAL (SELECT x.id, x.new_subject_type, x.new_attribute, x.new_polarity FROM classification_corrections x
                                WHERE x.organization_id=o.organization_id AND x.observation_id=o.id
                                  AND x.correction_type='RELABEL'
                                ORDER BY x.id DESC LIMIT 1) rl ON TRUE
+            LEFT JOIN LATERAL (SELECT x.id, x.new_severity FROM classification_corrections x
+                               WHERE x.organization_id=o.organization_id AND x.observation_id=o.id
+                                 AND x.correction_type='REGRADE' AND x.new_severity IS NOT NULL
+                               ORDER BY x.id DESC LIMIT 1) rgs ON TRUE
+            LEFT JOIN LATERAL (SELECT x.id, x.new_journey_stage FROM classification_corrections x
+                               WHERE x.organization_id=o.organization_id AND x.observation_id=o.id
+                                 AND x.correction_type='REGRADE' AND x.new_journey_stage IS NOT NULL
+                               ORDER BY x.id DESC LIMIT 1) rgj ON TRUE
+            LEFT JOIN LATERAL (SELECT x.journey_stage, x.severity, x.dictionary_matches FROM voc_observation_axes x
+                               WHERE x.organization_id=o.organization_id AND x.observation_id=o.id
+                               ORDER BY x.id DESC LIMIT 1) ax ON TRUE
+            LEFT JOIN voc_source_context sc ON sc.source_id=s.id
             """;
 
     private ObservationView observation(Map<String, Object> row, List<CorrectionView> corrections) {
@@ -426,7 +485,25 @@ public class VocService {
                         (String) row.get("original_polarity")),
                 Boolean.TRUE.equals(row.get("dismissed")), Boolean.TRUE.equals(row.get("corrected")),
                 confidence == null ? null : ((Number) confidence).doubleValue(), (String) row.get("reason"),
-                instant(row.get("occurred_at")), instant(row.get("created_at")), corrections);
+                instant(row.get("occurred_at")), instant(row.get("created_at")), corrections,
+                (String) row.get("journey_stage"), (String) row.get("severity"), stringList(row.get("dictionary_matches")),
+                (String) row.get("ai_severity"), longOrNull(row.get("product_id")),
+                row.get("contact_reason_kind") == null ? null
+                        : Map.of("kind", (String) row.get("contact_reason_kind"), "code", (String) row.get("contact_reason_code")));
+    }
+
+    private static List<String> stringList(Object value) {
+        if (value instanceof java.sql.Array array) {
+            try {
+                Object[] items = (Object[]) array.getArray();
+                List<String> out = new ArrayList<>();
+                for (Object item : items) out.add(String.valueOf(item));
+                return out;
+            } catch (java.sql.SQLException e) {
+                throw new IllegalStateException(e);
+            }
+        }
+        return List.of();
     }
 
     private List<CorrectionView> corrections(long org, long observationId) {
@@ -456,6 +533,12 @@ public class VocService {
     /** 값 바꾸기(RELABEL) 또는 의견 아님(DISMISS). 원래 분류는 그대로 두고 교정을 추가만 한다. */
     public ObservationView correct(long org, long actorId, long observationId, String type, String subjectType,
                                    String attribute, String polarity, String reason) {
+        return correct(org, actorId, observationId, type, subjectType, attribute, polarity, null, null, reason);
+    }
+
+    /** 교정. REGRADE는 심각도·여정 단계를 사람이 정하고 이전 값을 남긴다(설계 v6 D23). */
+    public ObservationView correct(long org, long actorId, long observationId, String type, String subjectType,
+                                   String attribute, String polarity, String severity, String journeyStage, String reason) {
         Actor actor = member(org, actorId);
         List<Map<String, Object>> rows = db.queryForList(
                 "SELECT v.* FROM (" + CURRENT_VALUES + " WHERE o.organization_id=? AND o.id=?) v", org, observationId);
@@ -463,8 +546,9 @@ public class VocService {
         Map<String, Object> current = rows.get(0);
         requireCorrector(actor, longOrNull(current.get("conversation_id")));
         String trimmed = requireReason(reason);
+        if ("REGRADE".equals(type)) return regrade(org, actorId, observationId, severity, journeyStage, trimmed);
         if (!"RELABEL".equals(type) && !"DISMISS".equals(type)) {
-            throw badRequest("VOC_INVALID_CORRECTION", "교정 종류는 RELABEL 또는 DISMISS입니다.");
+            throw badRequest("VOC_INVALID_CORRECTION", "교정 종류는 RELABEL·DISMISS·REGRADE입니다.");
         }
         Labels saved = "RELABEL".equals(type) ? new Labels(subjectType, attribute, polarity) : null;
         if (saved != null && !taxonomy.valid(subjectType, attribute, polarity)) {
@@ -492,10 +576,136 @@ public class VocService {
                     """, org, observationId, type, taxonomy.version(), previous.subjectType(), previous.attribute(),
                     previous.polarity(), saved == null ? null : saved.subjectType(), saved == null ? null : saved.attribute(),
                     saved == null ? null : saved.polarity(), trimmed, actorId);
+            if (saved != null) {
+                insertAxes(org, observationId, saved, (String) locked.get("quote"), (String) locked.get("ai_severity"));
+            }
             audit(org, observationId, "voc.observation.corrected", actorId, trimmed,
                     Map.of("type", type, "previous", previous, "next", saved == null ? Map.of() : saved));
         });
         return observationView(org, observationId);
+    }
+
+    private ObservationView regrade(long org, long actorId, long observationId, String severity, String journeyStage, String reason) {
+        if (severity == null && journeyStage == null) {
+            throw badRequest("VOC_INVALID_CORRECTION", "REGRADE에는 severity 또는 journeyStage가 필요합니다.");
+        }
+        if ((severity != null && !VocAxes.SEVERITIES.contains(severity)) || (journeyStage != null && !VocAxes.JOURNEYS.contains(journeyStage))) {
+            throw badRequest("VOC_INVALID_LABEL", "심각도 또는 여정 단계 값이 목록 밖입니다.");
+        }
+        tx.executeWithoutResult(status -> {
+            db.queryForList("SELECT id FROM voc_observations WHERE organization_id=? AND id=? FOR UPDATE", org, observationId);
+            Map<String, Object> locked = db.queryForMap(
+                    "SELECT v.* FROM (" + CURRENT_VALUES + " WHERE o.organization_id=? AND o.id=?) v", org, observationId);
+            if (Boolean.TRUE.equals(locked.get("dismissed"))) {
+                throw conflict("VOC_DISMISSED", "의견 아님으로 처리한 조각은 심각도·여정 단계를 바꿀 수 없습니다.");
+            }
+            db.update("""
+                    INSERT INTO classification_corrections(organization_id, observation_id, correction_type, taxonomy_version,
+                        previous_severity, new_severity, previous_journey_stage, new_journey_stage, reason, actor_id)
+                    VALUES (?, ?, 'REGRADE', ?, ?, ?, ?, ?, ?, ?)
+                    """, org, observationId, taxonomy.version(), locked.get("severity"), severity,
+                    locked.get("journey_stage"), journeyStage, reason, actorId);
+            audit(org, observationId, "voc.observation.regraded", actorId, reason,
+                    Map.of("severity", severity == null ? "" : severity, "journeyStage", journeyStage == null ? "" : journeyStage));
+        });
+        return observationView(org, observationId);
+    }
+
+    /** 파생 축 행을 더한다(추가만, 설계 v6 D22). 분석·사람 추가·RELABEL 때 부른다. */
+    void insertAxes(long org, long observationId, Labels labels, String quote, String aiSeverity) {
+        VocAxes.Derived derived = axes.derive(labels.subjectType(), labels.attribute(), labels.polarity(), quote, aiSeverity);
+        db.update("""
+                INSERT INTO voc_observation_axes(organization_id, observation_id, journey_stage, severity, dictionary_matches,
+                    ai_severity, derivation_version) VALUES (?, ?, ?, ?, ?, ?, ?)
+                """, ps -> {
+            ps.setLong(1, org);
+            ps.setLong(2, observationId);
+            ps.setString(3, derived.journeyStage());
+            ps.setString(4, derived.severity());
+            ps.setArray(5, ps.getConnection().createArrayOf("text", derived.dictionaryMatches().toArray()));
+            ps.setString(6, aiSeverity);
+            ps.setString(7, axes.derivationVersion());
+        });
+    }
+
+    /** 2-1 조각과 파생 버전이 바뀐 조각의 빠진 축 행을 채운다(결정론, 멱등, D22). */
+    public int backfillAxes() {
+        List<Map<String, Object>> rows = db.queryForList("""
+                SELECT v.id, v.organization_id, v.quote, v.subject_type, v.attribute, v.polarity, v.ai_severity FROM (
+                """ + CURRENT_VALUES + """
+                ) v WHERE NOT EXISTS (SELECT 1 FROM voc_observation_axes x WHERE x.organization_id=v.organization_id
+                    AND x.observation_id=v.id AND x.derivation_version=?)
+                """, axes.derivationVersion());
+        for (Map<String, Object> row : rows) {
+            insertAxes(number(row.get("organization_id")), number(row.get("id")), new Labels((String) row.get("subject_type"),
+                    (String) row.get("attribute"), (String) row.get("polarity")), (String) row.get("quote"), (String) row.get("ai_severity"));
+        }
+        return rows.size();
+    }
+
+    // ── 안전 표현 검토 (설계 v6 D21) ─────────────────────────────────────
+
+    public record SafetyFlagView(long id, long sourceId, String sourceType, String expression, int spanStart, int spanEnd,
+                                 String context, Instant createdAt) {}
+
+    /** 원천 전문의 CRITICAL 사전 일치 중, 현재 CRITICAL이고 의견 아님이 아닌 조각이 덮지 않았고 결정되지 않은 것. */
+    public List<SafetyFlagView> safetyFlags(long org, long actorId) {
+        Actor actor = member(org, actorId);
+        requireSafetyReader(actor);
+        for (Map<String, Object> source : db.queryForList("SELECT id, original_text FROM voc_sources WHERE organization_id=? ORDER BY id", org)) {
+            long sourceId = number(source.get("id"));
+            for (VocAxes.Match m : axes.criticalMatches((String) source.get("original_text"))) {
+                db.update("""
+                        INSERT INTO voc_safety_flags(organization_id, source_id, expression, span_start, span_end, dictionary_version)
+                        VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING
+                        """, org, sourceId, m.expression(), m.start(), m.end(), axes.dictionaryVersion());
+            }
+        }
+        boolean masked = actor.role() == Actor.Role.PLANNER;
+        return db.queryForList("""
+                SELECT f.id, f.source_id, s.source_type, f.expression, f.span_start, f.span_end, f.created_at, s.original_text
+                FROM voc_safety_flags f JOIN voc_sources s ON s.id=f.source_id AND s.organization_id=f.organization_id
+                WHERE f.organization_id=? AND f.dictionary_version=?
+                  AND NOT EXISTS (SELECT 1 FROM voc_safety_flag_decisions d WHERE d.flag_id=f.id)
+                  AND NOT EXISTS (SELECT 1 FROM (""" + CURRENT_VALUES + """
+                        WHERE o.organization_id=f.organization_id AND o.source_id=f.source_id) v
+                      WHERE NOT v.dismissed AND v.severity='CRITICAL' AND v.span_start <= f.span_start AND v.span_end >= f.span_end)
+                ORDER BY f.id
+                """, org, axes.dictionaryVersion()).stream().map(row -> {
+            String text = (String) row.get("original_text");
+            int start = (int) number(row.get("span_start"));
+            int end = (int) number(row.get("span_end"));
+            int length = text.codePointCount(0, text.length());
+            String context = substring(text, Math.max(0, start - 20), Math.min(length, end + 20));
+            if (masked) context = maskText(org, number(row.get("source_id")), context);
+            return new SafetyFlagView(number(row.get("id")), number(row.get("source_id")), (String) row.get("source_type"),
+                    (String) row.get("expression"), start, end, context, instant(row.get("created_at")));
+        }).toList();
+    }
+
+    public Map<String, Object> decideSafetyFlag(long org, long actorId, long flagId, String decision, String reason) {
+        Actor actor = member(org, actorId);
+        // 상담사는 자기 Case의 안전 표현 검토를 스스로 닫지 않게 결정하지 않는다(10.4)
+        if (!actor.isManager() && actor.role() != Actor.Role.CX_MANAGER) {
+            throw new ApiException(HttpStatus.FORBIDDEN, "PERMISSION_DENIED", "안전 표현 결정은 팀장·CS/CX 관리자만 할 수 있습니다.");
+        }
+        if (!"ADDED_OBSERVATION".equals(decision) && !"NOT_A_SAFETY_ISSUE".equals(decision)) {
+            throw badRequest("VOC_INVALID_DECISION", "decision은 ADDED_OBSERVATION·NOT_A_SAFETY_ISSUE입니다.");
+        }
+        String trimmed = requireReason(reason);
+        if (db.queryForList("SELECT id FROM voc_safety_flags WHERE organization_id=? AND id=?", Long.class, org, flagId).isEmpty()) throw notFound();
+        int inserted = db.update("""
+                INSERT INTO voc_safety_flag_decisions(organization_id, flag_id, decision, reason, actor_id)
+                VALUES (?, ?, ?, ?, ?) ON CONFLICT (flag_id) DO NOTHING
+                """, org, flagId, decision, trimmed, actorId);
+        if (inserted == 0) throw conflict("VOC_SAFETY_FLAG_DECIDED", "이미 결정한 안전 표현입니다.");
+        return Map.of("flagId", flagId, "decision", decision, "decidedBy", actorId);
+    }
+
+    private static void requireSafetyReader(Actor actor) {
+        if (actor.role() == Actor.Role.AGENT) {
+            throw new ApiException(HttpStatus.FORBIDDEN, "PERMISSION_DENIED", "안전 표현 검토는 팀장·CS/CX 관리자 업무입니다.");
+        }
     }
 
     /** AI가 놓친 의견을 사람이 추가한다. 성공한 AI 분석이 있는 원천에만 허용한다(중복 방지). */
@@ -527,6 +737,7 @@ public class VocService {
                                                     attribute, polarity, origin)
                     VALUES (?, ?, ?, ?, ?, ?, 'HUMAN')
                     """, org, id, taxonomy.version(), subjectType, attribute, polarity);
+            insertAxes(org, id, new Labels(subjectType, attribute, polarity), quote, null);
             audit(org, id, "voc.observation.added", actorId, trimmed,
                     Map.of("sourceId", sourceId, "spanStart", spanStart, "spanEnd", spanEnd));
             return id;
@@ -624,7 +835,8 @@ public class VocService {
     static Long messageAt(JsonNode segments, int start) {
         if (segments == null || !segments.isArray()) return null;
         for (JsonNode segment : segments) {
-            if (start < segment.path("end").asInt()) return segment.path("messageId").asLong();
+            // 외부 상담 기록 원천은 RelayOps 메시지 ID가 없다(messageIndex만)
+            if (start < segment.path("end").asInt()) return segment.hasNonNull("messageId") ? segment.path("messageId").asLong() : null;
         }
         return null;
     }
