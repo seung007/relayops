@@ -1,0 +1,400 @@
+package com.relayops.issue;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.relayops.api.Actor;
+import com.relayops.api.ApiException;
+import com.relayops.cdp.CdpService;
+import com.relayops.voc.VocAxes;
+import com.relayops.voc.VocService;
+import org.springframework.http.HttpStatus;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.support.TransactionTemplate;
+
+import java.sql.Timestamp;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.OffsetDateTime;
+import java.time.format.DateTimeParseException;
+import java.util.*;
+
+/**
+ * 반복 문제 후보와 사람 검토(구현 단계 3, 설계 v6 D27~D33, CONTRACTS 10.2). 후보는 규칙으로만 만든다(AI 없음).
+ * Gemini 확인용 측정 전이라 탐지 성능을 주장하지 않는다(ADR-056).
+ */
+@Service
+public class IssueService {
+    static final Set<String> OPEN = Set.of("CANDIDATE", "CONFIRMED");
+    static final Set<String> PRODUCT_SUBJECTS = Set.of("PRODUCT", "PACKAGING");
+
+    private final JdbcTemplate db;
+    private final TransactionTemplate tx;
+    private final CdpService cdp;
+    private final VocAxes axes;
+    private final ObjectMapper json;
+
+    public IssueService(JdbcTemplate db, TransactionTemplate tx, CdpService cdp, VocAxes axes, ObjectMapper json) {
+        this.db = db;
+        this.tx = tx;
+        this.cdp = cdp;
+        this.axes = axes;
+        this.json = json;
+    }
+
+    /** 규칙 설정(D29). */
+    public record Rules(int window, int productRepeatDays, int repeatSources, int repeatCustomers, int baselineWeeks,
+                        double baselineProbability, int surgeDays, int surgeSources, int surgeCustomers, double surgeMultiplier,
+                        int surgeCompareWeeks, int highSources, int criticalSources) {}
+
+    /** 근거 후보 조각 하나(현재 값 기준). */
+    record Evidence(long observationId, long sourceId, Instant occurredAt, String subject, String attribute, Long productId,
+                    long customer, String severity, boolean raisedHigh, boolean critical) {}
+
+    record Key(String subject, String attribute, Long productId) {}
+
+    /** 키별 판정 결과. */
+    record Hit(Key key, List<String> rules, List<Evidence> evidence, int sources, int customers) {}
+
+    Rules rules(long org) {
+        return db.queryForObject("""
+                SELECT issue_window_days, issue_product_repeat_days, issue_repeat_sources, issue_repeat_customers, issue_baseline_weeks,
+                       issue_baseline_probability, issue_surge_days, issue_surge_sources, issue_surge_customers, issue_surge_multiplier,
+                       issue_surge_compare_weeks, issue_high_sources, issue_critical_sources
+                FROM organization_settings WHERE organization_id=?""", (rs, n) -> new Rules(rs.getInt(1), rs.getInt(2), rs.getInt(3),
+                rs.getInt(4), rs.getInt(5), rs.getDouble(6), rs.getInt(7), rs.getInt(8), rs.getInt(9), rs.getDouble(10), rs.getInt(11),
+                rs.getInt(12), rs.getInt(13)), org);
+    }
+
+    /** 탐지(D30): asOf 필수. preview거나 마지막 저장 asOf보다 이르면 저장하지 않는다. */
+    public Map<String, Object> detect(long org, long actorId, String asOfText, boolean preview) {
+        Actor actor = member(org, actorId);
+        requireDecider(actor, "탐지");
+        Instant asOf = parseAsOf(asOfText);
+        return tx.execute(status -> {
+            cdp.lockOrganization(org);
+            Instant cutoff = Instant.now();
+            Timestamp last = db.queryForObject("SELECT max(as_of) FROM issue_detection_runs WHERE organization_id=?", Timestamp.class, org);
+            Instant lastSaved = last == null ? null : last.toInstant();
+            boolean save = !preview && (lastSaved == null || !asOf.isBefore(lastSaved));
+            Rules rules = rules(org);
+            List<Hit> hits = evaluate(org, asOf, cutoff, rules);
+            Map<String, Object> view = new LinkedHashMap<>();
+            view.put("asOf", asOf.toString());
+            view.put("preview", !save);
+            if (!save && !preview) view.put("previewReason", "AS_OF_BEFORE_LAST_SAVED");
+            List<Map<String, Object>> items = new ArrayList<>();
+            Long runId = null;
+            if (save) {
+                Map<String, Object> summary = Map.of("hits", hits.size());
+                runId = db.queryForObject("""
+                        INSERT INTO issue_detection_runs(organization_id, as_of, cutoff, requested_by, rule_settings, result)
+                        VALUES (?,?,?,?,CAST(? AS jsonb),CAST(? AS jsonb)) RETURNING id""", Long.class,
+                        org, Timestamp.from(asOf), Timestamp.from(cutoff), actorId, write(rules), write(summary));
+            }
+            for (Hit hit : hits) {
+                Map<String, Object> item = new LinkedHashMap<>();
+                item.put("subjectType", hit.key().subject());
+                item.put("attribute", hit.key().attribute());
+                item.put("productId", hit.key().productId());
+                item.put("rules", hit.rules());
+                item.put("sourceCount", hit.sources());
+                item.put("customerCount", hit.customers());
+                if (save) {
+                    Long open = openIssue(org, hit.key());
+                    boolean created = open == null;
+                    long issueId = created ? createIssue(org, hit, runId, actorId) : open;
+                    for (Evidence e : hit.evidence()) {
+                        db.update("""
+                                INSERT INTO issue_observation_links(organization_id, issue_id, observation_id, source_id, run_id)
+                                VALUES (?,?,?,?,?) ON CONFLICT DO NOTHING""", org, issueId, e.observationId(), e.sourceId(), runId);
+                    }
+                    db.update("""
+                            INSERT INTO issue_detection_hits(organization_id, run_id, issue_id, rules, source_count, customer_count, created)
+                            VALUES (?,?,?,CAST(? AS varchar[]),?,?,?)""", org, runId, issueId, pgArray(hit.rules()),
+                            hit.sources(), hit.customers(), created);
+                    item.put("issueId", issueId);
+                    item.put("created", created);
+                }
+                items.add(item);
+            }
+            view.put("runId", runId);
+            view.put("items", items);
+            return view;
+        });
+    }
+
+    /** 규칙 판정(결정론). 저장하지 않는다. */
+    List<Hit> evaluate(long org, Instant asOf, Instant cutoff, Rules rules) {
+        Instant from = asOf.minus(Duration.ofDays(Math.max(rules.productRepeatDays(),
+                Math.max(rules.window() + rules.baselineWeeks() * 7L, rules.surgeDays() + rules.surgeCompareWeeks() * 7L))));
+        List<Evidence> all = load(org, from, asOf, cutoff);
+        Map<Key, Instant> decided = decidedKeys(org);
+        Map<Key, List<Evidence>> byKey = new TreeMap<>(Comparator.comparing(Key::subject).thenComparing(Key::attribute)
+                .thenComparing(k -> k.productId() == null ? -1L : k.productId()));
+        for (Evidence e : all) {
+            Key key = new Key(e.subject(), e.attribute(), PRODUCT_SUBJECTS.contains(e.subject()) ? e.productId() : null);
+            Instant after = decided.get(key);
+            if (after != null && !e.occurredAt().isAfter(after)) continue; // 반려·종결 키는 결정 뒤 원천만(D30)
+            byKey.computeIfAbsent(key, k -> new ArrayList<>()).add(e);
+        }
+        List<Hit> hits = new ArrayList<>();
+        for (var entry : byKey.entrySet()) {
+            Key key = entry.getKey();
+            List<Evidence> ev = entry.getValue();
+            boolean productUnknown = PRODUCT_SUBJECTS.contains(key.subject()) && key.productId() == null;
+            List<String> fired = new ArrayList<>();
+            List<Evidence> used = new ArrayList<>();
+            // REPEAT
+            if (!productUnknown) {
+                if (key.productId() != null) {
+                    List<Evidence> w = within(ev, asOf, rules.productRepeatDays());
+                    if (sources(w) >= rules.repeatSources() && customers(w) >= rules.repeatCustomers()) { fired.add("REPEAT"); used.addAll(w); }
+                } else {
+                    List<Evidence> w = within(ev, asOf, rules.window());
+                    Instant baseEnd = asOf.minus(Duration.ofDays(rules.window()));
+                    long baseSources = sources(ev.stream().filter(e -> e.occurredAt().isAfter(baseEnd.minus(Duration.ofDays(rules.baselineWeeks() * 7L)))
+                            && !e.occurredAt().isAfter(baseEnd)).toList());
+                    double lambda = baseSources / (rules.baselineWeeks() * 7.0) * rules.window();
+                    int threshold = Math.max(rules.repeatSources(), poissonThreshold(lambda, rules.baselineProbability()));
+                    if (sources(w) >= threshold && customers(w) >= rules.repeatCustomers()) { fired.add("REPEAT"); used.addAll(w); }
+                }
+                // SURGE
+                List<Evidence> s = within(ev, asOf, rules.surgeDays());
+                if (sources(s) >= rules.surgeSources() && customers(s) >= rules.surgeCustomers()) {
+                    Instant compareEnd = asOf.minus(Duration.ofDays(rules.surgeDays()));
+                    long prior = sources(ev.stream().filter(e -> e.occurredAt().isAfter(compareEnd.minus(Duration.ofDays(rules.surgeCompareWeeks() * 7L)))
+                            && !e.occurredAt().isAfter(compareEnd)).toList());
+                    double weekly = prior / (double) rules.surgeCompareWeeks();
+                    if (weekly == 0 || sources(s) >= rules.surgeMultiplier() * weekly) { fired.add("SURGE"); used.addAll(s); }
+                }
+            }
+            // HIGH_SEVERITY: CRITICAL 원천 또는 올린 심각도 HIGH 이상 원천(속성 기본값만으로는 세지 않음)
+            List<Evidence> h = within(ev, asOf, rules.window());
+            List<Evidence> critical = h.stream().filter(Evidence::critical).toList();
+            List<Evidence> raised = h.stream().filter(Evidence::raisedHigh).toList();
+            if (sources(critical) >= rules.criticalSources() || sources(raised) >= rules.highSources()) {
+                fired.add("HIGH_SEVERITY");
+                used.addAll(raised);
+            }
+            if (fired.isEmpty()) continue;
+            List<Evidence> distinct = used.stream().collect(java.util.stream.Collectors.toMap(Evidence::observationId, e -> e, (a, b) -> a, LinkedHashMap::new))
+                    .values().stream().sorted(Comparator.comparing(Evidence::observationId)).toList();
+            hits.add(new Hit(key, fired, distinct, (int) sources(distinct), (int) customers(distinct)));
+        }
+        return hits;
+    }
+
+    /** λ인 포아송에서 P(X ≥ k) ≤ p인 가장 작은 k (D29 "평소 대비"). */
+    static int poissonThreshold(double lambda, double p) {
+        if (lambda <= 0) return 1;
+        double term = Math.exp(-lambda), cdf = term;
+        int k = 0;
+        while (1 - cdf > p && k < 10_000) {
+            k++;
+            term *= lambda / k;
+            cdf += term;
+        }
+        return k + 1;
+    }
+
+    private static List<Evidence> within(List<Evidence> ev, Instant asOf, int days) {
+        Instant start = asOf.minus(Duration.ofDays(days));
+        return ev.stream().filter(e -> e.occurredAt().isAfter(start) && !e.occurredAt().isAfter(asOf)).toList();
+    }
+
+    private static long sources(List<Evidence> ev) {
+        return ev.stream().map(Evidence::sourceId).distinct().count();
+    }
+
+    private static long customers(List<Evidence> ev) {
+        return ev.stream().map(Evidence::customer).filter(c -> c > 0).distinct().count();
+    }
+
+    private List<Evidence> load(long org, Instant from, Instant asOf, Instant cutoff) {
+        String sql = "SELECT cv.*, COALESCE((SELECT a.canonical_customer_id FROM customer_aliases a WHERE a.organization_id=cv.organization_id"
+                + " AND a.alias_customer_id=s2.customer_id ORDER BY a.id DESC LIMIT 1), s2.customer_id, 0) AS canonical"
+                + " FROM (" + VocService.currentValuesAt(cutoff) + ") cv JOIN voc_sources s2 ON s2.id=cv.source_id"
+                + " WHERE cv.organization_id=? AND NOT cv.dismissed AND cv.occurred_at > ? AND cv.occurred_at <= ? AND cv.created_at <= ?"
+                + " ORDER BY cv.id";
+        List<Evidence> out = new ArrayList<>();
+        db.query(sql, rs -> {
+            String polarity = rs.getString("polarity");
+            String severity = rs.getString("severity");
+            String subject = rs.getString("subject_type"), attribute = rs.getString("attribute");
+            int rank = VocAxes.SEVERITIES.indexOf(severity == null ? "NONE" : severity);
+            boolean negative = "NEGATIVE".equals(polarity);
+            if (!negative && rank < VocAxes.SEVERITIES.indexOf("HIGH")) return; // D27
+            VocAxes.Axis axis = axes.axis(subject, attribute);
+            int base = negative && axis != null && axis.defaultSeverity() != null ? VocAxes.SEVERITIES.indexOf(axis.defaultSeverity()) : 0;
+            boolean raisedHigh = rank >= VocAxes.SEVERITIES.indexOf("HIGH") && rank > base;
+            long productId = rs.getLong("product_id");
+            out.add(new Evidence(rs.getLong("id"), rs.getLong("source_id"), rs.getTimestamp("occurred_at").toInstant(), subject, attribute,
+                    rs.wasNull() ? null : productId, rs.getLong("canonical"), severity, raisedHigh, "CRITICAL".equals(severity)));
+        }, org, Timestamp.from(from), Timestamp.from(asOf), Timestamp.from(cutoff));
+        return out;
+    }
+
+    private Map<Key, Instant> decidedKeys(long org) {
+        Map<Key, Instant> out = new HashMap<>();
+        db.query("""
+                SELECT i.subject_type, i.attribute, i.product_id, max(h.decided_as_of) FROM issues i
+                JOIN issue_status_history h ON h.issue_id=i.id AND h.organization_id=i.organization_id
+                WHERE i.organization_id=? AND i.status IN ('REJECTED','CLOSED') AND h.to_status IN ('REJECTED','CLOSED')
+                GROUP BY 1,2,3""", rs -> {
+            long p = rs.getLong(3);
+            out.put(new Key(rs.getString(1), rs.getString(2), rs.wasNull() ? null : p), rs.getTimestamp(4).toInstant());
+        }, org);
+        return out;
+    }
+
+    private Long openIssue(long org, Key key) {
+        List<Long> ids = db.queryForList("""
+                SELECT id FROM issues WHERE organization_id=? AND subject_type=? AND attribute=? AND product_id IS NOT DISTINCT FROM CAST(? AS bigint)
+                  AND status IN ('CANDIDATE','CONFIRMED')""", Long.class, org, key.subject(), key.attribute(), key.productId());
+        return ids.isEmpty() ? null : ids.get(0);
+    }
+
+    private long createIssue(long org, Hit hit, long runId, long actorId) {
+        String product = hit.key().productId() == null ? null
+                : db.queryForObject("SELECT name FROM products WHERE id=?", String.class, hit.key().productId());
+        String title = (product == null ? hit.key().subject() : product) + " · " + hit.key().attribute() + " " + String.join("·", hit.rules());
+        Long id = db.queryForObject("""
+                INSERT INTO issues(organization_id, subject_type, attribute, product_id, title, status, rules, created_run_id)
+                VALUES (?,?,?,?,?, 'CANDIDATE', CAST(? AS varchar[]), ?) RETURNING id""", (rs, n) -> rs.getLong(1),
+                org, hit.key().subject(), hit.key().attribute(), hit.key().productId(), title, pgArray(hit.rules()), runId);
+        db.update("INSERT INTO issue_status_history(organization_id, issue_id, from_status, to_status, decided_by) VALUES (?,?,NULL,'CANDIDATE',?)",
+                org, id, actorId);
+        return id;
+    }
+
+    private static String pgArray(List<String> values) {
+        return "{" + String.join(",", values) + "}";
+    }
+
+    /** 결정(D30·D31): CONFIRMED·REJECTED(후보에서), CLOSED(확정에서). decidedAsOf는 마지막 근거 발생 이후·지금 이전. */
+    public Map<String, Object> decide(long org, long actorId, long issueId, String decision, String reason, String decidedAsOfText) {
+        Actor actor = member(org, actorId);
+        requireDecider(actor, "결정");
+        if (!Set.of("CONFIRMED", "REJECTED", "CLOSED").contains(decision)) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_DECISION", "decision은 CONFIRMED·REJECTED·CLOSED입니다.");
+        }
+        if (!"CONFIRMED".equals(decision) && (reason == null || reason.isBlank())) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "REASON_REQUIRED", "반려·종결에는 사유가 필요합니다.");
+        }
+        Instant decidedAsOf = parseAsOf(decidedAsOfText);
+        return tx.execute(status -> {
+            cdp.lockOrganization(org);
+            List<Map<String, Object>> rows = db.queryForList("SELECT status FROM issues WHERE organization_id=? AND id=?", org, issueId);
+            if (rows.isEmpty()) throw new ApiException(HttpStatus.NOT_FOUND, "NOT_FOUND", "Issue를 찾을 수 없습니다.");
+            String current = (String) rows.get(0).get("status");
+            boolean allowed = ("CANDIDATE".equals(current) && !"CLOSED".equals(decision)) || ("CONFIRMED".equals(current) && "CLOSED".equals(decision));
+            if (!allowed) throw new ApiException(HttpStatus.CONFLICT, "INVALID_STATUS_TRANSITION", current + "에서 " + decision + "으로 바꿀 수 없습니다.");
+            Timestamp lastEvidence = db.queryForObject("""
+                    SELECT max(s.occurred_at) FROM issue_observation_links l JOIN voc_sources s ON s.id=l.source_id
+                    WHERE l.organization_id=? AND l.issue_id=?""", Timestamp.class, org, issueId);
+            if (lastEvidence != null && decidedAsOf.isBefore(lastEvidence.toInstant())) {
+                throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_DECIDED_AS_OF", "decidedAsOf는 마지막 근거 발생 시각 이후여야 합니다.");
+            }
+            if ("CONFIRMED".equals(decision) && validEvidence(org, issueId) == 0) {
+                throw new ApiException(HttpStatus.CONFLICT, "ISSUE_HAS_NO_EVIDENCE", "현재 유효 근거가 없어 확정할 수 없습니다.");
+            }
+            db.update("UPDATE issues SET status=? WHERE organization_id=? AND id=?", decision, org, issueId);
+            db.update("""
+                    INSERT INTO issue_status_history(organization_id, issue_id, from_status, to_status, reason, decided_as_of, decided_by)
+                    VALUES (?,?,?,?,?,?,?)""", org, issueId, current, decision, reason, Timestamp.from(decidedAsOf), actorId);
+            return detail(org, issueId);
+        });
+    }
+
+    /** 현재 유효 근거 수(D31): 키 일치·의견 아님 아님. */
+    int validEvidence(long org, long issueId) {
+        Integer n = db.queryForObject("SELECT count(*) FROM (" + VocService.CURRENT_VALUES + """
+                ) cv JOIN issue_observation_links l ON l.observation_id=cv.id AND l.organization_id=cv.organization_id
+                JOIN issues i ON i.id=l.issue_id AND i.organization_id=l.organization_id
+                WHERE l.organization_id=? AND l.issue_id=? AND NOT cv.dismissed
+                  AND cv.subject_type=i.subject_type AND cv.attribute=i.attribute
+                """, Integer.class, org, issueId);
+        return n == null ? 0 : n;
+    }
+
+    public Map<String, Object> list(long org, long actorId, Integer page, Integer size) {
+        member(org, actorId);
+        int p = page == null || page < 0 ? 0 : page, s = size == null || size < 1 || size > 100 ? 20 : size;
+        List<Map<String, Object>> items = new ArrayList<>();
+        for (Long id : db.queryForList("""
+                SELECT i.id FROM issues i WHERE i.organization_id=?
+                ORDER BY CASE i.status WHEN 'CANDIDATE' THEN 0 WHEN 'CONFIRMED' THEN 1 ELSE 2 END,
+                         (SELECT count(DISTINCT source_id) FROM issue_observation_links l WHERE l.issue_id=i.id) DESC, i.id
+                LIMIT ? OFFSET ?""", Long.class, org, s, p * s)) {
+            items.add(detail(org, id));
+        }
+        Integer total = db.queryForObject("SELECT count(*) FROM issues WHERE organization_id=?", Integer.class, org);
+        return Map.of("items", items, "page", p, "size", s, "total", total == null ? 0 : total);
+    }
+
+    public Map<String, Object> get(long org, long actorId, long issueId) {
+        member(org, actorId);
+        Integer n = db.queryForObject("SELECT count(*) FROM issues WHERE organization_id=? AND id=?", Integer.class, org, issueId);
+        if (n == null || n == 0) throw new ApiException(HttpStatus.NOT_FOUND, "NOT_FOUND", "Issue를 찾을 수 없습니다.");
+        return detail(org, issueId);
+    }
+
+    Map<String, Object> detail(long org, long issueId) {
+        Map<String, Object> row = db.queryForMap("SELECT id, subject_type, attribute, product_id, title, status, rules FROM issues WHERE organization_id=? AND id=?", org, issueId);
+        Map<String, Object> view = new LinkedHashMap<>();
+        view.put("issueId", row.get("id"));
+        view.put("title", row.get("title"));
+        view.put("status", row.get("status"));
+        view.put("subjectType", row.get("subject_type"));
+        view.put("attribute", row.get("attribute"));
+        view.put("productId", row.get("product_id"));
+        Map<String, Object> metrics = db.queryForMap("""
+                SELECT count(DISTINCT l.source_id) AS sources,
+                       count(DISTINCT COALESCE((SELECT a.canonical_customer_id FROM customer_aliases a WHERE a.organization_id=s.organization_id
+                             AND a.alias_customer_id=s.customer_id ORDER BY a.id DESC LIMIT 1), s.customer_id)) AS customers
+                FROM issue_observation_links l JOIN voc_sources s ON s.id=l.source_id WHERE l.organization_id=? AND l.issue_id=?""", org, issueId);
+        view.put("sourceCount", ((Number) metrics.get("sources")).intValue());
+        view.put("customerCount", ((Number) metrics.get("customers")).intValue());
+        Map<String, Object> byType = new LinkedHashMap<>();
+        db.query("""
+                SELECT s.source_type, count(DISTINCT s.id) FROM issue_observation_links l JOIN voc_sources s ON s.id=l.source_id
+                WHERE l.organization_id=? AND l.issue_id=? GROUP BY 1 ORDER BY 1""", rs -> { byType.put(rs.getString(1), rs.getLong(2)); }, org, issueId);
+        view.put("sourceBreakdown", byType);
+        int valid = validEvidence(org, issueId);
+        view.put("validEvidenceCount", valid);
+        view.put("hasNoEvidence", valid == 0);
+        return view;
+    }
+
+    private Actor member(long org, long actorId) {
+        List<String> roles = db.queryForList("SELECT role FROM organization_members WHERE organization_id=? AND user_id=?", String.class, org, actorId);
+        if (roles.isEmpty()) throw new ApiException(HttpStatus.FORBIDDEN, "PERMISSION_DENIED", "조직 구성원 권한이 없습니다.");
+        return new Actor(org, actorId, Actor.ActorType.USER, Actor.Role.valueOf(roles.get(0)));
+    }
+
+    /** D33: 탐지·확정·반려·종결은 팀장·CS/CX 관리자. */
+    private static void requireDecider(Actor actor, String what) {
+        if (!(actor.isManager() || actor.role() == Actor.Role.CX_MANAGER)) {
+            throw new ApiException(HttpStatus.FORBIDDEN, "PERMISSION_DENIED", "반복 문제 " + what + "은 팀장·CS/CX 관리자만 할 수 있습니다.");
+        }
+    }
+
+    private static Instant parseAsOf(String value) {
+        if (value == null || value.isBlank()) throw new ApiException(HttpStatus.BAD_REQUEST, "AS_OF_REQUIRED", "asOf가 필요합니다.");
+        try {
+            Instant asOf = OffsetDateTime.parse(value).toInstant();
+            if (asOf.isAfter(Instant.now())) throw new ApiException(HttpStatus.BAD_REQUEST, "AS_OF_IN_FUTURE", "asOf는 지금보다 늦을 수 없습니다.");
+            return asOf;
+        } catch (DateTimeParseException e) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_AS_OF", "asOf 형식이 올바르지 않습니다.");
+        }
+    }
+
+    private String write(Object value) {
+        try {
+            return json.writeValueAsString(value);
+        } catch (Exception e) {
+            throw new IllegalStateException(e);
+        }
+    }
+}

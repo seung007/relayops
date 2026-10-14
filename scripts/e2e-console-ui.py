@@ -4,7 +4,7 @@
 결정하는지 실제 화면으로 확인한다. 권한이 없는 작업자에게는 결정 버튼이 보이지 않아야 한다.
 세 스택(PostgreSQL relayops-postgres, Java AI 사용, Python, Next.js)이 떠 있어야 한다. Local Baseline 기준.
 
-실행: python scripts/e2e-console-ui.py [--web http://localhost:3000] [--shots 폴더]
+실행: python scripts/e2e-console-ui.py [--web http://localhost:3000] [--customer http://localhost:3001] [--shots 폴더]
 """
 from __future__ import annotations
 
@@ -65,6 +65,8 @@ def open_case(page: Page, queue: str, name: str) -> None:
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--web", default="http://localhost:3000")
+    # 고객 문의 접수는 고객 화면 앱을 거친다(ADR-055)
+    parser.add_argument("--customer", default="http://localhost:3001")
     parser.add_argument("--shots", default=None)
     args = parser.parse_args()
     shots = Path(args.shots) if args.shots else None
@@ -73,8 +75,8 @@ def main() -> int:
 
     standard_customer = fixture("std", 30000)      # 상담사 위임 한도(100,000원) 안
     exception_customer = fixture("exc", 150000)    # 한도 초과 → 팀장 예외 승인
-    standard_case, standard_approval = request_cancellation(args.web, standard_customer)
-    exception_case, exception_approval = request_cancellation(args.web, exception_customer)
+    standard_case, standard_approval = request_cancellation(args.customer, standard_customer)
+    exception_case, exception_approval = request_cancellation(args.customer, exception_customer)
     assert sql(f"SELECT required_authority FROM approvals WHERE id={standard_approval}") == "AGENT"
     assert sql(f"SELECT required_authority FROM approvals WHERE id={exception_approval}") == "MANAGER"
 

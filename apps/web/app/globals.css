@@ -260,3 +260,15 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
   .voc-section { padding: 14px 16px; }
   .voc-form-row { grid-template-columns: 1fr; }
 }
+
+/* MVP 2~3 단계 1·2 고객 확인 화면 */
+.intel-workspace { display: flex; flex-direction: column; }
+.intel-bar { display: flex; align-items: center; gap: 12px; padding: 8px 14px; border-bottom: 1px solid var(--line); background: var(--paper); flex-wrap: wrap; }
+.intel-bar .search-box { margin: 0; }
+.intel-body { flex: 1; min-height: 0; overflow: auto; }
+.intel-body .voc-grid { height: 100%; }
+.intel-pane, .intel-360 { padding: 0 0 30px; max-width: 980px; }
+.intel-pane .assist-transaction { margin: 10px 0; display: flex; flex-direction: column; gap: 6px; }
+.intel-pane label { display: flex; gap: 8px; align-items: center; font-size: 13px; }
+.intel-pane button, .intel-360 button { margin-right: 6px; }
+.intel-contact { padding: 0 18px; }

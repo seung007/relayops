@@ -1,16 +1,17 @@
 "use client";
 
 import {
-  Bot, Check, ChevronRight, CircleAlert, Clock3, Inbox, LoaderCircle,
+  Bot, Check, CircleAlert, Clock3, Inbox, LoaderCircle,
   MessageSquareQuote, MessageSquareText, Package, Pencil, RefreshCw, Search, Send, ShieldCheck,
-  Star, Trash2, UserRound, UsersRound, X,
+  Trash2, UsersRound, X,
 } from "lucide-react";
 import { FormEvent, ReactNode, useCallback, useEffect, useMemo, useState } from "react";
 import { api, setConsoleActor } from "@/lib/api";
 import { VocView } from "./voc-view";
+import { CustomerIntelView, SummaryCard } from "./customer-intel-view";
+import { roleLabel } from "@/lib/contracts";
 import type {
-  AgentAssist, Cancellation, ConsoleBootstrap, ConversationDetail, CustomerBootstrap, CustomerDetail,
-  CustomerMessage, InquiryType, Member, Message, QueueKey, RejectionReasonCode,
+  AgentAssist, Cancellation, ConsoleBootstrap, ConversationDetail, InquiryType, Member, Message, QueueKey, RejectionReasonCode,
 } from "@/lib/contracts";
 
 // REQUIREMENTS 3.4: 다음 행동이 있는 Queue 6종과, 다음 행동이 없는 보조 필터를 나눠 보인다
@@ -55,7 +56,8 @@ function StatusPill({ status }: { status: string }) {
   return <span className={`status status-${status.toLowerCase()}`}>{statusLabel[status] ?? status}</span>;
 }
 
-type Mode = "console" | "voc" | "customer";
+// 고객 화면은 별도 앱(apps/customer, ADR-055)이다. 콘솔에는 고객 탭이 없다.
+type Mode = "console" | "voc" | "intel";
 
 function AppRail({ mode, setMode }: { mode: Mode; setMode: (mode: Mode) => void }) {
   return (
@@ -63,7 +65,7 @@ function AppRail({ mode, setMode }: { mode: Mode; setMode: (mode: Mode) => void 
       <div className="brand-mark">R</div>
       <button className={mode === "console" ? "active" : ""} onClick={() => setMode("console")} title="상담 운영"><Inbox /></button>
       <button className={mode === "voc" ? "active" : ""} onClick={() => setMode("voc")} title="고객 의견"><MessageSquareQuote /></button>
-      <button className={mode === "customer" ? "active" : ""} onClick={() => setMode("customer")} title="고객 화면"><UserRound /></button>
+      <button className={mode === "intel" ? "active" : ""} onClick={() => setMode("intel")} title="고객 확인"><UsersRound /></button>
       <span className="rail-spacer" />
       <div className="avatar">팀</div>
     </nav>
@@ -82,7 +84,7 @@ function QueuePanel({ data, queue, setQueue, type, setType, selected, setSelecte
   return <aside className={`queue-panel ${className}`}>
     <header className="panel-title"><div><span>상담 운영</span><strong>상담함</strong></div><button onClick={reload} title="새로고침"><RefreshCw size={18} /></button></header>
     <label className="search-box">작업자<select value={actorId} onChange={e => setActorId(Number(e.target.value))}>
-      {(data?.members ?? []).map(member => <option key={member.id} value={member.id}>{member.display_name} · {member.role === "AGENT" ? "상담사" : "팀장"}</option>)}
+      {(data?.members ?? []).map(member => <option key={member.id} value={member.id}>{member.display_name} · {roleLabel[member.role] ?? member.role}</option>)}
     </select></label>
     <div className="queue-tabs" aria-label="행동 Queue">
       {queues.map(item => <button key={item.key} className={queue === item.key ? "active" : ""} onClick={() => setQueue(item.key)}>
@@ -125,15 +127,6 @@ function MessageBubble({ message, actorId, onChanged }: { message: Message; acto
     </div>
     {editing ? <div className="edit-row"><input value={body} onChange={e => setBody(e.target.value)} /><button onClick={save}><Check size={16} /></button><button onClick={() => setEditing(false)}><X size={16} /></button></div>
       : <div className="bubble">{message.body}</div>}
-  </article>;
-}
-
-// 고객 화면 작성자 표시는 용어집 6절 대응표를 따른다. AI가 쓴 답변을 사람이 쓴 것처럼 보이게 하지 않는다.
-function CustomerMessageBubble({ message }: { message: CustomerMessage }) {
-  const author = message.senderType === "CUSTOMER" ? "나" : message.generatedBy === "AI" ? "AI 답변" : "상담 담당";
-  return <article className={`message ${message.senderType.toLowerCase()}`}>
-    <div className="message-label"><strong>{author}</strong><time>{time(message.createdAt)}</time>{message.editedAt && <span>수정됨</span>}</div>
-    <div className="bubble">{message.body}</div>
   </article>;
 }
 
@@ -296,6 +289,8 @@ function ContextPanel({ detail, data, changed, reload, onInsertDraft, className 
     {detail.agentAssist
       ? <AgentAssistSection assist={detail.agentAssist} canInsert={c.status !== "CLOSED"} onInsertDraft={onInsertDraft} />
       : c.handoffReason && <section className="context-section warning"><h2>사람 이관</h2><p>{c.handoffReason} · {reasonLabel[c.handoffReason] ?? ""}</p></section>}
+    {/* 고객 누적 요약은 참고용이다(D59). 그 Case 고객의 기준 고객으로 조회하고 처리 경로·승인에 쓰지 않는다 */}
+    <SummaryCard key={c.customerId} customerId={c.customerId} onError={() => undefined} />
     <section className="context-section"><h2>주문 정보</h2>
       {(commerce?.orders ?? []).map(order => <div className="order-line" key={String(order.id)}><Package size={18} /><div><strong>{String(order.order_number)}</strong><span>{String(order.status)} · {Number(order.amount).toLocaleString()}원</span></div></div>)}
       {!commerce?.orders?.length && <p className="muted">연결된 주문이 없습니다.</p>}
@@ -395,41 +390,9 @@ function ConsoleView({ onError }: { onError: (e: string) => void }) {
   </div>;
 }
 
-function CustomerView({ onError }: { onError: (e: string) => void }) {
-  const [data, setData] = useState<CustomerBootstrap | null>(null);
-  const [selected, setSelected] = useState<number>();
-  const [detail, setDetail] = useState<CustomerDetail | null>(null);
-  const [subject, setSubject] = useState(""); const [message, setMessage] = useState(""); const [reply, setReply] = useState("");
-  const [score, setScore] = useState(0); const [sent, setSent] = useState(false);
-  const [mobilePane, setMobilePane] = useState<"start" | "detail">("start");
-  const load = useCallback(async () => { try { const next = await api.customerBootstrap(); setData(next); const first = next.conversations[0]?.id as number | undefined; setSelected(current => current ?? first); } catch (e) { onError((e as Error).message); } }, [onError]);
-  const loadDetail = useCallback(async () => { if (selected) try { setDetail(await api.customerDetail(selected)); } catch (e) { onError((e as Error).message); } }, [selected, onError]);
-  useEffect(() => { void load(); }, [load]);
-  useEffect(() => { void loadDetail(); const id = setInterval(() => void loadDetail(), 3000); return () => clearInterval(id); }, [loadDetail]);
-  async function create(event: FormEvent) { event.preventDefault(); try { const next = await api.createCase(subject, message, detail?.conversation.status === "CLOSED" ? detail.conversation.id : undefined); setSubject(""); setMessage(""); setSelected(next.conversation.id); setDetail(next); await load(); } catch (e) { onError((e as Error).message); } }
-  const customerName = String(data?.customer?.name ?? "고객");
-  return <div className="workspace customer-grid">
-    <div className="mobile-switcher"><button className={mobilePane === "start" ? "active" : ""} onClick={() => setMobilePane("start")}>문의·목록</button><button className={mobilePane === "detail" ? "active" : ""} onClick={() => setMobilePane("detail")}>진행 상태</button></div>
-    <aside className={`customer-start ${mobilePane !== "start" ? "mobile-hidden" : ""}`}><header className="panel-title"><div><span>{customerName}님</span><strong>무엇을 도와드릴까요?</strong></div></header>
-      <form className="intake-form" onSubmit={create}><label>문의 제목<input required maxLength={160} value={subject} onChange={e => setSubject(e.target.value)} placeholder="예: 주문을 취소하고 싶어요" /></label><label>문의 내용<textarea required maxLength={4000} value={message} onChange={e => setMessage(e.target.value)} placeholder="확인에 필요한 내용을 적어주세요." /></label><button className="primary">문의 접수 <ChevronRight size={17} /></button></form>
-      <div className="customer-cases"><h2>내 문의</h2>{(data?.conversations ?? []).map(item => <button key={String(item.id)} className={selected === item.id ? "active" : ""} onClick={() => { setSelected(Number(item.id)); setMobilePane("detail"); }}><div><strong>{String(item.subject)}</strong><span>{time(String(item.updated_at))}</span></div><StatusPill status={String(item.status)} /></button>)}</div>
-    </aside>
-    <main className={`customer-detail ${mobilePane !== "detail" ? "mobile-hidden" : ""}`}>
-      {!detail ? <div className="empty"><MessageSquareText /><strong>문의 내용을 선택하세요</strong></div> : <>
-        <header className="customer-head"><div><span>문의 #{detail.conversation.id}</span><h1>{detail.conversation.subject}</h1></div><StatusPill status={detail.conversation.status} /></header>
-        <div className="customer-progress"><span className="done"><Check />접수</span><i /><span className={detail.conversation.status !== "IN_PROGRESS" ? "done" : "current"}><Bot />처리</span><i /><span className={["RESOLVED", "CLOSED"].includes(detail.conversation.status) ? "done" : ""}><ShieldCheck />해결 확인</span></div>
-        <div className="customer-messages">{detail.messages.map(m => <CustomerMessageBubble key={m.id} message={m} />)}</div>
-        {detail.conversation.status === "IN_PROGRESS" || detail.conversation.status === "SNOOZED" ? <form className="customer-reply" onSubmit={async e => { e.preventDefault(); if (!reply.trim()) return; try { const next = await api.customerMessage(detail.conversation.id, reply); setDetail(next); setReply(""); } catch (error) { onError((error as Error).message); } }}><input value={reply} onChange={e => setReply(e.target.value)} placeholder="추가 내용을 입력하세요" /><button aria-label="메시지 보내기"><Send size={18} /></button></form> : null}
-        {detail.conversation.status === "RESOLVED" && <div className="resolution-box"><strong>문의가 해결되었나요?</strong><p>해결 여부를 알려주시면 상담을 정확하게 마무리할 수 있습니다.</p><div><button onClick={async () => { try { setDetail(await api.resolve(detail.conversation.id, false, "추가 확인이 필요합니다.")); await load(); } catch (e) { onError((e as Error).message); } }}>아직 해결되지 않았어요</button><button className="primary" onClick={async () => { try { setDetail(await api.resolve(detail.conversation.id, true)); await load(); } catch (e) { onError((e as Error).message); } }}>해결됐어요</button></div></div>}
-        {detail.conversation.status === "CLOSED" && !sent && <div className="satisfaction"><strong>이번 상담은 어떠셨나요?</strong><div>{[1,2,3,4,5].map(value => <button key={value} onClick={() => setScore(value)} className={value <= score ? "active" : ""} aria-label={`${value}점`}><Star size={24} /></button>)}</div><button disabled={!score} onClick={async () => { try { await api.satisfaction(detail.conversation.id, score, ""); setSent(true); } catch (e) { onError((e as Error).message); } }}>평가 보내기</button></div>}
-      </>}
-    </main>
-  </div>;
-}
-
 export default function Home() {
   const [mode, setMode] = useState<Mode>("console");
   const [error, setError] = useState("");
   const report = useCallback((message: string) => setError(message), []);
-  return <div className="app-shell"><AppRail mode={mode} setMode={setMode} /><ErrorBar error={error} clear={() => setError("")} />{mode === "console" ? <ConsoleView onError={report} /> : mode === "voc" ? <VocView onError={report} /> : <CustomerView onError={report} />}</div>;
+  return <div className="app-shell"><AppRail mode={mode} setMode={setMode} /><ErrorBar error={error} clear={() => setError("")} />{mode === "console" ? <ConsoleView onError={report} /> : mode === "voc" ? <VocView onError={report} /> : <CustomerIntelView onError={report} />}</div>;
 }

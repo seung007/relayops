@@ -6,17 +6,18 @@
 
 ```text
 GitHub push(main)
-  └─ CI (.github/workflows/ci.yml): Java 테스트·jar │ Python 테스트 │ web 타입 검사·빌드 │ Node 참조 회귀·docs:check
+  └─ CI (.github/workflows/ci.yml): Java 테스트·jar │ Python 테스트 │ web·customer 타입 검사·빌드 │ Node 참조 회귀·docs:check
        └─ 성공 시 Deploy (.github/workflows/deploy.yml)
-            ├─ 이미지 3개 빌드 → GHCR (태그: 커밋 SHA 7자리, latest)
+            ├─ 이미지 4개(ai·backend·web·customer) 빌드 → GHCR (태그: 커밋 SHA 7자리, latest)
             └─ SSH → 서버 ~/relayops/deploy.sh <TAG> → 상태 확인 → 실패 시 직전 TAG로 되돌림
 
 EC2 1대 (Docker Compose, deploy/compose.prod.yaml)
   인터넷 → Caddy :443 (자동 HTTPS·기본 인증) → web:3000 → backend:8080 → postgres:5432
+  인터넷 → Caddy :8081 (기본 인증) → customer:3001 (고객 화면 앱, ADR-055) → backend:8080
                                                           └→ ai:8000 (Local Baseline)
 ```
 
-외부에 열리는 포트는 Caddy의 80·443뿐이다. backend·ai·PostgreSQL은 Compose 내부 네트워크에서만 접근한다.
+외부에 열리는 포트는 Caddy의 80·443과 고객 화면 앱용 8081뿐이다. backend·ai·PostgreSQL은 Compose 내부 네트워크에서만 접근한다.
 
 ## 2. 서버 만들기 (AWS 콘솔, 한 번)
 
@@ -24,8 +25,8 @@ EC2 1대 (Docker Compose, deploy/compose.prod.yaml)
 |---|---|
 | OS | Ubuntu 24.04 LTS |
 | 메모리 | 2GB 이상. 대기 메모리 합계 약 434MiB(ADR-050 측정)에 Java 힙 증가·OS 여유를 더한 값. 준비 스크립트가 2GB 스왑을 추가한다 |
-| 디스크 | 20GB 이상. 이미지 5개 약 2.3GB와 이전 버전 보관분 |
-| 보안 그룹 | 22(SSH), 80, 443 |
+| 디스크 | 20GB 이상. 서버 이미지 6개(빌드 4개 + postgres·caddy)와 이전 버전 보관분. 약 2.3GB는 고객 화면 앱(ADR-055) 추가 전 5개 기준 측정값이며 6개 크기는 아직 재지 않았다 |
+| 보안 그룹 | 22(SSH), 80, 443, 8081(고객 화면 앱) |
 | 키 | 새 키 페어(.pem). 채팅·저장소에 붙여 넣지 않는다 |
 
 요금·무료 사용 조건은 계정과 시점에 따라 다르므로 AWS 콘솔에서 확인한다. SSH 22번을 "내 IP"로만 열면 GitHub Actions가 접속하지 못한다. 키 인증만 허용되는 기본 설정을 유지하고 22번은 전체에 연다.
@@ -68,7 +69,7 @@ EC2 1대 (Docker Compose, deploy/compose.prod.yaml)
 | 수동(Actions) | Actions → Deploy → Run workflow |
 | 수동(서버) | `cd ~/relayops && ./deploy.sh <TAG>`. 먼저 `read:packages` 권한 토큰으로 `docker login ghcr.io`, 끝나면 `docker logout ghcr.io` |
 
-`deploy.sh`는 ai·backend·web이 모두 healthy가 되면 성공으로 끝난다. Docker가 unhealthy로 판정하거나 4분 안에 준비되지 않으면 직전 TAG로 되돌리고 실패 코드로 끝나 Actions에 실패로 표시된다. 이력은 서버의 `~/relayops/deploy-history.log`에 남는다.
+`deploy.sh`는 ai·backend·web·customer가 모두 healthy가 되면 성공으로 끝난다. Docker가 unhealthy로 판정하거나 4분 안에 준비되지 않으면 직전 TAG로 되돌리고 실패 코드로 끝나 Actions에 실패로 표시된다. 이력은 서버의 `~/relayops/deploy-history.log`에 남는다.
 
 정상 배포에도 약 13초 동안 502가 난다(ADR-050 측정). 시연 직전에는 배포하지 않는다.
 

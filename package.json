@@ -16,7 +16,8 @@
     "demo:voc": "node scripts/seed-voc-demo.mjs",
     "test": "node --test \"test/*.test.mjs\"",
     "docs:lint": "node scripts/docs-lint.mjs",
-    "docs:all": "npm run docs:check && npm run docs:lint"
+    "docs:all": "npm run docs:check && npm run docs:lint",
+    "world:reset": "node scripts/world-reset.mjs"
   },
   "engines": {
     "node": ">=22.5"

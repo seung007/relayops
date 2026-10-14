@@ -4,6 +4,91 @@
 
 ## Unreleased
 
+### CONTRACTS 10.8.7~10.8.10 사용자 승인 (2026-10-15)
+
+- 사용자가 단계 3~5b 구현에서 정한 값(10.8.7·10.8.8·10.8.9·10.8.10)을 모두 승인. 응답 형식은 10.2 "단계 3~5b 응답 형식", 규칙·값 해석은 10.6.3, 규칙 설정 열은 10.5 V17 행, 오류는 10.8.5, 근거 자료 요청 형식은 10.8.4, 받는 쪽 복사는 10.7, 권한은 10.4로 옮기고 각 표에는 옮긴 곳만 남김. 설계 결정(D 번호·ADR)은 바꾸지 않음.
+- 승인된 10.8.9 권한 행 가운데 확정 10.4와 다른 두 곳은 10.4를 따르도록 코드를 고침: 제안 승인 요청은 CS/CX 관리자·기획자만(팀장 제외), 개선 보고서 전달의 기획자는 `planner_can_approve_improvements`가 켜진 경우만. `Stage5aIntegrationTest`에 두 경우를 더함.
+- 시험(커밋 `8359b5b`의 코드, Docker PostgreSQL 17): `Stage5aIntegrationTest` 4건 통과, Java 전체 `./gradlew test` 189건 통과·실패 0, `npm run docs:all` 오류 0·경고 23. 세 스택·브라우저 E2E는 권한 두 곳만 바뀌어 다시 돌리지 않음(E2E는 이 API를 부르지 않음).
+
+### MVP 2~3 구현 단계 3·4와 CI 정비 (2026-10-14~15, ADR-056)
+
+- CI: 러너 `ubuntu-24.04` 고정, `actions/checkout` v7·`actions/setup-node` v7·`actions/setup-java` v6·`astral-sh/setup-uv` v7·`gradle/actions/setup-gradle` v6(각 `action.yml`이 node24). CI #8 통과.
+- ADR-056: 사용자 결정(2026-10-15)으로 Gemini 측정 전 단계 3 시작. 측정 전 탐지 성능 주장 없음, 측정 뒤 기준값 조정 가능.
+- 단계 3(V17): 반복 문제 후보 규칙(REPEAT·SURGE·HIGH_SEVERITY), 열린 Issue 키당 하나, 반려·종결 키는 결정 뒤 원천만, 저장 asOf 단조·미리보기, 결정 API(유효 근거 없으면 409 `ISSUE_HAS_NO_EVIDENCE`), 권한(D33). 시험 `Stage3IntegrationTest` 5건. 미구현: 재계산 API, 작업 의견(댓글), D32 해결 확인·재문의 비율, 콘솔 화면.
+- 단계 4(V18): 관측 고객 가치 `value-v1`, RFM, `segment-v1`, 재계산 비교, D34 취소 시각 기록. 시험 `Stage4IntegrationTest` 4건. 미구현: Customer 360 연결, 콘솔 화면. 예측 CLV 보류 그대로.
+- 단계 5a 일부(V19): 영향 분석(두 고객군, 가설 표시), 사람 작성 제안·개정판, 승인 요청·결정(승인 때만 과제), 과제 전이(결과 기록 없이 완료 409), 승인 뒤 보고서 전달·전달함, 검수 단계(기준값 비면 409). 시험 `Stage5aIntegrationTest` 4건. 건너뜀(시간): AI 초안, 결과 기록·지표, 계보, 작업 의견, 보고서 조립·콘솔 화면.
+- 단계 5b 일부(V20): 외부 4유형 근거 자료 등록·목록, 외부 수치는 주장 글로만(AC-VOC-14). 시험 `Stage5bIntegrationTest` 2건. 건너뜀: 내부 3유형(설계 문서에서 유형 이름을 찾지 못함), 근거 연결, 평가 후보·평가셋(AC-VOC-25·28).
+- 단계 6(전체 시험 AC-VOC-01~36): 시간 제한(04:20 KST)으로 시작하지 않음.
+- 마감 회귀(커밋 `b872be6`): Java 189건, 세 스택 E2E 16/16, E2E-07·08 각 1/1, 브라우저 E2E 4종, Python 52건, `npm test` 45건 통과. 처음 한 번에 묶은 실행은 30분 제한에 걸려 명령별로 나눠 다시 실행함.
+- 구현에서 정한 값: CONTRACTS 10.8.7(단계 3)·10.8.8(단계 4)·10.8.9(단계 5a)·10.8.10(단계 5b), 사용자 승인 대기(2026-10-15 승인, 위 항목).
+
+### CONTRACTS 10.8.6 사용자 승인과 PR 준비 (2026-10-14)
+
+- 사용자가 CONTRACTS 10.8.6의 구현에서 정한 값 13줄을 모두 승인(2026-10-14). 값을 10.1(수집 거절 사유·`messageIndex`), 10.3(분류 요청 버전·요약 프롬프트 버전), 10.7(인용 표기·요약 실패 사유), 10.8.3(VIP 기준 해석), 10.8.5(400·403·409 코드 9개)로 옮기고 10.8.6에는 옮긴 곳만 남김. 설계 결정(D 번호·ADR)은 바꾸지 않음.
+- `apps/web`·`apps/customer` 타입 검사(`npx tsc --noEmit`)·빌드(`npm run build`) 실행: 둘 다 통과(대상 커밋 `f9061f6`, 검토 수정 5 `084ea1a`의 웹 변경 확인).
+
+### 단계 1·2 보완 A~F (MVP 2~3, 2026-10-14)
+
+- A. 합성 세계 v1 생성기 `scripts/synthetic/world.py`(설계 v6 D6): 시드 하나로 수집 API 형식 묶음 3개(CRM·COMMERCE·INTERACTION)와 정답 파일(`answers/identity.json`·`injected.json`·`gold.json`), `manifest.json`(건수·파일 SHA-256)을 만든다. 개발 시드 사본 `scripts/synthetic/manifests/world-v1-20261006.json`. `npm run world:reset`(D54): 별도 compose 프로젝트 `relayops-world`(포트 54330, 볼륨 `relayops-world-data`)를 지우고 다시 만들어 생성 → 수집 → `synthetic_world = true`. 한계: I3·안전 동음이의 문장을 별도 작성자가 아닌 생성기 작성자가 씀(D6의 "사전을 모르는 별도 작성자" 미충족, 모듈 설명에 적음).
+- B. 고객 누적 요약 Gemini 분석기 `app/summary/gemini.py`(`customer-summary-v1`, `VOC_AI_PROVIDER=gemini`). 형식 오류 422·장애 503. `compose.prod.yaml` ai 서비스에 `VOC_AI_PROVIDER` 전달. 실제 Gemini는 호출하지 않았고 가짜 모델 응답으로만 시험.
+- C. Customer 360 `vipCriteriaMet`을 D40 기준(최근 12개월 순결제액(취소·환불 제외) 또는 완료 주문)으로 계산. 이전의 `customers.tier = VIP` 대체를 없앰.
+- D. CONTRACTS 10.8.6: 구현에서 정한 공유 값 표(사용자 승인 대기).
+- E. AI_HANDOFF에 단계 0~2 조건 대조표. 세부 시험 보류 3건((a)·(b) 사유 코드 개별 확인, 임시 프로필 경유 별칭 재지정, 요약 입력 상한).
+- F. AI_HANDOFF·IMPLEMENTATION_GAP_AUDIT(2-4 문단·FR-215·FR-220·한계 11)·README·DEPLOYMENT(이미지 4개 빌드·서버 6개, 8081) 현재 상태 정리.
+- 시험 추가: Python `test_world_generator.py` 3건·`test_summary_gemini.py` 9건, Java `CustomerSummaryValidateTest` 4건, `ReviewFixesIntegrationTest`에 VIP 기준·동시 수집 2건.
+- 재실행 결과: AI_HANDOFF 구현 진행 기록 "A~F 뒤 재실행".
+
+### 검토 반영 5건 (MVP 2~3 단계 1·2)
+
+1. 고객 의견 쓰기(2-1 수집, 분석 저장, RELABEL·DISMISS·REGRADE, 사람 추가, 안전 표현 결정)가 `CdpService.lockOrganization`으로 조직 단위 잠금을 잡음(설계 v6 D8). 고객 누적 요약 입력은 교정·파생 축을 cutoff 이하만 보고(`VocService.currentValuesAt`), Case 요약은 asOf·cutoff 이하의 분석만 씀. 교정·파생 축에 asOf를 적용하지 않은 이유: D8은 추가만 하는 입력을 기록 시점으로 거르게 하고, 과거 asOf의 요약에서도 이후 사람 교정을 반영해야 해서.
+2. 안전 표현 목록 `GET /api/console/voc/safety-flags`는 읽기만 함. 기록(`SafetyFlagRecorder`)은 원천 수집(2-1·수집 API)과 분석 저장 때 만들고, 기동 때 빠진 기록을 채움. 응답은 `{items,total,page,size}`, 고정 정렬은 기록 오래된 순·id.
+3. 같은 원천의 회원 레코드(서로 다른 검증 ID) 둘 이상이 같은 이메일·전화를 쓰면 그 식별자를 `identity_ambiguous_identifiers`에 올려 이후 자동 연결에 쓰지 않음(설계 v6 D10). 이번 레코드의 연결은 기존대로 반대 근거로 정함.
+4. 반대 근거 (d)·(e)에서 기존 레코드 식별자도 새 레코드와 같은 기준으로 자리표시 값·050 번호를 뺌(설계 v6 D5·D9).
+5. 수집 기록 목록에 `lastRun`·`inputCount`(10.8.1). 화면은 `inputCount`로 빈 상태를 판단.
+- 시험: `ReviewFixesIntegrationTest` 7건(잠금 대기, cutoff 뒤 교정 제외, asOf 뒤 Case 요약 제외, 수집 때 안전 기록·조회 쓰기 없음·페이지, 모호 식별자, 자리표시 값 양쪽 제외, 수집 기록 상태). 2026-10-14 Docker PostgreSQL 17·Local Baseline: Java 전체 168건, Python 40건, 세 스택 API E2E 16개, E2E-07·08 2개, 브라우저 E2E 4종 통과.
+
+### 단계 1·2 마무리: REGRADE 입력, 상담 상세의 고객 누적 요약, 데모 서버 해시 키
+
+- 고객 의견 조각에 "심각도·여정 바꾸기"(REGRADE) 입력과 교정 이력 표시. REGRADE·DISMISS 교정 이력의 `next`는 `null`(값 바꾸기만 새 분류를 가짐).
+- 상담 상세 업무 패널에 그 Case 고객의 고객 누적 요약(참고용, D59 표시 위치).
+- 배포: `RELAYOPS_IDENTITY_HASH_KEY`를 데모 서버 필수로(설계 v6 D4). `bootstrap-env.sh`가 새 `.env`에 만들고, 키가 없는 기존 `.env`에는 키만 더함(임시 폴더에서 두 번 실행해 한 번만 더해지는 것 확인).
+- 최종 회귀(2026-10-14, Docker PostgreSQL 17, Local Baseline): Java 161건(`WithdrawalJudgeTest` 25건 = AC-LEGAL 포함), Python 40건, 세 스택 API E2E 16개, E2E-07·08 2개, 브라우저 E2E 4종(고객 확인·고객 화면·콘솔 역할·고객 의견) 통과.
+
+### 단계 1·2 콘솔 화면 (고객 확인)
+
+- 콘솔 왼쪽 막대 "고객 확인": 고객 360(가린 이름·원천 ID 검색, 원천 레코드와 연결 근거, 주문, RelayOps 상담과 수집 원천(과거 시각) 구분, 고객 의견 원천 수, 상담사에게는 가치 칸 없음, 합성 조직이면 "모의 결과", 고객 누적 요약 5칸·근거·입력 바뀜·마지막 시도 실패 표시와 만들기), 식별 충돌 검토(반대 근거 표시, 되돌릴 수 없다는 경고, 레코드별 같은 고객·별개 고객 + 사유), 안전 표현 검토(의견 추가함·안전 문제 아님 + 사유), 수집 기록(읽기 전용). 작업자 선택은 `GET /api/console/members`와 역할 라벨.
+- 고객 의견 목록에 심각도·여정 단계·사전 일치 표현 표시. REGRADE 입력 UI는 아직 없음(API만).
+- 시험: 새 `scripts/e2e-intel-ui.py`(식별 충돌 결정 → Customer 360 원천 2건 → 요약 만들기 → 기획자 차단) 통과, 고객 화면·콘솔 역할·고객 의견 브라우저 E2E 재통과, web 타입 검사·빌드 통과.
+
+### 원천 확장·분류 축·고객 누적 요약 구현 (MVP 2~3 구현 단계 2, V16)
+
+- V16: `voc_sources`의 상품·원천 고객 레코드·문의 이유(변경 금지 트리거 갱신, 백필 없음), 조회 뷰 `voc_source_context`, `voc_observation_axes`(추가만), `voc_classifications.ai_severity`, 교정 `REGRADE`와 이전·새 심각도·여정 단계, 안전 표현 검토 `voc_safety_flags`와 결정 `voc_safety_flag_decisions`(결정 행은 따로 둠), `customer_summary_runs`(추가만).
+- 수집: 글 있는 후기·고객이 쓴 취소·반품 사유·외부 상담 기록을 VOC 원천으로 만든다. 별점만·사유 코드만·주문 이벤트는 맥락으로만(D17·D18). Customer 360에 수집 상담 기록을 `origin: IMPORTED`로 표시(U1).
+- 분류 축: `voc-taxonomy-v2.yaml`(v1 + 속성별 여정·기본 심각도·LTV 요소 + 심각도 표현 사전), `VocAxes` 결정론 파생, 기동 때 빠진 축 행 채움(데이터 있는 DB에서 기존 조각 10개 채움 확인), AI 심각도 제안은 올리기만, `REGRADE`(의견 아님 조각은 409 `REGRADE_NOT_ALLOWED`), 목록 조건 4종, 응답에 여정·심각도·사전 일치·상품·문의 이유. 안전 표현 검토 `GET /api/console/voc/safety-flags`·`POST …/{id}/decision`(상담사 불가).
+- Python: 의견 분석 요청의 선택 맥락(`rating`·`productName`·`returnReasonCode`)과 응답 `severity`, `VOC_AI_PROVIDER`(비면 `AI_PROVIDER`)와 정답 분석기 `world-gold`(`WORLD_GOLD_PATH`), `POST /ai/customers/summary` Local Baseline `summary-rules-v1`. 기존 VOC 계약 시험의 기대값에 선택 필드 `severity: null`을 더함.
+- 고객 누적 요약(D59): 사람 요청 때만 생성, 입력 밖·빈 인용이면 실패 실행으로 남기고 직전 성공 요약만 보임, `inputChanged`, 기획자 403, 요약 패키지에 경로·승인·법정·대화 코드가 의존하지 않음(소스 검사 시험).
+- 설계에 없어 구현에서 정한 값: 인용 표기 `case:{id}`·`source:{id}`, 실패 사유 `SUMMARY_CITATION_OUT_OF_INPUT`·`SUMMARY_EMPTY_CITATION`·`AS_OF_IN_FUTURE`, 외부 상담 기록 원천의 `message_segments`는 `messageIndex`(RelayOps 메시지 ID 없음).
+- 시험(2026-10-14, Docker PostgreSQL 17, Local Baseline, 실제 Gemini 호출 없음): Java 전체 161건 통과(`Stage2IntegrationTest` 5건, `VocAxesTest` 3건 포함), Python 40건 통과, 세 스택 API E2E 16개 통과(새 `CDP-02` 포함. 첫 실행에서 `CDP-01`이 고정 전화번호로 이전 실행 고객과 이어져 검토로 가서 실패 → 시험 데이터 전화번호를 실행마다 다르게 고친 뒤 통과), E2E-07·08 통과(첫 시도는 AI 서버 종료 전 포트 경합으로 1/2, 다시 실행해 2/2), 고객 화면·콘솔 역할·고객 의견 브라우저 E2E 통과, web 타입 검사 통과.
+- 미구현: 단계 2 콘솔 화면(축·REGRADE·안전 표현·고객 누적 요약 표시), Gemini 고객 누적 요약, 분류 요청 버전 v2 전환.
+
+### 기반과 고객 식별 연결 구현 (MVP 2~3 구현 단계 1, V15)
+
+- V15(2026-10-14 사용자 승인한 MVP 1 테이블 변경 포함): 역할 `CX_MANAGER`·`PLANNER`와 데모 사용자 3·4, 조직 설정 `planner_can_approve_improvements`·`analysis_as_of_default`·`synthetic_world`, `products`, `orders`의 `ordered_at`·`canceled_at`·원천 열, `order_items`의 상품·원가, `fulfillments.delivered_at`, `order_returns`의 사유 코드·환불액·반품 상품, `source_customer_records`(원문 없이 해시·가린 값, 변경 금지), `identity_links`·후보·검토 묶음·모호 식별자·`customer_aliases`(추가만), `product_reviews`, `cdp_ingestion_runs`. 기존 행 채우기는 `*_estimated = true`와 `data_backfill_records`에 건수를 남김(데이터가 있는 시험 DB에서 주문 37건 `ordered_at`, 취소 4건 `canceled_at` 채움 확인).
+- Java `cdp` 패키지: 수집 `POST /api/console/cdp/ingestions`(상품·고객·주문·후기. 외부 상담 기록은 단계 2로 미루고 `CHAT_INGESTION_NOT_AVAILABLE`로 거절), 정규화·HMAC 해시·가림(D4·D5, 키 `RELAYOPS_IDENTITY_HASH_KEY`), 식별 규칙과 반대 근거 (a)~(e)·검토 묶음·임시 프로필·별칭(DOMAIN 10-4, D9~D13), 수집 기록 조회, 고객 검색, Customer 360, 원천 레코드 목록, 식별 충돌 검토·결정, 작업자 목록 `GET /api/console/members`.
+- 설계에 없어 구현에서 정한 값: 거절 사유 `CUSTOMER_RECORD_MISSING`·`INVALID_ORDER_ITEMS`·`INVALID_ORDERED_AT`·`INVALID_PAYMENT`·`INVALID_FULFILLMENT_STATUS`·`INVALID_RETURN_REASON`·`INVALID_PRODUCT`·`INVALID_CUSTOMER_RECORD`·`INVALID_REVIEW`, 같은 묶음 409 코드 `INGESTION_BATCH_DUPLICATE`, 후보가 아닌 대상 400 `TARGET_NOT_CANDIDATE`. Customer 360의 `vipCriteriaMet`은 가치 스냅샷(단계 4) 전까지 `customers.tier = VIP`로 대신함.
+- MVP 1 권한(10.4): 기획자는 상담 목록 빈 배열, 상담 상세·Queue·운영 지표 403, VOC 원문·조각은 이메일·전화 형태와 고객 이름 일치를 같은 길이 `*`로 가린 값. CS/CX 관리자는 VOC 교정 허용(수집·분석 실행은 팀장만 유지). 콘솔 작업자 선택에 역할 라벨 표.
+- 시험(2026-10-14, Docker PostgreSQL 17, Local Baseline): Java 전체 153건 통과(`CdpIntegrationTest` 10건: AC-VOC-05·수용 위험·(c)(e)·20·21·33·검증 연결 대상 없음·RelayOps 키·기획자 권한, `IdentityHasherTest` 4건 포함), 세 스택 API E2E 15개(새 `CDP-01` 포함)·E2E-07·08 통과, 고객 화면·콘솔 역할·고객 의견 브라우저 E2E 통과.
+- 미구현: Customer 360·식별 충돌 검토·수집 기록 콘솔 화면, 합성 세계 생성기와 `npm run world:reset`(설계 v6 D6), 배포 구성의 `RELAYOPS_IDENTITY_HASH_KEY` 필수화.
+
+### 고객 화면 앱 분리 구현 (ADR-055, MVP 2~3 구현 단계 0)
+
+- 새 고객 화면 앱 `apps/customer`(Next.js, 3001): 문의 접수·처리 상태·답변·추가 회신·해결 여부·만족도. `/backend/customer/…`만 Java `/api/customer/…`로 전달. 시험 고객은 앱 설정 `DEMO_CUSTOMER_IDS`(쉼표 구분, 기본 1)에서 고르고 1번 고정을 없앰. 고객 목록 API는 만들지 않음.
+- 콘솔 `apps/web`: 왼쪽 막대의 고객 탭과 고객 API 호출 제거, 프록시를 `/backend/console/…`만 전달하도록 좁힘.
+- Java `SurfaceGuardFilter`: `/api/customer/…`에 `X-Actor-Id`, `/api/console/…`에 `X-Customer-Id`가 오면 컨트롤러 전에 403 `SURFACE_MISMATCH`.
+- 배포: `deploy/compose.prod.yaml`에 `customer` 서비스, Caddy에 고객 화면 입구(`CUSTOMER_SITE_ADDRESS`, 기본 :8081, 같은 기본 인증), `deploy.sh` 상태 확인 대상, Deploy 워크플로에 이미지, CI에 타입 검사·빌드 작업 추가. 입구 주소·포트는 설계에 없어 배포 설정값으로 둠(기본 :8081).
+- 시험 스크립트: `e2e-three-stack.mjs`(고객 API는 고객 화면 앱 경유, `ADR-055` 시나리오: SURFACE_MISMATCH 2건·서로의 경로 404 2건), `e2e-customer-ui.py`(기본 3001, 콘솔 메뉴 미표시 확인), `e2e-console-ui.py`·`e2e-voc-ui.py`(고객 접수를 고객 화면 앱으로).
+- 검증(2026-10-14, 클라우드 Linux, Docker PostgreSQL 17, Local Baseline): Java 전체 139건 통과(Testcontainers, `SurfaceGuardFilterTest` 3건·`WithdrawalJudgeTest` 25건 포함), 세 스택 API E2E 14개 통과(AC-E2E-01~06·09~13, ADR-055, FR-104·105·108·113·121), AI 서버를 내린 E2E-07·08 2개 통과, 고객 화면·콘솔 역할별·고객 의견 브라우저 E2E 통과, Python 38건 통과, web·customer 타입 검사·프로덕션 빌드 통과.
+
 ### 고객 화면을 콘솔과 다른 앱으로 분리 결정 (ADR-055 채택, 문서만)
 
 - 고객 화면 앱과 상담사·팀장 콘솔 앱을 따로 띄우고 Java 서버는 하나로 둔다. 경로와 신원이 맞지 않으면 403 `SURFACE_MISMATCH`. 데모 고객은 앱 설정으로 고르고 1번 고객 고정을 없앤다. 개발·운영 기능은 콘솔 팀장 메뉴와 명령어로 두고 세 번째 앱은 만들지 않는다.

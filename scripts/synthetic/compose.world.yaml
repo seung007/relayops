@@ -1,0 +1,22 @@
+# 세계 v1 데모·평가 전용 DB(설계 v6 D54). MVP 1 데모(apps/backend/compose.yaml)와 다른 compose 프로젝트·볼륨·포트.
+name: relayops-world
+services:
+  postgres:
+    image: postgres:17-alpine
+    container_name: relayops-world-postgres
+    environment:
+      POSTGRES_DB: relayops
+      POSTGRES_USER: relayops
+      POSTGRES_PASSWORD: relayops-world
+    ports:
+      - "54330:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U relayops -d relayops"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+    volumes:
+      - relayops-world-data:/var/lib/postgresql/data
+
+volumes:
+  relayops-world-data:

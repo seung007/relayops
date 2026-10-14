@@ -18,7 +18,7 @@ wait_healthy() {
   local deadline=$((SECONDS + ${HEALTH_TIMEOUT:-240}))
   while [ $SECONDS -lt $deadline ]; do
     local ok=1
-    for svc in ai backend web; do
+    for svc in ai backend web customer; do
       cid=$($DC ps -q "$svc" 2>/dev/null || true)
       st=$( [ -n "$cid" ] && docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' "$cid" 2>/dev/null || echo missing)
       # Docker가 이미 unhealthy(재시도 소진)·exited로 판정했으면 남은 시간을 기다리지 않는다.
@@ -33,7 +33,7 @@ wait_healthy() {
 log "배포 시작 $PREV -> $NEW"
 if [ "${SKIP_PULL:-0}" != 1 ]; then
   # 이미지 받기 실패는 아직 아무것도 바꾸지 않은 상태이므로 TAG를 바꾸기 전에 끝낸다.
-  TAG="$NEW" $DC pull --quiet ai backend web || { log "이미지 받기 실패 $NEW (변경 없음)"; exit 1; }
+  TAG="$NEW" $DC pull --quiet ai backend web customer || { log "이미지 받기 실패 $NEW (변경 없음)"; exit 1; }
 fi
 set_tag "$NEW"
 # 새 backend가 상태 확인에 실패하면 web의 depends_on 때문에 up 자체가 실패 코드를 낸다.
@@ -47,7 +47,7 @@ fi
 
 log "상태 확인 실패, 되돌림 $NEW -> $PREV"
 $DC ps
-$DC logs --tail 50 backend ai web || true
+$DC logs --tail 50 backend ai web customer || true
 set_tag "$PREV"
 $DC up -d --no-build --remove-orphans || true
 if wait_healthy; then log "되돌림 성공 $PREV"; else log "되돌림도 실패: 수동 확인 필요"; fi

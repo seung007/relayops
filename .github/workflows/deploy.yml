@@ -27,20 +27,20 @@ jobs:
   images:
     name: 이미지 빌드·푸시
     if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     outputs:
       tag: ${{ steps.meta.outputs.tag }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ github.event.workflow_run.head_sha || github.sha }}
       - id: meta
         run: echo "tag=$(git rev-parse --short=7 HEAD)" >> "$GITHUB_OUTPUT"
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: "17"
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@v6
       - name: Java 실행 파일(jar) 빌드
         working-directory: apps/backend
         run: ./gradlew bootJar --no-daemon
@@ -84,18 +84,30 @@ jobs:
           cache-from: type=gha,scope=web
           cache-to: type=gha,scope=web,mode=max
           labels: org.opencontainers.image.source=https://github.com/${{ github.repository }}
+      - name: customer 이미지 (고객 화면 앱, ADR-055)
+        uses: docker/build-push-action@v6
+        with:
+          context: apps/customer
+          build-args: RELAYOPS_BACKEND_URL=http://backend:8080
+          push: true
+          tags: |
+            ${{ env.REGISTRY }}/${{ env.OWNER }}/relayops-customer:${{ steps.meta.outputs.tag }}
+            ${{ env.REGISTRY }}/${{ env.OWNER }}/relayops-customer:latest
+          cache-from: type=gha,scope=customer
+          cache-to: type=gha,scope=customer,mode=max
+          labels: org.opencontainers.image.source=https://github.com/${{ github.repository }}
 
   deploy:
     name: 데모 서버 배포
     needs: images
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     env:
       HAS_SERVER: ${{ secrets.EC2_HOST != '' && secrets.EC2_SSH_KEY != '' }}
     steps:
       - if: env.HAS_SERVER != 'true'
         run: echo "EC2 비밀값이 없어 배포를 건너뜀 (이미지는 GHCR에 올라감)"
       - if: env.HAS_SERVER == 'true'
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           ref: ${{ github.event.workflow_run.head_sha || github.sha }}
       - name: SSH 준비

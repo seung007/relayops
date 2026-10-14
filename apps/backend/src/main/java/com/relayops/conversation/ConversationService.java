@@ -60,7 +60,7 @@ public class ConversationService {
 
     @Transactional
     public ConversationDetail consoleDetail(long organizationId, long actorId, long conversationId) {
-        requireUser(organizationId, actorId);
+        requireCaseReader(requireUser(organizationId, actorId));
         find(organizationId, conversationId);
         conversations.markRead(organizationId, conversationId, actorId);
         return buildConsoleDetail(organizationId, conversationId);
@@ -69,7 +69,9 @@ public class ConversationService {
     @Transactional(readOnly = true)
     public ConsoleBootstrap consoleBootstrap(long organizationId, long actorId, QueueKey queue, InquiryType type) {
         Actor actor = requireUser(organizationId, actorId);
-        List<ConversationSummary> all = filterType(conversations.summaries(organizationId, actorId), type);
+        // 기획자는 작업자 목록만 받고 상담 목록은 빈 배열이다(CONTRACTS 10.4)
+        List<ConversationSummary> all = actor.role() == Actor.Role.PLANNER
+                ? List.of() : filterType(conversations.summaries(organizationId, actorId), type);
         return new ConsoleBootstrap(
                 conversations.member(organizationId, actorId),
                 conversations.members(organizationId),
@@ -81,7 +83,7 @@ public class ConversationService {
 
     @Transactional(readOnly = true)
     public Map<String, Long> queues(long organizationId, long actorId) {
-        requireUser(organizationId, actorId);
+        requireCaseReader(requireUser(organizationId, actorId));
         return queueCounts(conversations.summaries(organizationId, actorId));
     }
 
@@ -376,6 +378,13 @@ public class ConversationService {
             throw new ApiException(HttpStatus.FORBIDDEN, "PERMISSION_DENIED", "조직 구성원 권한이 없습니다.");
         }
         return new Actor(organizationId, userId, Actor.ActorType.USER, Actor.Role.valueOf(role));
+    }
+
+    /** 상담 목록·상세·Queue는 기획자에게 열지 않는다(CONTRACTS 10.4, 설계 v6 D3). */
+    private static void requireCaseReader(Actor actor) {
+        if (actor.role() == Actor.Role.PLANNER) {
+            throw new ApiException(HttpStatus.FORBIDDEN, "PERMISSION_DENIED", "기획자는 상담 목록·상세를 볼 수 없습니다.");
+        }
     }
 
     private void requireWritableBy(Actor actor, Conversation conversation) {

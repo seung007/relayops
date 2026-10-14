@@ -2,6 +2,7 @@ data/*.db
 data/*.db-shm
 data/*.db-wal
 data/runtime/
+data/world/
 test-data/
 apps/backend/.gradle/
 apps/backend/build/
@@ -17,6 +18,7 @@ node_modules/
 # 실행·빌드 캐시
 __pycache__/
 apps/web/.next/
+apps/customer/.next/
 *.tsbuildinfo
 
 # 개인 산출물(설계 사본·백업 묶음·패치). 저장소에 올리지 않는다

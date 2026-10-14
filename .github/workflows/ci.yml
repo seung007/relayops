@@ -18,17 +18,17 @@ permissions:
 jobs:
   backend:
     name: Java (Spring Boot)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     defaults:
       run:
         working-directory: apps/backend
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: "17"
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@v6
       - name: 테스트 (PostgreSQL은 Testcontainers로 띄움)
         run: ./gradlew test --no-daemon
       - name: 실행 파일(jar) 빌드
@@ -41,13 +41,13 @@ jobs:
 
   ai:
     name: Python (FastAPI)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     defaults:
       run:
         working-directory: apps/ai
     steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v6
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v7
         with:
           python-version: "3.12"
       - name: 의존성 설치
@@ -59,13 +59,13 @@ jobs:
 
   web:
     name: Next.js
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     defaults:
       run:
         working-directory: apps/web
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: "22"
           cache: npm
@@ -76,12 +76,31 @@ jobs:
       - name: 프로덕션 빌드
         run: npm run build
 
+  customer:
+    name: Next.js 고객 화면 앱
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: apps/customer
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: apps/customer/package-lock.json
+      - run: npm ci
+      - name: 타입 검사
+        run: npx tsc --noEmit
+      - name: 프로덕션 빌드
+        run: npm run build
+
   reference-and-docs:
     name: Node 참조 회귀 · 문서 구조
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: "22"
           cache: npm

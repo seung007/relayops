@@ -335,7 +335,7 @@ public class CancellationService {
         long org=actor.organizationId(),order=number(c,"order_id"),task=number(c,"task_id");
         lockOrder(org,order);
         db.update("UPDATE task_runs SET status='EXECUTING' WHERE id=? AND status<>'EXECUTING'",task);
-        db.update("UPDATE orders SET status='CANCELED',updated_at=CURRENT_TIMESTAMP WHERE id=? AND organization_id=?",order,org);
+        db.update("UPDATE orders SET status='CANCELED',canceled_at=COALESCE(canceled_at,CURRENT_TIMESTAMP),updated_at=CURRENT_TIMESTAMP WHERE id=? AND organization_id=?",order,org);
         db.update("UPDATE order_items SET status='CANCELED' WHERE order_id=? AND organization_id=?",order,org);
         db.update("UPDATE payments SET status='REFUNDED',updated_at=CURRENT_TIMESTAMP WHERE order_id=? AND organization_id=?",order,org);
         db.update("UPDATE fulfillments SET status='CANCELED',updated_at=CURRENT_TIMESTAMP WHERE order_id=? AND organization_id=?",order,org);

@@ -1,7 +1,123 @@
 # RelayOps AI 인수인계
 
-마지막 갱신: 2026-10-14 (MVP 2~3 설계 마무리: 출력물 설계·응답 공통 규칙 ADR-054 채택, 화면 분리 ADR-055 채택, CONTRACTS 10.8. 문서 검사기 경로 판정 수정)
-현재 단계: **MVP 1 핵심 흐름 구현, 잔여 구현·검증 있음(답변 내용 검사 FR-106 부분 구현, 법정 판정의 Case 연결 미구현, ADR-052 기준 Gemini 재비교 전) + MVP 2 첫 조각(2-1) 구현 + MVP 2~3 설계 확정(ADR-053, 2026-10-12, 구현 없음). 다음은 MVP 2~3 구현 단계 1과 MVP 1의 ADR-052 구현이며 둘 다 사용자 지시 뒤 시작한다.**
+마지막 갱신: 2026-10-15 (단계 3 반복 문제(V17)·단계 4 고객 가치(V18) API·DB 구현, CI 정비, ADR-056. 작업 브랜치 `claude/exciting-mendel-08utyf`, PR #1 열림·main 미반영)
+현재 단계: **MVP 1 핵심 흐름 구현, 잔여 구현·검증 있음 + MVP 2~3 구현 단계 0~2 구현, 단계 3·4 API·DB 구현(콘솔 화면·일부 API 미구현, 아래 대조표). ADR-056으로 Gemini 측정 전 단계 3을 시작했고 측정 전이라 탐지 성능을 주장하지 않는다. 단계 5a·5b는 일부(V19·V20), 6은 시작하지 않았다. Gemini 확인용 측정은 남아 있다.**
+
+## 구현 진행 기록 (작업 브랜치 `claude/exciting-mendel-08utyf`, 검토 전 main에 합치지 않음)
+
+사용자 지시(2026-10-14): 단계 0(ADR-055) → 단계 1(V15) → 단계 2(V16)까지 진행하고 멈춘다. 단계 3은 Gemini 측정 뒤 사용자 지시로 시작한다. 기준 커밋 `57b9c41`(origin/main). 이전 브랜치 커밋 `3ffa1a7`·`d9b282f`·`968f279`·`af66701`은 합치지 않았다.
+
+| 단계 | 상태 | 실행한 시험(당시 기록) | 미실행 시험과 사유 | 남은 일 |
+|---|---|---|---|---|
+| 0 고객 화면 앱 분리 | 구현·인수 조건 통과 | Java 전체 139건, 세 스택 API E2E 14개 + E2E-07·08, 고객 화면·콘솔 역할·고객 의견 브라우저 E2E, Python 38건, web·customer 타입 검사·빌드 (CHANGELOG) | 배포 이미지 실제 빌드(이 환경의 Docker 빌드는 프록시 인증서 문제로 과거 실패, CI Deploy에서 확인 필요) | 없음 |
+| 1 기반과 고객 연결 (V15) | 구현·인수 조건 통과, 세부 시험 보류 2건(대조표) | Java 전체 153건, 세 스택 API E2E 15개+E2E-07·08, 브라우저 E2E 3종, 데이터 있는 DB에 V15 적용 확인. 2026-10-14 보완: 생성기 결정론 3건, `world:reset` 1회 실행, 동시 수집 시험 | 대조표의 보류 항목 | 정순·역순 수집 비교 기록(M-47)은 단계 6 `evaluate-world.py` |
+| 2 원천 확장·분류 축·고객 누적 요약 (V16) | 구현·인수 조건 통과, 세부 시험 보류 1건(대조표) | Java 전체 161건, Python 40건, 세 스택 API E2E 16개+E2E-07·08, 브라우저 E2E 4종, V16 적용 확인. 2026-10-14 보완: Gemini 요약 가짜 응답 시험 9건, Java 요약 저장 검사 4건 | 실제 Gemini(지시로 호출하지 않음) | 분류 요청 버전 v2 전환(CONTRACTS 10.8.6), Gemini 요약 품질 측정 |
+
+**2026-10-14 A~F 뒤 재실행** (대상 커밋 `48e0533`, 클라우드 Linux 컨테이너, Java 17.0.20, Node 22.22.0, Python 3.13.16, Docker 29.8.2·PostgreSQL 17, Local Baseline, 실제 Gemini 미호출):
+
+| 명령 | 결과 |
+|---|---|
+| `apps/backend`: `./gradlew test` (Testcontainers `postgres:17-alpine`) | 174건 통과, 실패 0 |
+| `apps/ai`: `uv run pytest -q` | 52건 통과 |
+| `node scripts/e2e-three-stack.mjs` | 16개 중 16개 통과 |
+| `node scripts/e2e-three-stack.mjs --only E2E-07`, `--only E2E-08` (AI 서버 내린 상태) | 각 1개 중 1개 통과 |
+| `uv run --with playwright==1.56.0 python scripts/e2e-{customer,console,voc,intel}-ui.py` | 4종 통과 |
+| `npm run world:reset` (시드 20261006, 커밋 `4d83b5c` 시점) | 수집 고객 260·524·109, 주문 3767, 후기 860, VOC 원천 953+120, `synthetic_world = true` |
+| `npm run docs:all` | 통과. lint 오류 0, 경고 23(외부 수집 원문 16), 이번 변경으로 새 경고 없음 |
+| `npm test` | 45건 통과 |
+| `apps/web`·`apps/customer`: `npx tsc --noEmit`, `npm run build` (2026-10-14 추가 실행, 대상 커밋 `f9061f6`. 검토 수정 5 `084ea1a`의 `customer-intel-view.tsx`·`lib/api.ts` 변경 확인용) | 두 앱 모두 타입 검사 오류 0, 빌드 성공 |
+| 미실행 | 배포 이미지 빌드(위 사유, CI Deploy에서 확인) |
+
+**CONTRACTS 10.8.7~10.8.10 사용자 승인(2026-10-15).** 단계 3~5b 구현에서 정한 값을 해당 절(10.2·10.4·10.5·10.6.3·10.7·10.8.4·10.8.5)로 옮겼다. 확정 10.4와 다르던 권한 두 곳(제안 승인 요청에서 팀장 제외, 보고서 전달의 기획자는 설정 시만)은 10.4에 맞춰 코드를 고쳤다. 설계 결정은 바꾸지 않았다.
+
+### 단계 3·4 진행 기록과 조건 대조표 (2026-10-15 사용자 지시, REQUIREMENTS 11절 11·12행, TEST-PLAN 4.5 단계 3·4)
+
+| 단계 | 상태 | 실행한 시험 | 미실행·건너뜀 |
+|---|---|---|---|
+| CI 정비 | 완료 | GitHub CI #8(새 액션 버전) 통과 | 없음 |
+| 3 반복 문제 (V17) | API·DB 구현 | `Stage3IntegrationTest` 5건, Java 전체 179건(커밋 `2745831`), Python 52건 | 재계산 API·작업 의견(댓글)·D32 해결 확인·재문의 비율·콘솔 화면: 시간 제한으로 건너뜀. 시험 코드(`spike_rules.py`) 분포 비교 미실행 |
+| 4 고객 가치 (V18) | API·DB 구현 | `Stage4IntegrationTest` 4건, Java 전체 183건(커밋 `a6e0a1a`) | Customer 360 스냅샷 연결·콘솔 화면 건너뜀 |
+| 5a 개선 흐름 (V19) | 일부 구현 | `Stage5aIntegrationTest` 4건, Java 전체 187건·Python 52건·세 스택 E2E 16/16·E2E-07·08 각 1/1·브라우저 E2E 4종 통과(커밋 `26a345c`, 클라우드 Linux, Docker PostgreSQL 17, Local Baseline) | 건너뜀(시간 제한): AI 초안·결과 기록·지표·계보·작업 의견·보고서 조립·콘솔 화면 |
+| 5b 근거·평가 환류 (V20) | 외부 근거 자료만 | `Stage5bIntegrationTest` 2건, 최종 회귀는 아래 | 건너뜀: 내부 3유형(유형 이름 미확인), 근거 연결, 평가 후보·평가셋(AC-VOC-25·28) |
+| 6 전체 시험 | 시작 안 함 | — | 시간 제한(04:20 KST) |
+
+**2026-10-15 마감 회귀** (대상 커밋 `b872be6`, 코드는 `1d30d50`과 같음. 클라우드 Linux 컨테이너, Docker PostgreSQL 17, Local Baseline, 실제 Gemini 미호출): Java 전체 `./gradlew test` 189건 통과·실패 0(`1d30d50`). 처음 묶어 돌린 E2E는 서버 기동 출력이 파이프에 물려(백그라운드 서버가 파이프를 계속 잡음) 30분 제한으로 중단됐고, 다시 명령별로 나눠 각각 timeout을 붙여 실행함:
+
+| 명령 | 결과 |
+|---|---|
+| `stack.sh up`(출력은 파일, timeout 600초) | 기동, Flyway v20 |
+| `node scripts/e2e-three-stack.mjs`(timeout 600초) | 16개 중 16개 통과 |
+| `--only E2E-07`, `--only E2E-08`(AI 서버 내린 상태, 각 timeout 300초) | 각 1개 중 1개 통과 |
+| 브라우저 E2E `e2e-{customer,console,voc,intel}-ui.py`(각 timeout 300초) | 4종 통과 |
+| `uv run pytest -q`(timeout 300초) | 52건 통과 |
+| `npm test`(timeout 300초) | 45건 통과 |
+
+서버와 PostgreSQL 컨테이너는 시험 뒤 종료.
+
+| 단계 | 조건(출처) | 구현됨 | 시험됨 | 보류·이유 |
+|---|---|---|---|---|
+| 3 | `AC-VOC-06` 여러 원천 반복 → 근거 연결 후보 | REPEAT 상품 키 56일 5원천·3고객 | `productKeyRepeatNeedsFiveSourcesAndThreeCustomers_AC_VOC_06_…`(4건 미달·5건 후보) | — |
+| 3 | `AC-VOC-07` 고위험 1건 | HIGH_SEVERITY CRITICAL 1원천 | `criticalExpressionMakesHighSeverityCandidateFromOneSource_AC_VOC_07` | — |
+| 3 | `AC-VOC-08` 근거 없는 확정 거절 | 409 `ISSUE_HAS_NO_EVIDENCE`, 이력 없음 | `confirmWithoutValidEvidenceIsRejectedAndLeavesNoReason_AC_VOC_08` | — |
+| 3 | `AC-VOC-23` 두 번 탐지, 열린 Issue 키당 하나 | 열린 키 유일 인덱스, 새 근거만 연결 | AC-VOC-06 시험 후반 | **보류**: "첫 실행의 재계산 결과는 그대로"(재계산 API 미구현) |
+| 3 | 규칙 경계값(4건·2명, 한 고객 5건, 직전 평균 0) | REPEAT·SURGE | 4건 미달만 | **보류**: 2명·한 고객 5건·SURGE 직전 평균 0 시험 없음 |
+| 3 | 상품 미상 묶음 고위험만, 원천 수 단위 | 구현 | 원천 수 단위는 AC-VOC-06 시험(조각 1개씩) | **보류**: 상품 미상 묶음 시험 없음 |
+| 3 | 반려·종결 뒤 재탐지 | 결정 뒤 원천만 | `permissionsTransitionsAndRejectedKeyUsesOnlyLaterSources_D30_D31_D33` | — |
+| 3 | 올린 심각도만 세는 고위험(속성 기본 HIGH 2건은 후보 아님) | 구현 | — | **보류**: 시험 없음 |
+| 3 | `AC-VOC-29`~`31` 안전 표현과 심각도 | CRITICAL 사전 → 후보(단계 2 파생 + 단계 3 규칙) | AC-VOC-07 시험이 29의 중립 조각 경우는 아님 | **보류**: 29(중립 조각)·30·31 시험 없음 |
+| 3 | 평소 대비 기준(D29) | 포아송 | `usualRateThresholdFollowsPoisson_D29`(설계 예 7건) | — |
+| 4 | `AC-VOC-22` 재계산 동일·입력 변경 | 재계산 API | `recalculationIsIdenticalUntilLedgerChanges_AC_VOC_22` | — |
+| 4 | `AC-VOC-15` 권리 판정 독립 | 패키지 분리 | `routingApprovalLegalAndConversationCodeDoNotDependOnValue_AC_VOC_15` | — |
+| 4 | 가치 손계산 대조(취소·환불·회수 가정) | D35 | `observedValueFollowsD35_andSegmentsFollowD39` | — |
+| 4 | RFM 동점, 세그먼트 경계 | D36·D39 | `rfmScoreUsesMinimumRankForTies_D36`, 세그먼트 3종 | **보류**: AT_RISK 60일 경계·HIGH_VALUE 동점 경계 시험 없음 |
+| 5a | `AC-VOC-09` 승인 없는 과제 0 | 승인 때만 과제 | `flowFromConfirmedIssueToApprovedActionAndDelivery_…`, `rejectedProposalCreatesNoActionAndCanBeSuperseded_U4` | — |
+| 5a | `AC-VOC-13` 두 고객군·가설 표시 | 영향 분석 | 위 시험(가설·요소·고객 수) | — |
+| 5a | `AC-VOC-27` AI 초안 인용 검사 | 없음 | — | **건너뜀**: AI 초안 미구현(시간) |
+| 5a | `AC-VOC-11` 결과 필수값·분모 0 | 결과 기록 없음, 완료 409 | `actionTransitionsAndCompletionNeedsOutcome_D44_AC_VOC_11` | **부분**: 결과 기록·지표·성숙 지연 미구현 |
+| 5a | `AC-VOC-10` 반영 대상 | 주·보조 대상 기록, 자동 변경 없음 | 승인 시험 | **부분**: 완료 뒤 표시(D48)는 결과 기록과 함께 미구현 |
+| 5a | `AC-VOC-26` 계보 | 없음 | — | **건너뜀**: 계보 API 미구현 |
+| 5a | `AC-VOC-32` 승인 뒤 전달 | 409·전달함 | 위 흐름 시험 | — |
+| 5a | `AC-VOC-36` 뒷부분 검수 단계 | 기준값 비면 409 | `reviewStageIsFixedWhileThresholdsAreEmpty_AC_VOC_36` | 자동 되돌림은 미구현 |
+| 5b | `AC-VOC-14` 외부 수치 비복사 | 주장 글만, 연결 열 없음 | `externalNumberStaysAsClaimOnly_AC_VOC_14` | — |
+| 5b | `AC-VOC-25` 승인 전 평가셋 없음 | 없음 | — | **건너뜀**: 평가 후보 미구현 |
+| 5b | `AC-VOC-28` 평가셋 내보내기 | 없음 | — | **건너뜀**: 미구현 |
+
+### 단계 0~2 조건 대조표 (REQUIREMENTS 11절 5·8·9행, TEST-PLAN 4.5 단계 1·2)
+
+"시험됨"은 자동 시험 이름 또는 E2E 항목. "보류"는 구현은 있으나 그 조건만 따로 보는 시험이 없거나 다른 단계 범위인 것.
+
+| 단계 | 조건(출처) | 구현됨 | 시험됨 | 보류·이유 |
+|---|---|---|---|---|
+| 0 | 고객 화면과 콘솔은 다른 앱, 서버는 하나(11절 5행, ADR-055) | `apps/customer`(3001), `apps/web`(3000), Java 하나 | 세 스택 E2E `ADR-055`, 고객 화면 브라우저 E2E | — |
+| 0 | 화면 신원 혼용 거절(ADR-055) | `SurfaceGuardFilter` 403 `SURFACE_MISMATCH` | `SurfaceGuardFilterTest` | — |
+| 0 | 배포 이미지 4개 빌드 | `compose.prod.yaml`·Deploy 워크플로 | — | 미실행: 이 환경 Docker 빌드 프록시 인증서 문제, CI Deploy에서 확인 필요 |
+| 1 | 합성 원천의 식별·충돌 검토·Customer 360 재현(11절 8행) | `world.py`·`npm run world:reset` | 생성기 결정론 3건(`test_world_generator.py`), `world:reset` 1회(시드 20261006: 수집 고객 레코드 893, 검토 묶음 43, 모호 식별자 11) | 정답(`answers/identity.json`) 대비 정확도(M-47)는 단계 6 `evaluate-world.py` |
+| 1 | `AC-VOC-05`(수용 위험 예외 포함) | 검토 묶음·이메일 일치 전화 없음 자동 연결 | `CdpIntegrationTest` `sharedEmailWithDifferentPhonesGoesToReview_AC_VOC_05`, `emailMatchWithMissingPhoneLinksAutomaticallyAsAcceptedRisk` | — |
+| 1 | `AC-VOC-20` | 같은 고객 결정은 별칭만 | `sameCustomerDecisionAddsAliasOnlyAndProfileShowsBoth_AC_VOC_20` | — |
+| 1 | `AC-VOC-21`, 수집 멱등·순서 무관 | 같은 묶음 409, 순서 무관 처리 | `reingestingOrShufflingBatchCreatesNothingAndKeepsIdentity_AC_VOC_21` | — |
+| 1 | 동시 수집(4.5) | 조직 단위 advisory 잠금(D8·D13) | `ReviewFixesIntegrationTest.concurrentIngestionOfSamePersonCreatesOneCustomer`(3라운드, 2026-10-14 추가) | — |
+| 1 | `AC-VOC-33` 반품 도착일 거절 | 레코드별 `RETURN_RECEIVED_AT_REQUIRED` | `returnWithRefundButNoReceivedAtIsRejectedAlone_AC_VOC_33` | — |
+| 1 | `AC-VOC-24` 권한 부분 | 기획자 상담·지표 403, 상담사에 가치 없음 | `plannerCannotReadCasesOrKpisButSeesMembers_AC_VOC_24`, AC-VOC-20 시험의 권한 확인 | — |
+| 1 | 정규화 경계값 | `IdentityHasher` | `IdentityHasherTest` 4건 | — |
+| 1 | 반대 근거 (a)~(d)(4.5) | (a)~(e) 모두 | (c)·(e) `sameCrmMembersAreNotMerged_reasonC_and_phoneOnlyWithDifferentEmail_reasonE`, (d)·(e) 자리표시 제외 `placeholderValuesAreIgnoredOnBothSidesOfReasonsDAndE`, (a)·(b)는 AC-VOC-05 시험이 검토로 가는 결과만 확인 | **보류**: (a)·(b) 사유 코드를 따로 확인하는 시험 없음 |
+| 1 | 검토 묶음·모호 식별자 | D9·D10 | AC-VOC-05 시험, `identifierSharedByTwoVerifiedIdsBecomesAmbiguous` | — |
+| 1 | 별칭 재지정(4.5) | 임시 프로필을 가리키던 별칭도 새 기준 고객을 가리키게 행 추가(D11) | 별칭 1단계(AC-VOC-20)만 | **보류**: 임시 프로필 경유 재지정 시험 없음 |
+| 1 | 고유 키 연결 | RelayOps 키 검증 연결(D12), 대상 없음 거절 | `interactionRecordWithRelayOpsKeyLinksToExistingCustomer_D12`, `verifiedLinkTargetMissingIsRejected` | — |
+| 1 | 원천 역순 수집의 결과 기록(4.5) | 순서 무관 처리 | AC-VOC-21 시험(뒤섞은 순서 같은 결과) | 정순·역순 M-47 비교 기록은 단계 6(4.6) |
+| 1 | 연결 근거 표시 | Customer 360 `sourceRecords`·`linkRule` | `CdpIntegrationTest` 프로필 확인, `e2e-intel-ui.py` "원천 레코드와 연결 근거", 세 스택 `CDP-01` | — |
+| 1 | MVP 1 회귀 전체(11절 8행) | — | Java 전체(`AC-LEGAL-01`~`24`의 `WithdrawalJudgeTest`·`CancellationLegalIntegrationTest` 포함), 세 스택 E2E `E2E-01`~`13`(`E2E-03·10` 한 항목, `E2E-07`·`08`은 AI 서버 바꿔 따로), 콘솔 역할 브라우저 E2E | — |
+| 1 | Python 생성기 결정론, `VOC_AI_PROVIDER` 분리(4.5) | `world.py`, `build_voc_provider`·`build_summary_provider` | `test_world_generator.py` 3건, `test_summary_and_gold.py`(world-gold), `test_summary_gemini.py`(설정별 분석기) | — |
+| 2 | 원천 4종 수집, `AC-VOC-03`(11절 9행) | 후기·취소 사유·반품 사유·외부 상담 기록 | `fourSourceTypesAreIngestedAndEventsOnlyAreContext_AC_VOC_03` | — |
+| 2 | 후기 원천 `AC-VOC-01`·`02`·`04` | 원천당 1회, 분리·교정 | `reviewSourceIsCreatedOnce_AC_VOC_01_andSplitAndCorrected_AC_VOC_02_04` | — |
+| 2 | 파생 축·사전 제외 규칙 | `VocAxes`, `voc_observation_axes` | `VocAxesTest` 3건, `severityDerivationRegradeInteractionAndSafetyFlags` | — |
+| 2 | `REGRADE`와 의견 아님 상호작용 | 409 `REGRADE_NOT_ALLOWED` | `severityDerivationRegradeInteractionAndSafetyFlags` | — |
+| 2 | 안전 표현 검토 | 수집 때 기록, 목록 읽기 전용, 결정 | 위 시험, `safetyFlagsAreRecordedAtIngestionAndListIsReadOnly` | — |
+| 2 | 고객 누적 요약 입력 상한(Case 20·조각 60) | `MAX_CASES`·`MAX_OBSERVATIONS` | — | **보류**: 상한을 넘는 입력 시험 없음 |
+| 2 | 인용 범위 검사, `AC-VOC-34`·`35`·`36` 앞부분(`inputChanged`) | 입력 밖·빈 인용 저장 거부 | `customerSummaryOnlyStoresCitationsInsideInput_AC_VOC_34_35_36`, `CustomerSummaryValidateTest` 4건 | — |
+| 2 | 요약 권한·패키지 의존 | 기획자 403, 경로·승인·법정·대화 패키지 비의존 | 위 시험(기획자 403), `routingApprovalLegalAndConversationCodeDoNotDependOnSummary_AC_VOC_35` | — |
+| 2 | 요약 입력의 cutoff·asOf(검토 반영) | `currentValuesAt(cutoff)`, Case 요약 시각 제한 | `currentValuesAtIgnoresCorrectionsAfterCutoff`, `caseSummaryAfterAsOfIsNotUsed` | — |
+| 2 | Python 맥락·`severity` | 요청 선택 맥락, 응답 `severity` | Java가 보내는 맥락(`productName`·`rating`)은 Stage2 시험, Python 응답 `severity`는 `test_voc.py` | — |
+| 2 | Python 요약 계약·Local Baseline | `summary-rules-v1`, Gemini `customer-summary-v1` | `test_summary_and_gold.py`, `test_summary_gemini.py` 9건(가짜 모델) | 실제 Gemini 미호출(지시) |
 
 ## 0. 현재 상태
 
@@ -11,7 +127,9 @@
 |---|---|---|---|---|
 | MVP 1 | 확정. 상담 분석 평가 기준 ADR-052 채택(2026-10-12) | 대부분 구현. 답변 내용 검사(FR-106) 부분 구현. 법정 기한은 판정 엔진과 취소 흐름의 거절 사유·환급 기한(ADR-049)까지이며 반품·청약철회 판정의 Case 연결은 미구현 | 2026-09-29 로컬 Docker PostgreSQL·Local Baseline: Java 120건, Python 21건, 세 스택 E2E 13개, 고객 화면·콘솔 역할별 UI E2E (CHANGELOG "법정 기한을 기존 취소 흐름에 적용") | 실제 Gemini 상담 분석 24건 1회, 프롬프트 v3 ([SUPPORT_ANALYSIS_EVALUATION](SUPPORT_ANALYSIS_EVALUATION.md) 6절). ADR-052 기준 재평가는 아직 |
 | MVP 2-1 | 확정(ADR-051) | 구현(V14, Java `voc`, Python `app/voc`, 콘솔 "고객 의견") | 2026-10-06 새로 받은 저장소: Java 136건(VOC 16건 포함, PostgreSQL 17 컨테이너), Python 34건, Node 참조 41건, web 타입 검사·빌드, 고객 의견 화면 E2E (CHANGELOG "MVP 2 첫 조각 구현"). 같은 날 세 스택 E2E 스크립트는 미실행 | Local Baseline만(METRICS 3-5). Gemini 측정 미실행 |
-| MVP 2-2~2-4·FR-220, MVP 3 | 확정(ADR-053, 2026-10-12) | 없음. FR-217 예측 CLV는 보류 | — | — |
+| 화면 분리(ADR-055) | 확정(2026-10-14) | 구현(작업 브랜치): 고객 화면 앱 `apps/customer`, Java `SurfaceGuardFilter` | 위 구현 진행 기록 단계 0 | — |
+| MVP 2~3 단계 1·2 (2-3·2-4 일부, FR-201·204·205·213~215·220) | 확정(ADR-053·054) | 구현(작업 브랜치): V15·V16, `cdp`·`summary` 패키지, 콘솔 "고객 확인" 화면, 2026-10-14 검토 반영 5건과 A~F 보완(합성 세계 생성기·`world:reset`, Gemini 요약 분석기, VIP 기준 D40) | 위 구현 진행 기록의 "A~F 뒤 재실행"(대상 커밋·명령·건수) | Local Baseline만. Gemini 측정 미실행 |
+| MVP 2~3 단계 3~6, MVP 3 | 확정(ADR-053, 2026-10-12) | 없음. FR-217 예측 CLV는 보류 | — | — |
 | CI/CD | ADR-050 | CI·Deploy 워크플로 | 2026-10-06 CI #4 네 작업 통과, Deploy #4 이미지 업로드까지 성공 | EC2 실배포는 사용자 결정으로 보류 |
 
 ## 1. 남은 작업
@@ -19,14 +137,13 @@
 - **MVP 1 상담 분석:** ADR-052 구현(프롬프트 v4, 평가셋 v2, 확인용 새 사례 12건. 결과 파일 이름의 프롬프트 버전 분리는 2026-10-13 구현) → Gemini 재비교 → FR-106(답변 내용 검사). 운영 모델·시간 제한은 아직 결정하지 않았다(SUPPORT_ANALYSIS_EVALUATION 6.8)
 - **MVP 1 법정 기한:** 판정 엔진의 Case·분석 흐름 연결, 반품·청약철회 판정의 Case 연결과 보류 4건, LEGAL-DEADLINES 12절 미결 항목
 - **MVP 2 측정:** 고객 의견 분석 Gemini 정답셋 측정. 반복 문제(단계 3) 구현 전까지 끝낸다. **측정 없이 반복 문제 구현을 시작하지 않는다**
-- **MVP 2~3 구현:** 단계 1~6(ADR-053, 구현 격차 2-4·2-5절). 전체 설계와 결정 D1~D59 근거는 `docs/design/RelayOps_MVP1-3_통합설계_v6.md`(동결 기록, 기준은 원본 문서)
-- **MVP 1 마무리 · 화면 분리(ADR-055):** 고객 화면을 콘솔과 다른 앱으로 나눔. MVP 2~3 단계 1보다 먼저 구현
+- **MVP 2~3 구현:** 단계 0~2는 작업 브랜치에서 완료(검토 반영 포함, main 미반영). 남은 것은 단계 3~6(ADR-053, 구현 격차 2-4·2-5절)과 단계 1·2의 작은 일(분류 요청 버전 v2 전환, 대조표의 세부 시험 보류 3건, 합성 세계 생성기의 고위험 문장을 사전을 모르는 별도 작성자 문장으로 교체(D6)). 전체 설계와 결정 D1~D59 근거는 `docs/design/RelayOps_MVP1-3_통합설계_v6.md`(동결 기록, 기준은 원본 문서)
 - **MVP 2~3 설계 마무리(2026-10-14):** 출력물 설계(`docs/design/RelayOps_MVP2-3_출력물설계.md`)·응답 공통 규칙(ADR-054, `CONTRACTS.md` 10.8)까지 확정해 남은 설계 결정은 없다. 남은 문서 작업은 번호에 짧은 이름을 붙이는 정리(검토용 목록 확인과 설계 v6 결정 표에 두 칸 추가 승인 대기)
 - **운영:** EC2 생성과 저장소 비밀값 3개(`EC2_HOST`·`EC2_SSH_KEY`·`DEMO_PASSWORD`, DEPLOYMENT 2~4절)
 
 ## 2. 다음 한 단계
 
-MVP 2~3 구현 단계 1(기반과 고객 식별 연결, V15)과 MVP 1의 ADR-052 구현을 병행한다. 둘 다 사용자 지시 뒤 시작한다. 단계 1은 MVP 1 코드·DB를 바꾸므로 MVP 1 회귀 시험 전체 통과가 완료 조건이다. Gemini 무료 한도 배분은 설계 v6 2부 B 13절을 따르고, 구현 기간에는 새 설계를 하지 않는다(WORK_METHOD 6단계).
+작업 브랜치 `claude/exciting-mendel-08utyf`의 단계 0~2(위 구현 진행 기록)는 main으로 가는 PR로 올렸고 사용자 검토·합치기를 기다린다(직접 합치지 않는다). CONTRACTS 10.8.6의 구현에서 정한 값 13줄은 2026-10-14 사용자가 승인해 10.1·10.3·10.7·10.8.3·10.8.5로 옮겼다. 그다음은 Gemini 확인용 측정(M-41~M-46)이다. 남은 작은 일: 분류 요청 버전 v2 전환, 대조표의 세부 시험 보류 3건, 생성기 고위험 문장 교체(D6). 단계 3(반복 문제)은 측정 뒤 사용자 지시로 시작한다(ADR-053). MVP 1의 ADR-052 구현도 사용자 지시 뒤 병행한다. 구현 기간에는 새 설계를 하지 않는다(WORK_METHOD 6단계).
 
 ## 3. 읽는 순서와 실행 환경
 

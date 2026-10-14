@@ -10,9 +10,10 @@ const nextConfig: NextConfig = {
   },
   async rewrites() {
     return [
+      // 콘솔 앱은 /api/console/…만 전달한다. 고객 API는 고객 화면 앱(apps/customer)이 부른다(ADR-055)
       {
-        source: "/backend/:path*",
-        destination: `${process.env.RELAYOPS_BACKEND_URL ?? "http://127.0.0.1:8080"}/api/:path*`,
+        source: "/backend/console/:path*",
+        destination: `${process.env.RELAYOPS_BACKEND_URL ?? "http://127.0.0.1:8080"}/api/console/:path*`,
       },
     ];
   },

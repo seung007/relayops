@@ -13,6 +13,8 @@ from app.contracts import AnalyzeRequest, AnalysisResponse, PolicySyncRequest
 from app.retrieval import PolicyIndex
 from app.voc import VocRequest, VocResponse, build_voc_provider
 from app.voc.providers import VocProvider
+from app.summary import SummaryRequest, SummaryResponse, build_summary_provider
+from app.summary.rules import SummaryProvider
 from app.workflow import AnalysisWorkflow
 
 app = FastAPI(title="RelayOps AI", version="0.1.0")
@@ -84,3 +86,22 @@ def voc_observations(request: VocRequest, provider: VocProvider = Depends(voc_pr
             "code": "INVALID_AI_OUTPUT", "stage": "SCHEMA",
             "details": {"observations": len(result.observations), "maxObservations": request.max_observations}}})
     return result
+
+
+def summary_provider() -> SummaryProvider:
+    try:
+        return build_summary_provider()
+    except RuntimeError as exception:
+        raise HTTPException(status_code=503, detail={"error": {"code": "PROVIDER_FAILURE"}}) from exception
+
+
+@app.post("/ai/customers/summary", response_model=SummaryResponse, response_model_by_alias=True)
+def customer_summary(request: SummaryRequest, provider: SummaryProvider = Depends(summary_provider)) -> SummaryResponse | JSONResponse:
+    """CONTRACTS 10.3·10.7. 인용 범위 검사와 저장 여부는 Java가 정한다."""
+    try:
+        return provider.summarize(request)
+    except (ValidationError, OutputParserException) as error:  # 모델 출력이 형식(칸·줄 수·빈 문장)에 맞지 않음 → 422
+        return JSONResponse(status_code=422, content={"error": {
+            "code": "INVALID_AI_OUTPUT", "stage": "SCHEMA", "details": {"message": str(error)[:300]}}})
+    except Exception as exception:
+        raise HTTPException(status_code=503, detail={"error": {"code": "PROVIDER_FAILURE"}}) from exception

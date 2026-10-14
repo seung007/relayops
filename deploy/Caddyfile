@@ -6,3 +6,12 @@
 	}
 	reverse_proxy web:3000
 }
+
+# 고객 화면 앱 입구(ADR-055). 콘솔과 다른 앱이며 같은 접속 제한을 건다.
+{$CUSTOMER_SITE_ADDRESS} {
+	encode gzip
+	basic_auth {
+		{$BASIC_AUTH_USER} {$BASIC_AUTH_HASH}
+	}
+	reverse_proxy customer:3001
+}

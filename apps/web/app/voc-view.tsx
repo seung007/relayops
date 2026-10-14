@@ -3,6 +3,7 @@
 import { Check, CircleAlert, Download, MessageSquareQuote, Plus, RefreshCw, RotateCcw, Sparkles, X } from "lucide-react";
 import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, setConsoleActor } from "@/lib/api";
+import { roleLabel } from "@/lib/contracts";
 import type {
   Member, VocFilter, VocLabels, VocObservation, VocObservationPage, VocPolarity, VocRun, VocSource, VocTaxonomyView,
 } from "@/lib/contracts";
@@ -122,8 +123,10 @@ function ObservationCard({ item, selected, taxonomy, names, members, onPick, onC
   item: VocObservation; selected: boolean; taxonomy: VocTaxonomyView; names: ReturnType<typeof useNames>; members: Member[];
   onPick: () => void; onChanged: () => Promise<void>; onError: (e: string) => void;
 }) {
-  const [mode, setMode] = useState<"none" | "relabel" | "dismiss">("none");
+  const [mode, setMode] = useState<"none" | "relabel" | "dismiss" | "regrade">("none");
   const [reason, setReason] = useState("");
+  const [severity, setSeverity] = useState(item.severity ?? "");
+  const [journey, setJourney] = useState("");
   const [busy, setBusy] = useState(false);
   const memberName = (id: number) => members.find(member => member.id === id)?.display_name ?? `사용자 ${id}`;
   async function run(action: () => Promise<unknown>) {
@@ -135,17 +138,29 @@ function ObservationCard({ item, selected, taxonomy, names, members, onPick, onC
   return <article className={`voc-card ${selected ? "selected" : ""} ${item.dismissed ? "dismissed" : ""}`} onClick={onPick}>
     <header><q>{item.quote}</q><span className="voc-badges">
       {item.origin === "HUMAN" && <i>사람 추가</i>}{item.corrected && !item.dismissed && <i>사람 교정</i>}{item.dismissed && <i>의견 아님</i>}
+      {item.severity && <i>심각도 {item.severity}</i>}{item.journeyStage && <i>여정 {item.journeyStage}</i>}{item.dictionaryMatches?.length ? <i>사전 일치 {item.dictionaryMatches.join("·")}</i> : null}
     </span></header>
     <LabelChips labels={item.current} names={names} />
     {item.corrected && <p className="voc-original">AI 원래 값: <LabelChips labels={item.original} names={names} /></p>}
     {item.reason && <p className="voc-note">추가 사유: {item.reason}</p>}
     {(item.corrections ?? []).length > 0 && <ol className="voc-history">{item.corrections!.map(correction =>
-      <li key={correction.id}><span>{correction.type === "DISMISS" ? "의견 아님" : "값 바꾸기"} · {memberName(correction.actorId)} · {time(correction.createdAt)}</span>
+      <li key={correction.id}><span>{correction.type === "DISMISS" ? "의견 아님" : correction.type === "REGRADE" ? "심각도·여정 바꾸기" : "값 바꾸기"} · {memberName(correction.actorId)} · {time(correction.createdAt)}</span>
         {correction.next && <LabelChips labels={correction.next} names={names} />}<em>{correction.reason}</em></li>)}</ol>}
     {selected && mode === "none" && <div className="voc-actions" onClick={e => e.stopPropagation()}>
       <button onClick={() => setMode("relabel")}>{item.dismissed ? "의견으로 되돌리기" : "값 바꾸기"}</button>
       {!item.dismissed && <button onClick={() => setMode("dismiss")}>의견 아님</button>}
+      {!item.dismissed && <button onClick={() => setMode("regrade")}>심각도·여정 바꾸기</button>}
     </div>}
+    {/* REGRADE(설계 v6 D23): 사람이 정한 심각도는 뒤의 값 바꾸기에도 새 파생값보다 낮아지지 않는다. 의견 아님 조각은 409 */}
+    {selected && mode === "regrade" && <form className="voc-form" onClick={e => e.stopPropagation()}
+      onSubmit={e => { e.preventDefault(); void run(() => api.vocRegrade(item.id, severity || undefined, journey || undefined, reason)); }}>
+      <label>심각도<select aria-label="심각도" value={severity} onChange={e => setSeverity(e.target.value)}>
+        <option value="">바꾸지 않음</option>{["NONE", "LOW", "MEDIUM", "HIGH", "CRITICAL"].map(v => <option key={v} value={v}>{v}</option>)}</select></label>
+      <label>여정 단계<select aria-label="여정 단계" value={journey} onChange={e => setJourney(e.target.value)}>
+        <option value="">바꾸지 않음</option>{["DISCOVERY", "ORDER", "PAYMENT", "FULFILLMENT", "DELIVERY", "USE", "RETURN", "SUPPORT", "UNKNOWN"].map(v => <option key={v} value={v}>{v}</option>)}</select></label>
+      <label>사유<input required maxLength={300} value={reason} onChange={e => setReason(e.target.value)} placeholder="예: 반복 불량이라 위험도를 올림" /></label>
+      <div className="voc-form-actions"><button type="button" onClick={() => setMode("none")}>취소</button><button className="primary" disabled={busy || (!severity && !journey)}>저장</button></div>
+    </form>}
     {selected && mode === "relabel" && <div onClick={e => e.stopPropagation()}><LabelForm taxonomy={taxonomy} initial={item.current}
       submitLabel={item.dismissed ? "되돌리고 저장" : "교정 저장"} onCancel={() => setMode("none")}
       onSubmit={(labels, why) => run(() => api.vocRelabel(item.id, labels, why))} /></div>}
@@ -230,7 +245,7 @@ export function VocView({ onError }: { onError: (e: string) => void }) {
     <aside className={`voc-list ${mobilePane !== "list" ? "mobile-hidden" : ""}`}>
       <header className="panel-title"><div><span>종료 상담 분석</span><strong>고객 의견</strong></div><button onClick={() => void loadList()} title="새로고침"><RefreshCw size={18} /></button></header>
       <label className="search-box">작업자<select value={actorId} onChange={e => { setConsoleActor(Number(e.target.value)); setActorId(Number(e.target.value)); }}>
-        {members.map(member => <option key={member.id} value={member.id}>{member.display_name} · {member.role === "AGENT" ? "상담사" : "팀장"}</option>)}
+        {members.map(member => <option key={member.id} value={member.id}>{member.display_name} · {roleLabel[member.role] ?? member.role}</option>)}
       </select></label>
       {manager && <div className="voc-run-bar">
         <button disabled={busy} onClick={() => busyRun(async () => { const r = await api.vocCollect(); return `종료 상담 ${r.created}건을 새로 수집했습니다.`; })}><Download size={15} />종료 상담 수집</button>

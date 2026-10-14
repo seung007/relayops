@@ -1,5 +1,6 @@
 import type {
-  ConsoleBootstrap, ConversationDetail, CustomerBootstrap, CustomerDetail, InquiryType, QueueKey, RejectionReasonCode,
+  CustomerProfile, CustomerSearchItem, IngestionRun, LastRun, MemberView, Page, ReviewPage, SafetyFlag, SummaryView,
+  ConsoleBootstrap, ConversationDetail, InquiryType, QueueKey, RejectionReasonCode,
   VocFilter, VocLabels, VocObservation, VocObservationPage, VocRun, VocSource, VocTaxonomyView,
 } from "./contracts";
 
@@ -7,7 +8,6 @@ import type {
 let consoleActorId = 1;
 export function setConsoleActor(id: number) { consoleActorId = id; }
 const consoleHeaders = () => ({ "Content-Type": "application/json", "X-Organization-Id": "1", "X-Actor-Id": String(consoleActorId) });
-const customerHeaders = { "Content-Type": "application/json", "X-Organization-Id": "1", "X-Customer-Id": "1" };
 
 async function request<T>(url: string, init?: RequestInit): Promise<T> {
   const response = await fetch(`/backend${url}`, { cache: "no-store", ...init });
@@ -43,21 +43,6 @@ export const api = {
         ? { decision, reason: "정책과 주문 상태 확인" }
         : { decision, reasonCode: rejection?.reasonCode, reason: rejection?.memo }),
     }),
-  customerBootstrap: () => request<CustomerBootstrap>("/customer/conversations/bootstrap", { headers: customerHeaders }),
-  customerDetail: (id: number) => request<CustomerDetail>(`/customer/conversations/${id}`, { headers: customerHeaders }),
-  // 종료된 Case를 보다가 새로 문의하면 그 Case를 관련 Case로 넘긴다(FR-109). 연결 가능 여부는 Java가 판단한다.
-  createCase: (subject: string, message: string, relatedConversationId?: number) => request<CustomerDetail>("/customer/conversations", {
-    method: "POST", headers: customerHeaders, body: JSON.stringify({ subject, message, relatedConversationId }),
-  }),
-  customerMessage: (id: number, body: string) => request<CustomerDetail>(`/customer/conversations/${id}/messages`, {
-    method: "POST", headers: customerHeaders, body: JSON.stringify({ body }),
-  }),
-  resolve: (id: number, resolved: boolean, reason?: string) => request<CustomerDetail>(`/customer/conversations/${id}/resolution`, {
-    method: "POST", headers: customerHeaders, body: JSON.stringify({ resolved, reason }),
-  }),
-  satisfaction: (id: number, score: number, comment: string) => request(`/customer/conversations/${id}/satisfaction`, {
-    method: "POST", headers: customerHeaders, body: JSON.stringify({ score, comment }),
-  }),
   vocTaxonomy: () => request<VocTaxonomyView>("/console/voc/taxonomy", { headers: consoleHeaders() }),
   vocObservations: (filter: VocFilter, page: number) => {
     const query = new URLSearchParams({ page: String(page), size: "30", includeDismissed: String(filter.includeDismissed) });
@@ -77,6 +62,10 @@ export const api = {
   vocRelabel: (id: number, labels: VocLabels, reason: string) => request<VocObservation>(`/console/voc/observations/${id}/corrections`, {
     method: "POST", headers: consoleHeaders(), body: JSON.stringify({ type: "RELABEL", ...labels, reason }),
   }),
+  vocRegrade: (id: number, severity: string | undefined, journeyStage: string | undefined, reason: string) =>
+    request<VocObservation>(`/console/voc/observations/${id}/corrections`, {
+      method: "POST", headers: consoleHeaders(), body: JSON.stringify({ type: "REGRADE", severity, journeyStage, reason }),
+    }),
   vocDismiss: (id: number, reason: string) => request<VocObservation>(`/console/voc/observations/${id}/corrections`, {
     method: "POST", headers: consoleHeaders(), body: JSON.stringify({ type: "DISMISS", reason }),
   }),
@@ -84,4 +73,21 @@ export const api = {
     request<VocObservation>(`/console/voc/sources/${sourceId}/observations`, {
       method: "POST", headers: consoleHeaders(), body: JSON.stringify({ spanStart, spanEnd, ...labels, reason }),
     }),
+  // MVP 2~3 단계 1·2 (CONTRACTS 10.2)
+  members: () => request<MemberView[]>("/console/members", { headers: consoleHeaders() }),
+  customers: (q: string) => request<Page<CustomerSearchItem>>(`/console/customers?q=${encodeURIComponent(q)}`, { headers: consoleHeaders() }),
+  profile: (id: number) => request<CustomerProfile>(`/console/customers/${id}/profile`, { headers: consoleHeaders() }),
+  summary: (id: number) => request<SummaryView>(`/console/customers/${id}/summary`, { headers: consoleHeaders() }),
+  makeSummary: (id: number, asOf: string) => request<{ runId: number; status: string; failureReason?: string }>(`/console/customers/${id}/summary-runs`, {
+    method: "POST", headers: consoleHeaders(), body: JSON.stringify({ asOf }),
+  }),
+  identityReviews: (status: "PENDING" | "DECIDED") => request<ReviewPage>(`/console/identity/reviews?status=${status}&size=50`, { headers: consoleHeaders() }),
+  decideIdentity: (recordId: number, decision: "SAME_CUSTOMER" | "SEPARATE", targetCustomerId: number | undefined, reason: string) =>
+    request(`/console/identity/reviews/records/${recordId}/decision`, {
+      method: "POST", headers: consoleHeaders(), body: JSON.stringify({ decision, targetCustomerId, reason }),
+    }),
+  ingestions: () => request<Page<IngestionRun> & { inputCount: number; lastRun: LastRun }>("/console/cdp/ingestions?size=50", { headers: consoleHeaders() }),
+  safetyFlags: () => request<Page<SafetyFlag>>("/console/voc/safety-flags?size=200", { headers: consoleHeaders() }),
+  decideSafety: (id: number, decision: "ADDED_OBSERVATION" | "NOT_A_SAFETY_ISSUE", reason: string) =>
+    request(`/console/voc/safety-flags/${id}/decision`, { method: "POST", headers: consoleHeaders(), body: JSON.stringify({ decision, reason }) }),
 };
