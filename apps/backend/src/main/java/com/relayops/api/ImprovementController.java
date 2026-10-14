@@ -37,6 +37,32 @@ public class ImprovementController {
         return service.impact(org, actor, id, b.asOf(), b.drivers(), b.expectedEffect(), b.verificationMetricCode());
     }
 
+    @GetMapping("/issues/{id}/impacts")
+    Map<String, Object> impacts(@RequestHeader("X-Organization-Id") long org, @RequestHeader("X-Actor-Id") long actor, @PathVariable long id) {
+        return service.impacts(org, actor, id);
+    }
+
+    @GetMapping("/issues/{id}/proposals")
+    Map<String, Object> proposals(@RequestHeader("X-Organization-Id") long org, @RequestHeader("X-Actor-Id") long actor, @PathVariable long id) {
+        return service.proposals(org, actor, id);
+    }
+
+    @GetMapping("/proposals/{id}")
+    Map<String, Object> proposal(@RequestHeader("X-Organization-Id") long org, @RequestHeader("X-Actor-Id") long actor, @PathVariable long id) {
+        return service.proposal(org, actor, id);
+    }
+
+    @GetMapping("/proposals/{id}/report")
+    Map<String, Object> report(@RequestHeader("X-Organization-Id") long org, @RequestHeader("X-Actor-Id") long actor, @PathVariable long id) {
+        return service.report(org, actor, id);
+    }
+
+    @GetMapping("/improvement-actions")
+    Map<String, Object> actions(@RequestHeader("X-Organization-Id") long org, @RequestHeader("X-Actor-Id") long actor,
+                                @RequestParam(required = false) Boolean includeDone) {
+        return service.actions(org, actor, Boolean.TRUE.equals(includeDone));
+    }
+
     @PostMapping("/issues/{id}/proposals")
     Map<String, Object> propose(@RequestHeader("X-Organization-Id") long org, @RequestHeader("X-Actor-Id") long actor, @PathVariable long id,
                                 @RequestBody ProposalRequest b) {

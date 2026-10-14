@@ -35,12 +35,14 @@ public class ImprovementService {
     private final TransactionTemplate tx;
     private final CdpService cdp;
     private final ObjectMapper json;
+    private final VocService voc;
 
-    public ImprovementService(JdbcTemplate db, TransactionTemplate tx, CdpService cdp, ObjectMapper json) {
+    public ImprovementService(JdbcTemplate db, TransactionTemplate tx, CdpService cdp, ObjectMapper json, VocService voc) {
         this.db = db;
         this.tx = tx;
         this.cdp = cdp;
         this.json = json;
+        this.voc = voc;
     }
 
     /** 제안 본문(개정판 한 개). */
@@ -275,6 +277,12 @@ public class ImprovementService {
         v.put("metricCode", r.get("metric_code"));
         v.put("periodDays", r.get("period_days"));
         v.put("measureFrom", ((Timestamp) r.get("measure_from")).toInstant().toString());
+        Map<String, Object> corrected = db.queryForMap("""
+                SELECT count(DISTINCT c.observation_id) AS n, max(c.created_at) AS latest FROM improvement_proposals p
+                JOIN issue_observation_links l ON l.issue_id=p.issue_id JOIN classification_corrections c ON c.observation_id=l.observation_id
+                WHERE p.id=? AND c.created_at > p.decided_at""", r.get("proposal_id"));
+        v.put("evidenceCorrectedAfterApproval", Map.of("count", ((Number) corrected.get("n")).intValue(),
+                "latestAt", corrected.get("latest") == null ? "" : ((Timestamp) corrected.get("latest")).toInstant().toString()));
         return v;
     }
 
@@ -345,6 +353,155 @@ public class ImprovementService {
                     org, current, stage, reason, actorId);
             return reviewStage(org, actorId);
         });
+    }
+
+    // ---------- 읽기 (화면, 출력물 설계 S4~S7) ----------
+
+    public Map<String, Object> impacts(long org, long actorId, long issueId) {
+        Actor actor = member(org, actorId);
+        if (actor.role() == Actor.Role.AGENT) deny("상담사는 고객 가치가 담긴 영향 분석을 볼 수 없습니다.");
+        issueRow(org, issueId);
+        List<Map<String, Object>> items = new ArrayList<>();
+        for (Long id : db.queryForList("SELECT id FROM issue_value_impacts WHERE organization_id=? AND issue_id=? ORDER BY id DESC", Long.class, org, issueId)) {
+            items.add(impactView(org, id));
+        }
+        return Map.of("items", items);
+    }
+
+    public Map<String, Object> proposals(long org, long actorId, long issueId) {
+        member(org, actorId);
+        issueRow(org, issueId);
+        List<Map<String, Object>> items = new ArrayList<>();
+        for (Long id : db.queryForList("SELECT id FROM improvement_proposals WHERE organization_id=? AND issue_id=? ORDER BY id DESC", Long.class, org, issueId)) {
+            items.add(proposalView(org, id));
+        }
+        return Map.of("items", items);
+    }
+
+    /** 제안 상세: 개정판 전체(원본 보존, D43). */
+    public Map<String, Object> proposal(long org, long actorId, long proposalId) {
+        member(org, actorId);
+        Map<String, Object> view = proposalView(org, proposalId);
+        List<Map<String, Object>> revisions = new ArrayList<>();
+        int n = 0;
+        for (Map<String, Object> r : db.queryForList("SELECT * FROM improvement_proposal_revisions WHERE organization_id=? AND proposal_id=? ORDER BY id", org, proposalId)) {
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("revisionId", r.get("id"));
+            m.put("number", ++n);
+            m.put("origin", r.get("origin"));
+            m.put("problem", r.get("problem"));
+            m.put("scope", r.get("scope"));
+            m.put("rootCauseHypothesis", r.get("root_cause_hypothesis"));
+            m.put("proposedAction", r.get("proposed_action"));
+            m.put("ltvDrivers", List.of((String[]) arrayOf(r.get("ltv_drivers"))));
+            m.put("businessImpactHypothesis", r.get("business_impact_hypothesis"));
+            m.put("metricCode", r.get("metric_code"));
+            m.put("impactAnalysisId", r.get("impact_analysis_id"));
+            m.put("createdBy", r.get("created_by"));
+            m.put("createdAt", ((Timestamp) r.get("created_at")).toInstant().toString());
+            revisions.add(m);
+        }
+        view.put("revisions", revisions);
+        Map<String, Object> p = proposalRow(org, proposalId);
+        view.put("decidedAt", p.get("decided_at") == null ? null : ((Timestamp) p.get("decided_at")).toInstant().toString());
+        view.put("decisionReason", p.get("decision_reason"));
+        return view;
+    }
+
+    /** 과제 목록(출력물 설계 1.3): 상태, 측정 끝 오름차순, id. 기본은 끝나지 않은 과제. */
+    public Map<String, Object> actions(long org, long actorId, boolean includeDone) {
+        member(org, actorId);
+        List<Map<String, Object>> items = new ArrayList<>();
+        for (Long id : db.queryForList("""
+                SELECT id FROM improvement_actions WHERE organization_id=?""" + (includeDone ? "" : " AND status NOT IN ('COMPLETED','CANCELED')") + """
+                 ORDER BY array_position(ARRAY['PLANNED','IN_PROGRESS','MEASURING','COMPLETED','CANCELED']::varchar[], status),
+                          measure_from + make_interval(days => period_days), id""", Long.class, org)) {
+            Map<String, Object> v = actionView(org, id);
+            Map<String, Object> p = db.queryForMap("""
+                    SELECT r.problem, i.title FROM improvement_actions a JOIN improvement_proposal_revisions r ON r.id=a.revision_id
+                    JOIN improvement_proposals p ON p.id=a.proposal_id JOIN issues i ON i.id=p.issue_id WHERE a.id=?""", id);
+            v.put("problem", p.get("problem"));
+            v.put("issueTitle", p.get("title"));
+            items.add(v);
+        }
+        return Map.of("items", items, "total", items.size());
+    }
+
+    /** 개선 보고서(D56, 출력물 설계 5.1): 승인된 제안의 최신 개정판을 읽기 화면으로 조립. 새 원장 없음. */
+    public Map<String, Object> report(long org, long actorId, long proposalId) {
+        Actor actor = member(org, actorId);
+        if (actor.role() == Actor.Role.AGENT) deny("상담사는 개선 보고서를 볼 수 없습니다.");
+        Map<String, Object> p = proposalRow(org, proposalId);
+        if (!"APPROVED".equals(p.get("status"))) conflict("REPORT_NOT_APPROVED", "승인된 제안만 보고서가 됩니다.");
+        long issueId = ((Number) p.get("issue_id")).longValue();
+        Map<String, Object> proposal = proposal(org, actorId, proposalId);
+        @SuppressWarnings("unchecked") List<Map<String, Object>> revisions = (List<Map<String, Object>>) proposal.get("revisions");
+        Map<String, Object> rev = revisions.get(revisions.size() - 1);
+        Map<String, Object> action = db.queryForMap("SELECT * FROM improvement_actions WHERE organization_id=? AND proposal_id=?", org, proposalId);
+        Instant decidedAt = ((Timestamp) p.get("decided_at")).toInstant();
+        Instant approvedAsOf = ((Timestamp) action.get("approved_as_of")).toInstant();
+        int period = ((Number) action.get("period_days")).intValue();
+        Instant measureFrom = ((Timestamp) action.get("measure_from")).toInstant();
+        Map<String, Object> issue = db.queryForMap("SELECT title FROM issues WHERE id=?", issueId);
+        JsonNode recipients = read(db.queryForObject("SELECT feedback_target_recipients::text FROM organization_settings WHERE organization_id=?", String.class, org));
+        String primary = (String) action.get("primary_target");
+        List<String> secondary = List.of((String[]) arrayOf(action.get("secondary_targets")));
+        Map<String, Object> report = new LinkedHashMap<>();
+        report.put("title", issue.get("title"));
+        report.put("proposalId", proposalId);
+        report.put("revisionNumber", rev.get("number"));
+        report.put("approvedAt", decidedAt.toString());
+        report.put("approvedBy", db.queryForObject("SELECT display_name FROM users WHERE id=?", String.class, p.get("decided_by")));
+        List<Map<String, Object>> to = new ArrayList<>();
+        to.add(Map.of("target", primary, "role", "PRIMARY", "recipient", recipients.path(primary).isMissingNode() ? Map.of() : read(recipients.path(primary).toString())));
+        for (String t : secondary) to.add(Map.of("target", t, "role", "SECONDARY", "recipient", recipients.path(t).isMissingNode() ? Map.of() : read(recipients.path(t).toString())));
+        report.put("recipients", to);
+        report.put("syntheticData", Boolean.TRUE.equals(db.queryForObject("SELECT synthetic_world FROM organization_settings WHERE organization_id=?", Boolean.class, org)));
+        report.put("decision", Map.of("ownerId", action.get("owner_id"), "owner", db.queryForObject("SELECT display_name FROM users WHERE id=?", String.class, action.get("owner_id")),
+                "measureFrom", measureFrom.toString(), "periodDays", period, "primaryTarget", primary, "secondaryTargets", secondary));
+        Map<String, Object> issueView = db.queryForMap("""
+                SELECT count(DISTINCT l.source_id) AS sources, min(s.occurred_at) AS first, max(s.occurred_at) AS last FROM issue_observation_links l
+                JOIN voc_sources s ON s.id=l.source_id WHERE l.organization_id=? AND l.issue_id=?""", org, issueId);
+        Map<String, Object> observed = new LinkedHashMap<>();
+        observed.put("sourceCount", issueView.get("sources"));
+        observed.put("from", issueView.get("first") == null ? null : ((Timestamp) issueView.get("first")).toInstant().toString());
+        observed.put("to", issueView.get("last") == null ? null : ((Timestamp) issueView.get("last")).toInstant().toString());
+        report.put("observed", observed);
+        boolean masked = actor.role() == Actor.Role.PLANNER;
+        List<Map<String, Object>> excerpts = db.query("SELECT cv.id, cv.source_id, cv.source_type, cv.quote, "
+                + "EXISTS (SELECT 1 FROM classification_corrections c WHERE c.observation_id=cv.id AND c.created_at > ?) AS corrected FROM ("
+                + VocService.CURRENT_VALUES + ") cv JOIN issue_observation_links l ON l.observation_id=cv.id WHERE l.organization_id=? AND l.issue_id=?"
+                + " ORDER BY cv.occurred_at DESC, cv.id LIMIT 5", (rs, n) -> {
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("observationId", rs.getLong(1));
+            m.put("sourceType", rs.getString(3));
+            m.put("quote", masked ? voc.maskText(org, rs.getLong(2), rs.getString(4)) : rs.getString(4));
+            m.put("masked", masked);
+            m.put("correctedAfterApproval", rs.getBoolean(5));
+            return m;
+        }, Timestamp.from(decidedAt), org, issueId);
+        report.put("excerpts", excerpts);
+        Object impactId = rev.get("impactAnalysisId");
+        if (impactId != null) {
+            Map<String, Object> impact = impactView(org, ((Number) impactId).longValue());
+            Long newer = db.query("SELECT max(id) FROM issue_value_impacts WHERE organization_id=? AND issue_id=?", rs -> rs.next() ? rs.getLong(1) : null, org, issueId);
+            report.put("impactAnalysis", Map.of("id", impactId, "asOf", impact.get("asOf"), "newerExists", newer != null && newer > ((Number) impactId).longValue()));
+            report.put("comparison", impact.get("comparison"));
+        } else {
+            report.put("impactAnalysis", null);
+            report.put("comparison", Map.of("fixedNote", FIXED_NOTE));
+        }
+        report.put("hypothesis", rev.get("rootCauseHypothesis"));
+        report.put("proposedAction", rev.get("proposedAction"));
+        report.put("businessImpactHypothesis", rev.get("businessImpactHypothesis"));
+        report.put("ltvDrivers", rev.get("ltvDrivers"));
+        report.put("evidence", List.of()); // 근거 자료 연결(5b)은 아직 없다
+        Integer maturation = db.queryForObject("SELECT outcome_maturation_days FROM organization_settings WHERE organization_id=?", Integer.class, org);
+        report.put("metric", Map.of("code", action.get("metric_code"),
+                "baseline", Map.of("from", approvedAsOf.minus(java.time.Duration.ofDays(period)).toString(), "to", approvedAsOf.toString()),
+                "measurement", Map.of("from", measureFrom.toString(), "to", measureFrom.plus(java.time.Duration.ofDays(period)).toString()),
+                "maturationDays", maturation));
+        return report;
     }
 
     // ---------- 공통 ----------

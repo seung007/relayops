@@ -32,13 +32,15 @@ public class IssueService {
     private final CdpService cdp;
     private final VocAxes axes;
     private final ObjectMapper json;
+    private final VocService voc;
 
-    public IssueService(JdbcTemplate db, TransactionTemplate tx, CdpService cdp, VocAxes axes, ObjectMapper json) {
+    public IssueService(JdbcTemplate db, TransactionTemplate tx, CdpService cdp, VocAxes axes, ObjectMapper json, VocService voc) {
         this.db = db;
         this.tx = tx;
         this.cdp = cdp;
         this.axes = axes;
         this.json = json;
+        this.voc = voc;
     }
 
     /** 규칙 설정(D29). */
@@ -317,19 +319,60 @@ public class IssueService {
         return n == null ? 0 : n;
     }
 
-    public Map<String, Object> list(long org, long actorId, Integer page, Integer size) {
-        member(org, actorId);
+    /** 목록(출력물 설계 1.3): 상태(후보→확정→반려·종결), 최고 심각도 내림차순, 원천 수 내림차순, id. 기본은 열린 Issue만. */
+    public Map<String, Object> list(long org, long actorId, String status, Integer page, Integer size) {
+        Actor actor = member(org, actorId);
         int p = page == null || page < 0 ? 0 : page, s = size == null || size < 1 || size > 100 ? 20 : size;
+        boolean all = "ALL".equals(status);
+        String where = all ? "" : " AND i.status IN ('CANDIDATE','CONFIRMED')";
         List<Map<String, Object>> items = new ArrayList<>();
         for (Long id : db.queryForList("""
-                SELECT i.id FROM issues i WHERE i.organization_id=?
-                ORDER BY CASE i.status WHEN 'CANDIDATE' THEN 0 WHEN 'CONFIRMED' THEN 1 ELSE 2 END,
+                SELECT i.id FROM issues i WHERE i.organization_id=?""" + where + """
+                 ORDER BY CASE i.status WHEN 'CANDIDATE' THEN 0 WHEN 'CONFIRMED' THEN 1 ELSE 2 END,
+                         (SELECT max(array_position(ARRAY['NONE','LOW','MEDIUM','HIGH','CRITICAL']::varchar[], ax.severity))
+                          FROM issue_observation_links l JOIN voc_observation_axes ax ON ax.observation_id=l.observation_id
+                          WHERE l.issue_id=i.id) DESC NULLS LAST,
                          (SELECT count(DISTINCT source_id) FROM issue_observation_links l WHERE l.issue_id=i.id) DESC, i.id
                 LIMIT ? OFFSET ?""", Long.class, org, s, p * s)) {
             items.add(detail(org, id));
         }
-        Integer total = db.queryForObject("SELECT count(*) FROM issues WHERE organization_id=?", Integer.class, org);
-        return Map.of("items", items, "page", p, "size", s, "total", total == null ? 0 : total);
+        Integer total = db.queryForObject("SELECT count(*) FROM issues i WHERE i.organization_id=?" + where, Integer.class, org);
+        Map<String, Object> view = new LinkedHashMap<>();
+        view.put("items", items);
+        view.put("page", p);
+        view.put("size", s);
+        view.put("total", total == null ? 0 : total);
+        List<Map<String, Object>> runs = db.queryForList("SELECT id, as_of, created_at, result FROM issue_detection_runs WHERE organization_id=? ORDER BY id DESC LIMIT 1", org);
+        view.put("lastRun", runs.isEmpty() ? null : Map.of("runId", runs.get(0).get("id"),
+                "asOf", ((Timestamp) runs.get(0).get("as_of")).toInstant().toString(), "status", "SUCCEEDED",
+                "finishedAt", ((Timestamp) runs.get(0).get("created_at")).toInstant().toString()));
+        view.put("inputCount", db.queryForObject("SELECT count(*) FROM voc_observations WHERE organization_id=?", Integer.class, org));
+        view.put("canDecide", actor.isManager() || actor.role() == Actor.Role.CX_MANAGER);
+        return view;
+    }
+
+    /** 상세의 근거 원천 목록(출력물 설계 S3). 기획자에게는 가린 발췌(10.4). 교정으로 빠진 조각도 보여 주고 표시한다. */
+    public Map<String, Object> evidence(long org, long actorId, long issueId) {
+        Actor actor = member(org, actorId);
+        get(org, actorId, issueId);
+        boolean masked = actor.role() == Actor.Role.PLANNER;
+        List<Map<String, Object>> items = db.query("SELECT cv.id, cv.source_id, cv.source_type, cv.quote, cv.occurred_at, cv.dismissed, cv.severity,"
+                + " cv.subject_type, cv.attribute, (cv.subject_type=i.subject_type AND cv.attribute=i.attribute) AS key_match FROM ("
+                + VocService.CURRENT_VALUES + ") cv JOIN issue_observation_links l ON l.observation_id=cv.id AND l.organization_id=cv.organization_id"
+                + " JOIN issues i ON i.id=l.issue_id WHERE l.organization_id=? AND l.issue_id=? ORDER BY cv.occurred_at DESC, cv.id", (rs, n) -> {
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("observationId", rs.getLong(1));
+            m.put("sourceId", rs.getLong(2));
+            m.put("sourceType", rs.getString(3));
+            String quote = rs.getString(4);
+            m.put("quote", masked ? voc.maskText(org, rs.getLong(2), quote) : quote);
+            m.put("masked", masked);
+            m.put("occurredAt", rs.getTimestamp(5).toInstant().toString());
+            m.put("severity", rs.getString(7));
+            m.put("valid", !rs.getBoolean(6) && rs.getBoolean(10));
+            return m;
+        }, org, issueId);
+        return Map.of("items", items, "total", items.size());
     }
 
     public Map<String, Object> get(long org, long actorId, long issueId) {
@@ -348,6 +391,7 @@ public class IssueService {
         view.put("subjectType", row.get("subject_type"));
         view.put("attribute", row.get("attribute"));
         view.put("productId", row.get("product_id"));
+        view.put("rules", row.get("rules") == null ? List.of() : List.of((String[]) arr(row.get("rules"))));
         Map<String, Object> metrics = db.queryForMap("""
                 SELECT count(DISTINCT l.source_id) AS sources,
                        count(DISTINCT COALESCE((SELECT a.canonical_customer_id FROM customer_aliases a WHERE a.organization_id=s.organization_id
@@ -360,10 +404,30 @@ public class IssueService {
                 SELECT s.source_type, count(DISTINCT s.id) FROM issue_observation_links l JOIN voc_sources s ON s.id=l.source_id
                 WHERE l.organization_id=? AND l.issue_id=? GROUP BY 1 ORDER BY 1""", rs -> { byType.put(rs.getString(1), rs.getLong(2)); }, org, issueId);
         view.put("sourceBreakdown", byType);
+        view.put("maxSeverity", db.query("""
+                SELECT ax.severity FROM issue_observation_links l JOIN voc_observation_axes ax ON ax.observation_id=l.observation_id
+                WHERE l.organization_id=? AND l.issue_id=? ORDER BY array_position(ARRAY['NONE','LOW','MEDIUM','HIGH','CRITICAL']::varchar[], ax.severity) DESC LIMIT 1""",
+                rs -> rs.next() ? rs.getString(1) : null, org, issueId));
+        List<Map<String, Object>> hit = db.queryForList("""
+                SELECT h.run_id, r.as_of, h.rules, h.source_count, h.customer_count FROM issue_detection_hits h JOIN issue_detection_runs r ON r.id=h.run_id
+                WHERE h.organization_id=? AND h.issue_id=? ORDER BY h.id DESC LIMIT 1""", org, issueId);
+        if (!hit.isEmpty()) {
+            Map<String, Object> h = hit.get(0);
+            view.put("lastHit", Map.of("runId", h.get("run_id"), "asOf", ((Timestamp) h.get("as_of")).toInstant().toString(),
+                    "sourceCount", h.get("source_count"), "customerCount", h.get("customer_count")));
+        }
         int valid = validEvidence(org, issueId);
         view.put("validEvidenceCount", valid);
         view.put("hasNoEvidence", valid == 0);
         return view;
+    }
+
+    private static Object arr(Object sqlArray) {
+        try {
+            return ((java.sql.Array) sqlArray).getArray();
+        } catch (java.sql.SQLException e) {
+            throw new IllegalStateException(e);
+        }
     }
 
     private Actor member(long org, long actorId) {

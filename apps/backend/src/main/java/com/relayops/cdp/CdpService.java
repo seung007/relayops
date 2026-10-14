@@ -22,6 +22,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -821,8 +822,32 @@ public class CdpService {
         // 상담사에게는 가치·세그먼트·VIP 기준 충족을 주지 않는다(DOMAIN 원칙 7, 설계 v6 D40). 가치 스냅샷은 구현 단계 4
         if (actor.role() != Actor.Role.AGENT) {
             Map<String, Object> value = new LinkedHashMap<>();
-            value.put("latestSnapshot", null);
-            value.put("segments", List.of());
+            // 최근 고객 가치 실행의 이 기준 고객 스냅샷(설계 v6 D14·D35~D39). 상담사에게는 이 블록 전체를 주지 않는다
+            List<Map<String, Object>> snap = db.queryForList("""
+                    SELECT r.id AS run_id, r.as_of, v.revenue, v.cost, v.contribution, v.contribution_12m, v.completed_orders,
+                           v.recency_days, v.frequency, v.monetary, v.r_score, v.f_score, v.m_score
+                    FROM customer_value_runs r JOIN customer_value_snapshots v ON v.run_id=r.id
+                    WHERE r.organization_id=? AND v.customer_id=? AND r.id=(SELECT max(id) FROM customer_value_runs WHERE organization_id=?)""",
+                    org, canonicalId, org);
+            if (snap.isEmpty()) {
+                value.put("latestSnapshot", null);
+                value.put("segments", List.of());
+            } else {
+                Map<String, Object> v = new LinkedHashMap<>(snap.get(0));
+                v.put("as_of", ((Timestamp) v.get("as_of")).toInstant().toString());
+                Map<String, Object> out = new LinkedHashMap<>();
+                out.put("runId", v.get("run_id"));
+                out.put("asOf", v.get("as_of"));
+                out.put("revenue", v.get("revenue"));
+                out.put("cost", v.get("cost"));
+                out.put("contribution", v.get("contribution"));
+                out.put("contribution12m", v.get("contribution_12m"));
+                out.put("completedOrders", v.get("completed_orders"));
+                out.put("rfm", Arrays.asList(v.get("r_score"), v.get("f_score"), v.get("m_score")));
+                value.put("latestSnapshot", out);
+                value.put("segments", db.queryForList("SELECT segment FROM segment_memberships WHERE run_id=? AND customer_id=? ORDER BY segment",
+                        String.class, v.get("run_id"), canonicalId));
+            }
             value.put("vipCriteriaMet", vipCriteriaMet(org, ids, Instant.now()));
             view.put("value", value);
         }

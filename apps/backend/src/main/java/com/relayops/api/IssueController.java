@@ -27,13 +27,19 @@ public class IssueController {
 
     @GetMapping
     Map<String, Object> list(@RequestHeader("X-Organization-Id") long org, @RequestHeader("X-Actor-Id") long actor,
+                             @RequestParam(required = false) String status,
                              @RequestParam(required = false) Integer page, @RequestParam(required = false) Integer size) {
-        return service.list(org, actor, page, size);
+        return service.list(org, actor, status, page, size);
     }
 
     @GetMapping("/{id}")
     Map<String, Object> get(@RequestHeader("X-Organization-Id") long org, @RequestHeader("X-Actor-Id") long actor, @PathVariable long id) {
         return service.get(org, actor, id);
+    }
+
+    @GetMapping("/{id}/evidence")
+    Map<String, Object> evidence(@RequestHeader("X-Organization-Id") long org, @RequestHeader("X-Actor-Id") long actor, @PathVariable long id) {
+        return service.evidence(org, actor, id);
     }
 
     @PostMapping("/{id}/decision")

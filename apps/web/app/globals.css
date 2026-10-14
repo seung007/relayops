@@ -272,3 +272,23 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 .intel-pane label { display: flex; gap: 8px; align-items: center; font-size: 13px; }
 .intel-pane button, .intel-360 button { margin-right: 6px; }
 .intel-contact { padding: 0 18px; }
+
+/* MVP 2~3 단계 3~5b 화면 */
+.pad { padding: 0 14px; }
+.inline-form { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.inline-form label { display: flex; gap: 6px; align-items: center; font-size: 13px; }
+.stack-form { display: flex; flex-direction: column; gap: 8px; margin: 10px 0; max-width: 720px; }
+.stack-form label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
+.stack-form textarea { min-height: 52px; }
+.plain-table { border-collapse: collapse; width: 100%; font-size: 13px; margin: 8px 0; }
+.plain-table th, .plain-table td { border-bottom: 1px solid var(--line); padding: 6px 8px; text-align: left; }
+.report-sheet { max-width: 860px; padding: 18px 24px 40px; background: var(--paper); }
+.report-sheet h1 { font-size: 22px; margin: 6px 0; }
+.report-sheet h2 { font-size: 16px; margin: 18px 0 6px; }
+.report-sheet small { color: var(--muted); font-weight: 600; }
+.report-actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 12px; }
+@media print {
+  .no-print, .app-rail, .error-bar { display: none !important; }
+  .report-sheet { max-width: none; padding: 0; }
+  .report-sheet section { break-inside: avoid; }
+}
