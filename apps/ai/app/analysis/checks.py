@@ -10,18 +10,11 @@ import re
 from dataclasses import dataclass, field
 from datetime import timedelta, timezone
 
-from app.contracts.models import AnalysisResponse, AnalyzeRequest, RecommendedAction
+from app.contracts.models import AnalysisResponse, AnalyzeRequest, RecommendedAction, SentimentSignal
 
 CHECKER_VERSION = "content-check-v2"
 
-ALLOWED_SIGNALS = {
-    "HONORIFIC_BREAK",
-    "SARCASM",
-    "CONVERSATION_SHUTDOWN",
-    "PROFANITY",
-    "THREAT",
-    "REPEATED_PUNCTUATION",
-}
+ALLOWED_SIGNALS = {signal.value for signal in SentimentSignal}
 DRAFT_REQUIRED = {
     RecommendedAction.ANSWER_WITH_ORDER_STATUS,
     RecommendedAction.ANSWER_WITH_POLICY,
