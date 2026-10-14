@@ -119,6 +119,7 @@ class Stage5aIntegrationTest {
         assertThatThrownBy(() -> improvements.revise(1, 3, proposal, content(), 9999L))
                 .isInstanceOf(ApiException.class).extracting(e -> ((ApiException) e).code()).isEqualTo("IMPACT_ANALYSIS_MISMATCH");
         assertThat(improvements.revise(1, 4, proposal, content(), impactId).get("revisionCount")).isEqualTo(2);
+        assertThatThrownBy(() -> improvements.requestApproval(1, 1, proposal)).as("10.4 팀장은 승인 요청 안 함").isInstanceOf(ApiException.class);
         improvements.requestApproval(1, 4, proposal);
         assertThat(db.queryForObject("SELECT count(*) FROM improvement_actions", Integer.class)).as("AC-VOC-09 승인 전 과제 0").isZero();
 
@@ -133,7 +134,8 @@ class Stage5aIntegrationTest {
         long action = ((Number) approved.get("actionId")).longValue();
         assertThat(improvements.actionView(1, action).get("status")).isEqualTo("PLANNED");
 
-        improvements.deliver(1, 4, proposal, List.of("PRODUCT"), "IN_APP");
+        assertThatThrownBy(() -> improvements.deliver(1, 4, proposal, List.of("PRODUCT"), "IN_APP")).as("10.4 기획자 전달은 설정 시만").isInstanceOf(ApiException.class);
+        improvements.deliver(1, 3, proposal, List.of("PRODUCT"), "IN_APP");
         @SuppressWarnings("unchecked")
         List<Map<String, Object>> inbox = (List<Map<String, Object>>) improvements.inbox(1, 2, "PRODUCT").get("items");
         assertThat(inbox).hasSize(1);

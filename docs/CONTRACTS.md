@@ -658,6 +658,16 @@ SubjectType → Attribute
 | 5a | `GET /api/console/proposals/{id}/report?view=print`, `POST …/{id}/report-deliveries { targets[], format }`(10.8.4 P1), `GET /api/console/report-inbox?target=`, `GET·POST /api/console/settings/report-review-stage` | 개선 보고서 조회·승인 뒤 전달·받는 쪽 전달함 (D56·D57, 10.7) |
 | 5b | `POST /api/console/evidence-items`, `GET /api/console/evaluation-candidates`, `POST …/{id}/decision`, `POST /api/console/evaluation-sets`, `GET …/{label}/export` | 근거·평가 환류 |
 
+**단계 3~5b 응답 형식** (2026-10-15 사용자 승인)
+
+- 탐지 `POST …/issues/detections` → `{ asOf, preview, previewReason?, runId, items[{ subjectType, attribute, productId, rules[], sourceCount, customerCount, issueId?, created? }] }`. 저장한 실행이면 `issueId`·`created`(새 Issue인지)를 싣는다. 저장하지 않은 이유 `previewReason: AS_OF_BEFORE_LAST_SAVED`.
+- Issue `GET /api/console/issues`, `GET …/{id}`, 결정 응답 → `{ issueId, title, status, subjectType, attribute, productId, sourceCount, customerCount, sourceBreakdown, validEvidenceCount, hasNoEvidence }`. D32 지표 중 원천 수·기준 고객 수·원천 유형별 수만이고 `hasNoEvidence`는 D31 "근거 없음" 표시.
+- 고객 가치 실행 `POST /api/console/customer-values/runs` → `{ runId, asOf, inputFrom, valueVersion: "value-v1", segmentVersion: "segment-v1", customerCount, costMissingOrders, inputFingerprint }`. 재계산 `POST …/runs/{id}/recalculations` → 실행 응답 + `{ recalculatedFrom, sameAsOriginal, inputChanged }`(같은 asOf·입력 시작·버전으로 다시 계산해 새 실행으로 남기고, 값 일치와 원장 변경(입력 지문 SHA-256)을 따로 알림, AC-VOC-22). 최근 결과 `GET …/runs/latest` → `{ lastRun{runId, asOf, createdAt}, result{state: NONE|HAS_RESULT, customerCount, costMissingOrders, valueVersion, segmentVersion, segments{세그먼트: 고객 수}} }`(10.8.1). 고객별 값 `GET …/runs/{id}/snapshots` → `items[{ customerId, revenue, cost, contribution, contribution12m, completedOrders, costMissingOrders, rfm{recencyDays, frequency, monetary, r, f, m}, segments[] }]`, 공헌이익 내림차순, RFM 대상이 아니면 빈 문자열.
+- 영향 분석 `POST …/issues/{id}/impacts` → `{ impactAnalysisId, issueId, asOf, drivers[], expectedEffect, verificationMetricCode, businessImpact: "HYPOTHESIS", comparison{ complainants{count, valueRunId, segmentShares, observedValueSum, observedValueMedian}, exposed{…}, window{from, to}, fixedNote } }`. 노출 고객군 기간은 유효 근거 원천 발생 시각의 처음~끝(D41·AC-VOC-13).
+- 제안(작성·개정·승인 요청·결정) → `{ proposalId, issueId, status, supersedesProposalId, approvalRequested, revisionId, revisionCount, problem, ltvDrivers, businessImpactHypothesis, metricCode, impactAnalysisId, actionId }`. 과제 `GET /api/console/improvement-actions/{id}`, `POST …/{id}/status { status, reason }` → `{ actionId, proposalId, status, ownerId, primaryTarget, secondaryTargets, metricCode, periodDays, measureFrom }`.
+- 전달 `POST …/proposals/{id}/report-deliveries` → `{ proposalId, deliveries[{deliveryId, target, format}] }`. 전달함 `GET /api/console/report-inbox?target=` → `{ target, items[{deliveryId, proposalId, revisionId, format, deliveredAt, problem}] }`. 검수 단계 `GET·POST /api/console/settings/report-review-stage` → `{ stage, thresholds }`, 변경 요청 `{ stage, reason }`.
+- 근거 자료 `POST /api/console/evidence-items`·`GET …/evidence-items` → `{ evidenceId, type, title, url, collectedAt, publishedAt, publishedAtUnknown, claim, applicability, similarities, differences, sideEffects, limitations }`(요청 형식은 10.8.4).
+
 ### 10.3 Java → Python
 
 | 경로 | 내용 |
@@ -705,6 +715,8 @@ SubjectType → Attribute
 | 개선 보고서 읽기·전달함 (D56) | ○ | ○ | ○ | × |
 | 개선 보고서 전달 (D56) | ○ | ○ | 설정 시 | × |
 
+단계 3~5b 구현은 이 표를 따른다. 근거 자료 목록 읽기는 조직 구성원 전원이다. 승인 요청은 CS/CX 관리자·기획자만, 개선 보고서 전달의 기획자 "설정 시"는 `planner_can_approve_improvements`로 판단한다(2026-10-15 사용자 승인).
+
 ### 10.5 데이터 (마이그레이션 V15~V20)
 
 공통: 새 최상위 테이블은 `organization_id … REFERENCES organizations(id)`와 (id, organization_id) 복합 외래 키를 둔다. "추가만"은 UPDATE·DELETE 트리거로 막는다(TRUNCATE는 시험 전용). 분석 입력 테이블은 모두 `created_at`(기록 시점, D8)을 둔다. 컬럼 단위 정의는 마이그레이션 파일이 기준이고, 여기에는 계약에 걸리는 테이블만 적는다.
@@ -713,7 +725,7 @@ SubjectType → Attribute
 |---|---|
 | V15 | `organization_members.role`에 `CX_MANAGER`·`PLANNER`. `organization_settings`에 `planner_can_approve_improvements`·`analysis_as_of_default`·`synthetic_world`(10.8.1). `products`(sku 유일). `orders`에 `ordered_at`·`canceled_at`·`source_system`·`source_order_id`(원천 있을 때 유일), `order_items`에 `product_id`·`unit_cost`, `fulfillments`에 `delivered_at`, `order_returns`에 `reason_code`·`refund_amount`·`return_product_id`. `product_reviews`(원천 ID 유일). `source_customer_records`(변경 금지; 가린 이름·이메일 해시·가린 이메일·전화 해시·가린 전화·`hash_key_version`). `identity_links`(추가만) + `identity_link_candidates`. `identity_ambiguous_identifiers`(추가만). `customer_aliases`(추가만, 최신 행이 현재). `cdp_ingestion_runs`(원천·`batch_key` 유일). **기존 MVP 1 행 채우기:** `ordered_at` = 그 주문의 가장 이른 감사 기록 시각(없으면 `updated_at`), `CANCELED` 주문의 `canceled_at` = 취소 성공 감사 기록 시각(없으면 `updated_at`), `DELIVERED` 배송의 `delivered_at` = `fulfillments.updated_at`. 추정으로 채운 열은 `*_estimated = true`와 채운 건수를 마이그레이션 기록에 남긴다. MVP 1 테이블을 바꾸는 변경이라 적용 전 사용자 승인이 필요하다 |
 | V16 | `voc_sources`에 `product_id`·`source_customer_record_id`·`contact_reason_kind`·`contact_reason_code`(변경 금지 트리거 갱신, 백필 없음). `voc_observation_axes`(추가만; 여정·심각도·사전 일치 표현·AI 제안 심각도·파생 버전). `voc_classifications`에 `ai_severity`. `classification_corrections`에 `REGRADE`와 이전·새 심각도·여정 단계. `voc_safety_flags`(추가만). 조회 뷰 `voc_source_context`. `customer_summary_runs`(추가만, D59) |
-| V17 | `organization_settings`에 Issue 규칙 설정(D29). `issue_detection_runs`, `issues` + `issue_status_history`(열린 Issue 키 유일, 상태 전이 트리거), `issue_detection_hits`, `issue_observation_links`(추가만), `comments`(추가만) |
+| V17 | `organization_settings`에 Issue 규칙 설정(D29): `issue_window_days`(28)·`issue_product_repeat_days`(56)·`issue_repeat_sources`(5)·`issue_repeat_customers`(3)·`issue_baseline_weeks`(26)·`issue_baseline_probability`(0.001)·`issue_surge_days`(7)·`issue_surge_sources`(4)·`issue_surge_customers`(3)·`issue_surge_multiplier`(2.0)·`issue_surge_compare_weeks`(8)·`issue_high_sources`(2)·`issue_critical_sources`(1)(2026-10-15 사용자 승인). `issue_detection_runs`, `issues` + `issue_status_history`(열린 Issue 키 유일, 상태 전이 트리거), `issue_detection_hits`, `issue_observation_links`(추가만), `comments`(추가만) |
 | V18 | `customer_value_runs`, `customer_value_snapshots`, `segment_memberships`. 예측·검증용 기간 비교 테이블은 보류(ADR-053) |
 | V19 | `issue_value_impacts`(추가만), `improvement_draft_runs`, `improvement_proposals`(상태 전이 트리거) + `improvement_proposal_revisions`(추가만) + `proposal_revision_citations`, `improvement_actions` + 이력, `improvement_outcomes`. `comments`에 `proposal_id`·`action_id`·`on_behalf_of_target`(10.8.4). `improvement_proposal_revisions.impact_analysis_id`, `improvement_proposals.supersedes_proposal_id`(10.8.4). `organization_settings`에 `outcome_maturation_days`(기본 30)·`feedback_target_recipients`·`report_review_stage`·`report_review_thresholds`. `improvement_report_deliveries`(추가만, D56), `report_review_stage_changes`(추가만, D57) |
 | V20 | `evidence_items`(추가만; 외부 유형의 같은 점·다른 점·부작용·한계 4칸과 각 확인 상태, 10.8.4) + `evidence_links`, `evaluation_case_candidates` + 결정 행, `evaluation_dataset_versions`·`evaluation_dataset_items` |
@@ -777,6 +789,14 @@ SubjectType → Attribute
 | 세그먼트 | `HIGH_VALUE`·`AT_RISK`·`NEW`·`REGULAR` |
 | 가치 버전 | `value-v1`, 세그먼트 `segment-v1`. 예측 모델 `rfm-cell-v1`과 단순 기준선 3종은 시험 코드에만 둔다(ADR-053 보류) |
 | 개선 보고서 전달 형식 | `IN_APP`·`EXPORT`(D56) |
+| Issue 제목 | `{상품 이름 또는 대상} · {속성} {규칙들}`, 자동 제목이며 사람이 고치지 않음(2026-10-15 사용자 승인) |
+| 평소 대비 기준(D29) | λ = 직전 26주 원천 수 ÷ 182일 × 28일, 기준 = P(X ≥ k) ≤ 0.001인 가장 작은 k(하한 5). REPEAT 상품 무관 키에 쓴다(2026-10-15 사용자 승인) |
+| 올린 심각도(D29) | 현재 심각도가 `HIGH` 이상이고 속성 기본 심각도(부정 의견에만)보다 높은 조각. HIGH_SEVERITY 규칙이 센다(2026-10-15 사용자 승인) |
+| 원가 없음(D35) | 품목 원가가 하나라도 비었거나 품목이 없는 취소 아닌 주문. `costMissingOrders`로 센다(2026-10-15 사용자 승인) |
+| HIGH_VALUE 상위 20%(D39) | 최근 12개월 주문이 있는 고객 수 × 0.2 올림, 그 순위 값 이상(동점 포함), 공헌이익 0 이하는 제외(2026-10-15 사용자 승인) |
+| RFM 점수 방향(D36) | R은 경과일이 짧을수록 높은 점수(경과일에 음수를 붙여 순위), F·M은 클수록 높은 점수. 공식 1 + ⌊5 × (RANK − 1) / n⌋ 그대로(2026-10-15 사용자 승인) |
+| 고객 가치 12개월 기준 | asOf에서 UTC 달력 12개월 전 초과, 주문 시각 기준. D40 VIP 기준과 같은 방식(2026-10-15 사용자 승인) |
+| 반영 대상 | `PRODUCT`·`LOGISTICS`·`SERVICE_PROCESS`·`SUPPORT_POLICY`·`AI_EVALUATION`(DOMAIN 반영 대상 목록의 코드 값)(2026-10-15 사용자 승인) |
 
 ### 10.7 고객 누적 요약, 개선 보고서, 검수 단계
 
@@ -793,7 +813,7 @@ SubjectType → Attribute
 #### 개선 보고서와 전달 (D56)
 
 - 보고서는 승인된 개선 제안의 최신 개정판(문제점·근거 원문 발췌·영향 고객군·원인 가설·해결안·LTV 영향 요소·검증 지표)과 인용한 근거 자료를 읽기 화면으로 조립한 것이며 새 원장은 없다.
-- 받는 쪽은 반영 대상별 조직 설정 `feedback_target_recipients`(반영 대상 → 받는 부서 이름·담당자)로 정한다.
+- 받는 쪽은 반영 대상별 조직 설정 `feedback_target_recipients`(반영 대상 → 받는 부서 이름·담당자)로 정한다. 전달 때 그 대상의 받는 쪽 정보를 전달 행에 복사해 둔다(2026-10-15 사용자 승인).
 - 전달은 승인 뒤에만 한다(아니면 409 `REPORT_NOT_APPROVED`). `improvement_report_deliveries`(추가만)에 제안 개정판·반영 대상·받는 쪽·전달자·전달 시각·형식(`IN_APP`·`EXPORT`)을 한 줄씩 남긴다. 외부 메일·메신저 발송은 범위 밖이다. 내려받기는 인쇄용 화면(`?view=print`)에서 브라우저 "PDF로 저장"으로 하고, `EXPORT`는 "내보내기용 보고서를 제공했다"는 기록이다(10.8.4 P1).
 - 승인 뒤 근거가 교정되면 보고서의 당시 인용은 유지하고 `correctedAfterApproval`로 "이후 교정됨"을 표시한다. 승인·과제 상태는 자동으로 바꾸지 않는다(10.8.4 P7). 보고서의 비교 정보 항목은 "비교 정보와 해석 한계"로 부르고 고정 문구를 붙인다(P2).
 - 결과 측정이 끝나면 같은 받는 쪽에 결과 보고(기준 값·결과 값·한계)를 같은 방식으로 전달한다.
@@ -903,7 +923,7 @@ SubjectType → Attribute
 | 경로·테이블 | 추가 | 규칙 |
 |---|---|---|
 | `POST /api/console/comments` | `onBehalfOfTarget?`(반영 대상 코드) | P4. 값이 있으면 받는 쪽(`feedback_target_recipients`의 그 대상) 대신 기록한 댓글. 화면은 "{받는 부서} 대신 기록"으로 표시. `comments.on_behalf_of_target`(V19) |
-| `POST /api/console/evidence-items`, `POST /ai/improvements/proposals`의 `evidence[]` | `similarities`·`differences`·`sideEffects`·`limitations` 각 `{ text, status: UNVERIFIED|VERIFIED }` | P5. 외부 유형(`OFFICIAL_SOURCE`·`BENCHMARK`·`SIMILAR_CASE`·`VENDOR_CASE`)은 4칸 모두 필수이되 `text`는 비울 수 있고 비면 `UNVERIFIED`. AI 초안 요청에 그대로 넘기고 프롬프트는 "미확인 칸은 추측해 채우지 않는다". `evidence_items` 8칸(V20) |
+| `POST /api/console/evidence-items`, `POST /ai/improvements/proposals`의 `evidence[]` | `similarities`·`differences`·`sideEffects`·`limitations` 각 `{ text, status: UNVERIFIED|VERIFIED }` | P5. 외부 유형(`OFFICIAL_SOURCE`·`BENCHMARK`·`SIMILAR_CASE`·`VENDOR_CASE`)은 4칸 모두 필수이되 `text`는 비울 수 있고 비면 `UNVERIFIED`. AI 초안 요청에 그대로 넘기고 프롬프트는 "미확인 칸은 추측해 채우지 않는다". `evidence_items` 8칸(V20) 등록 요청은 `{ type, title, url, collectedAt, publishedAt?, publishedAtUnknown?, claim, applicability, similarities{text, status?}, differences, sideEffects, limitations }`이고, 빈 `text`는 `status`와 관계없이 `UNVERIFIED`로 저장한다(2026-10-15 사용자 승인) |
 | `POST /api/console/proposals/{id}/revisions` | `impactAnalysisId`(필수) | U3. 같은 조직·같은 Issue의 `issue_value_impacts` 행이 아니면 409 `IMPACT_ANALYSIS_MISMATCH`. `improvement_proposal_revisions.impact_analysis_id`(V19) |
 | `POST /api/console/issues/{id}/proposals` | `supersedesProposalId?` | U4. 같은 Issue의 `REJECTED` 제안이 아니면 409 `SUPERSEDED_PROPOSAL_MISMATCH`. 반려 제안의 상태는 바꾸지 않는다. `improvement_proposals.supersedes_proposal_id`(V19) |
 | `GET /api/console/proposals/{id}/report` | `impactAnalysis{ id, asOf, newerExists }`, `excerpts[].correctedAfterApproval`, `comparison{ complainants, exposed, fixedNote }`, `syntheticData` | U3·P7·P2·P8. `fixedNote`는 고정 문구 "불량률 아님 · 손실액 아님 · 의견 없는 고객의 경험은 알 수 없음". `?view=print`는 같은 응답에 인쇄용 화면 표시만 더한다(P1, 가림·권한 동일) |
@@ -930,9 +950,17 @@ SubjectType → Attribute
 | `QUERY_REQUIRED` | 400 | 10.8.3 기준 고객 검색 | 검색어 입력 |
 | `AS_OF_REQUIRED`, `INVALID_AS_OF`, `AS_OF_IN_FUTURE` | 400 | 10.7 `POST …/summary-runs` (asOf 없음·형식 오류·지금보다 늦음) | asOf 수정 |
 | `VOC_SAFETY_FLAG_DECIDED` | 409 | 안전 표현 결정(9.1 확장) | 목록 새로 고침 |
+| `AS_OF_REQUIRED`, `INVALID_AS_OF`, `AS_OF_IN_FUTURE` | 400 | 탐지·고객 가치 실행·영향 분석·제안 결정의 asOf (10.2) | asOf 수정 |
+| `INVALID_STATUS_TRANSITION` | 409 | Issue 결정·과제 상태 | 목록 새로 고침 |
+| `INVALID_DECIDED_AS_OF` | 400 | Issue 결정(마지막 근거 발생 시각 이전) | 결정 기준 시각 수정 |
+| `INVALID_DECISION`, `REASON_REQUIRED` | 400 | Issue 결정(반려·종결 사유 필수, 확정은 선택)·제안 결정 | 요청 수정 |
+| `ISSUE_NOT_CONFIRMED`, `PROPOSAL_NOT_DRAFT` | 409 | 제안 작성·개정·승인 요청·결정 | 상태 확인 |
+| `OUTCOME_REQUIRED` | 409 | 과제를 결과 기록 없이 완료 | 결과 기록 뒤 완료 |
+| `INVALID_LTV_DRIVER`, `INVALID_METRIC_CODE`, `INVALID_TARGET`, `INVALID_PERIOD`, `INVALID_MEASURE_FROM`, `INVALID_OWNER`, `INVALID_FORMAT`, `INVALID_STAGE`, `PROPOSAL_FIELDS_REQUIRED`, `APPROVAL_FIELDS_REQUIRED`, `IMPACT_ANALYSIS_REQUIRED`, `EXPECTED_EFFECT_REQUIRED` | 400 | 단계 5a 영향 분석·제안·승인·전달·검수 단계 | 요청 수정 |
+| `EVIDENCE_FIELD_REQUIRED`, `EVIDENCE_TYPE_NOT_AVAILABLE`, `INVALID_STATUS`, `INVALID_DATE` | 400 | 근거 자료 등록(내부 3유형은 아직 받지 않음) | 요청 수정 |
 | `SURFACE_MISMATCH` | 403 | ADR-055 화면 신원 혼용(고객 경로에 작업자 신원, 콘솔 경로에 고객 신원) | 맞는 화면에서 다시 |
 
-본문 형식은 기존 `{ code, message }`(`ApiExceptionHandler`)다. `INGESTION_BATCH_DUPLICATE`·`IDENTITY_RECORD_NOT_PENDING`·`REGRADE_NOT_ALLOWED`·`ISSUE_HAS_NO_EVIDENCE`·`REPORT_NOT_APPROVED`는 설계 v6에 409로만 있던 것에 이번에 이름을 붙였다. 표의 400·403 행과 `VOC_SAFETY_FLAG_DECIDED`는 구현 단계 1·2에서 정해 2026-10-14 사용자 승인으로 옮겼다(10.8.6).
+본문 형식은 기존 `{ code, message }`(`ApiExceptionHandler`)다. `INGESTION_BATCH_DUPLICATE`·`IDENTITY_RECORD_NOT_PENDING`·`REGRADE_NOT_ALLOWED`·`ISSUE_HAS_NO_EVIDENCE`·`REPORT_NOT_APPROVED`는 설계 v6에 409로만 있던 것에 이번에 이름을 붙였다. 표의 400·403 행과 `VOC_SAFETY_FLAG_DECIDED`는 구현 단계 1·2에서 정해 2026-10-14 사용자 승인으로 옮겼다(10.8.6). 단계 3~5b에서 정한 행은 2026-10-15 사용자 승인으로 옮겼다(10.8.7~10.8.10).
 
 #### 10.8.6 구현에서 정한 공유 값 (확정(2026-10-14 사용자 승인))
 
@@ -952,62 +980,32 @@ SubjectType → Attribute
 - 화면 신원 혼용 `SURFACE_MISMATCH` → 10.8.5
 - VIP 기준의 완료 주문·순결제액 해석 → 10.8.3 Customer 360
 
-#### 10.8.7 단계 3에서 구현으로 정한 값 (구현에서 정함, 사용자 승인 대기)
+#### 10.8.7 단계 3에서 구현으로 정한 값 (확정(2026-10-15 사용자 승인))
 
-> **상태: 구현에서 정함, 사용자 승인 대기.** 구현 단계 3(V17, 2026-10-14, ADR-056)에서 설계 v6·10.2에 이름이나 형식이 없어 정한 값이다. 확정 계약이 아니다.
+- 탐지 응답·`previewReason`, Issue 응답 → 10.2 "단계 3~5b 응답 형식"
+- 규칙 이름 → 10.6.3 Issue 규칙(이미 있음)
+- Issue 제목, 평소 대비 기준, 올린 심각도 → 10.6.3
+- 결정 오류 `INVALID_STATUS_TRANSITION`·`INVALID_DECIDED_AS_OF`·`INVALID_DECISION`·`REASON_REQUIRED` → 10.8.5
+- 탐지 요청 오류 `AS_OF_REQUIRED`·`INVALID_AS_OF`·`AS_OF_IN_FUTURE` → 10.8.5
+- 규칙 설정 열과 기본값 → 10.5 V17 행
 
-| 구분 | 값 | 어디서 | 뜻·이유 |
-|---|---|---|---|
-| 탐지 응답 | `{ asOf, preview, previewReason?, runId, items[{ subjectType, attribute, productId, rules[], sourceCount, customerCount, issueId?, created? }] }`, `previewReason: AS_OF_BEFORE_LAST_SAVED` | `POST /api/console/issues/detections` | 저장한 실행이면 `issueId`·`created`(새 Issue인지)를 싣는다 |
-| 규칙 이름 | `REPEAT`, `SURGE`, `HIGH_SEVERITY` | `issues.rules`, 탐지 응답 | D29의 세 규칙 |
-| Issue 응답 | `{ issueId, title, status, subjectType, attribute, productId, sourceCount, customerCount, sourceBreakdown, validEvidenceCount, hasNoEvidence }` | `GET /api/console/issues`, `GET …/{id}`, 결정 응답 | D32 지표 중 원천 수·기준 고객 수·원천 유형별 수만. `hasNoEvidence`는 D31 "근거 없음" 표시 |
-| 제목 | `{상품 이름 또는 대상} · {속성} {규칙들}` | `issues.title` | 사람이 고칠 수 없는 자동 제목 |
-| 결정 오류 | 409 `INVALID_STATUS_TRANSITION`, 400 `INVALID_DECIDED_AS_OF`(마지막 근거 발생 시각 이전), 400 `INVALID_DECISION`, 400 `REASON_REQUIRED`(반려·종결) | `POST …/issues/{id}/decision` | 확정에는 사유 선택 |
-| 탐지 요청 오류 | 400 `AS_OF_REQUIRED`·`INVALID_AS_OF`·`AS_OF_IN_FUTURE` | `POST …/detections` | 10.8.5의 요약 요청과 같은 이름 |
-| 규칙 설정 열 | `organization_settings.issue_window_days`(28)·`issue_product_repeat_days`(56)·`issue_repeat_sources`(5)·`issue_repeat_customers`(3)·`issue_baseline_weeks`(26)·`issue_baseline_probability`(0.001)·`issue_surge_days`(7)·`issue_surge_sources`(4)·`issue_surge_customers`(3)·`issue_surge_multiplier`(2.0)·`issue_surge_compare_weeks`(8)·`issue_high_sources`(2)·`issue_critical_sources`(1) | V17 | D29 기본값 |
-| 평소 대비 기준 | λ = 직전 26주 원천 수 ÷ 182일 × 28일, 기준 = P(X ≥ k) ≤ 0.001인 가장 작은 k(하한 5) | REPEAT 상품 무관 키 | D29 "0.1% 이하 확률" 해석. 설계 예(평소 1.5건 → 7건) 시험 |
-| 올린 심각도 | 현재 심각도가 HIGH 이상이고 속성 기본 심각도(부정 의견에만)보다 높은 조각 | HIGH_SEVERITY | D29 "속성 기본값만으로는 세지 않음"의 판정 |
+#### 10.8.8 단계 4에서 구현으로 정한 값 (확정(2026-10-15 사용자 승인))
 
+- 실행·재계산·최근 결과·고객별 값 응답 → 10.2 "단계 3~5b 응답 형식"
+- 원가 없음, HIGH_VALUE 상위 20%, RFM 점수 방향, 12개월 기준 → 10.6.3
+- 권한 → 10.4 표 그대로
 
-#### 10.8.8 단계 4에서 구현으로 정한 값 (구현에서 정함, 사용자 승인 대기)
+#### 10.8.9 단계 5a에서 구현으로 정한 값 (확정(2026-10-15 사용자 승인))
 
-> **상태: 구현에서 정함, 사용자 승인 대기.** 구현 단계 4(V18, 2026-10-14)에서 설계 v6 D35·D36·D39·10.2에 이름이나 형식이 없어 정한 값이다. 확정 계약이 아니다.
+- 영향 분석·제안·과제·전달·전달함·검수 단계 응답 → 10.2 "단계 3~5b 응답 형식"
+- 오류 → 10.8.5
+- 반영 대상 값 → 10.6.3
+- 받는 쪽 정보 복사 → 10.7 개선 보고서와 전달
+- 권한 → 10.4 표와 그 아래 문장. 승인 요청(팀장 제외)과 보고서 전달(기획자는 설정 시)은 10.4에 맞춰 코드를 고침
 
-| 구분 | 값 | 어디서 | 뜻·이유 |
-|---|---|---|---|
-| 실행 응답 | `{ runId, asOf, inputFrom, valueVersion: "value-v1", segmentVersion: "segment-v1", customerCount, costMissingOrders, inputFingerprint }` | `POST /api/console/customer-values/runs` | 버전 이름은 D35·D39 이름 그대로 |
-| 재계산 응답 | 실행 응답 + `{ recalculatedFrom, sameAsOriginal, inputChanged }` | `POST …/runs/{id}/recalculations` | AC-VOC-22: 같은 asOf·입력 시작·버전으로 다시 계산해 새 실행으로 남기고, 값 일치와 원장 변경(입력 지문 SHA-256)을 따로 알림 |
-| 최근 결과 | `{ lastRun{runId, asOf, createdAt}, result{state: NONE\|HAS_RESULT, customerCount, costMissingOrders, valueVersion, segmentVersion, segments{세그먼트: 고객 수}} }` | `GET …/runs/latest` | 10.8.1 형식에 맞춤 |
-| 고객별 값 | `items[{ customerId, revenue, cost, contribution, contribution12m, completedOrders, costMissingOrders, rfm{recencyDays, frequency, monetary, r, f, m}, segments[] }]`, 공헌이익 내림차순 | `GET …/runs/{id}/snapshots` | RFM 대상이 아니면 빈 문자열 |
-| 원가 없음 | 품목 원가가 하나라도 비었거나 품목이 없는 취소 아닌 주문 | `costMissingOrders` | D35 "원가 없는 주문은 원가 0 + 건수" |
-| HIGH_VALUE 상위 20% | 최근 12개월 주문이 있는 고객 수 × 0.2 올림, 그 순위 값 이상(동점 포함), 공헌이익 0 이하는 제외 | segment-v1 | D39 "상위 20%"의 경계 해석 |
-| RFM 점수 방향 | R은 경과일이 짧을수록 높은 점수(경과일에 음수를 붙여 순위), F·M은 클수록 높은 점수 | D36 | 공식 1 + ⌊5 × (RANK − 1) / n⌋ 그대로 |
-| 12개월 기준 | asOf에서 UTC 달력 12개월 전 초과, 주문 시각 기준 | RFM·공헌이익 12개월 | D40 VIP 기준과 같은 방식 |
-| 권한 | 실행·재계산 ADMIN·MANAGER, 읽기 ADMIN·MANAGER·CX_MANAGER·PLANNER(AGENT 403) | 10.4 표 그대로 | — |
+#### 10.8.10 단계 5b에서 구현으로 정한 값 (확정(2026-10-15 사용자 승인))
 
-#### 10.8.9 단계 5a에서 구현으로 정한 값 (구현에서 정함, 사용자 승인 대기)
-
-> **상태: 구현에서 정함, 사용자 승인 대기.** 구현 단계 5a 일부(V19, 2026-10-15)에서 설계 v6·10.2·10.7·10.8.4에 이름이나 형식이 없어 정한 값이다. 확정 계약이 아니다.
-
-| 구분 | 값 | 어디서 | 뜻·이유 |
-|---|---|---|---|
-| 영향 분석 응답 | `{ impactAnalysisId, issueId, asOf, drivers[], expectedEffect, verificationMetricCode, businessImpact: "HYPOTHESIS", comparison{ complainants{count, valueRunId, segmentShares, observedValueSum, observedValueMedian}, exposed{…}, window{from,to}, fixedNote } }` | `POST /api/console/issues/{id}/impacts` | D41·AC-VOC-13. 노출 고객군 기간은 유효 근거 원천 발생 시각의 처음~끝 |
-| 제안 응답 | `{ proposalId, issueId, status, supersedesProposalId, approvalRequested, revisionId, revisionCount, problem, ltvDrivers, businessImpactHypothesis, metricCode, impactAnalysisId, actionId }` | 제안·개정판·승인 요청·결정 | — |
-| 과제 응답 | `{ actionId, proposalId, status, ownerId, primaryTarget, secondaryTargets, metricCode, periodDays, measureFrom }` | `GET /api/console/improvement-actions/{id}`, `POST …/{id}/status` | — |
-| 오류 | 409 `ISSUE_NOT_CONFIRMED`, 409 `PROPOSAL_NOT_DRAFT`, 409 `OUTCOME_REQUIRED`(결과 기록 없이 완료), 409 `INVALID_STATUS_TRANSITION`, 400 `INVALID_LTV_DRIVER`·`INVALID_METRIC_CODE`·`INVALID_TARGET`·`INVALID_PERIOD`·`INVALID_MEASURE_FROM`·`INVALID_OWNER`·`INVALID_FORMAT`·`INVALID_STAGE`·`PROPOSAL_FIELDS_REQUIRED`·`APPROVAL_FIELDS_REQUIRED`·`IMPACT_ANALYSIS_REQUIRED`·`EXPECTED_EFFECT_REQUIRED` | 단계 5a API | 10.8.5에 없는 이름 |
-| 반영 대상 값 | `PRODUCT`·`LOGISTICS`·`SERVICE_PROCESS`·`SUPPORT_POLICY`·`AI_EVALUATION` | 과제·전달 | DOMAIN의 반영 대상 목록을 코드 값으로 |
-| 전달 응답·전달함 | `{ proposalId, deliveries[{deliveryId, target, format}] }`, `GET /api/console/report-inbox?target=` → `{ target, items[{deliveryId, proposalId, revisionId, format, deliveredAt, problem}] }` | D56 | 받는 쪽 정보는 `feedback_target_recipients[target]`을 전달 행에 복사 |
-| 검수 단계 응답 | `{ stage, thresholds }`, 변경 요청 `{ stage, reason }` | `GET·POST /api/console/settings/report-review-stage` | D57 |
-| 권한 | 영향 분석·제안·개정·승인 요청: 상담사 제외 전원, 결정: 팀장(설정 시 기획자), 과제 전이: 팀장·담당자, 전달: 팀장·CS/CX 관리자·기획자, 검수 단계 변경: 팀장 | 단계 5a | 10.4 표 해석 |
-
-#### 10.8.10 단계 5b에서 구현으로 정한 값 (구현에서 정함, 사용자 승인 대기)
-
-> **상태: 구현에서 정함, 사용자 승인 대기.** 구현 단계 5b 일부(V20, 2026-10-15)에서 정한 값이다. 확정 계약이 아니다.
-
-| 구분 | 값 | 어디서 | 뜻·이유 |
-|---|---|---|---|
-| 등록 요청 | `{ type, title, url, collectedAt, publishedAt? , publishedAtUnknown?, claim, applicability, similarities{text,status?}, differences{…}, sideEffects{…}, limitations{…} }` | `POST /api/console/evidence-items` | D50·P5. 빈 `text`는 `status`와 관계없이 `UNVERIFIED`로 저장 |
-| 응답 | `{ evidenceId, type, title, url, collectedAt, publishedAt, publishedAtUnknown, claim, applicability, similarities, differences, sideEffects, limitations }` | 등록·`GET …/evidence-items` | — |
-| 오류 | 400 `EVIDENCE_FIELD_REQUIRED`, 400 `EVIDENCE_TYPE_NOT_AVAILABLE`(내부 3유형은 아직 받지 않음), 400 `INVALID_STATUS`, 400 `INVALID_DATE` | 위 | — |
-| 권한 | 등록: 상담사 제외, 목록: 조직 구성원 | 위 | 10.4 해석 |
-
+- 등록 요청 형식과 빈 글의 확인 상태 → 10.8.4 근거 자료 행
+- 응답 → 10.2 "단계 3~5b 응답 형식"
+- 오류 → 10.8.5
+- 권한 → 10.4 표와 그 아래 문장

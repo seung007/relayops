@@ -179,7 +179,8 @@ public class ImprovementService {
 
     public Map<String, Object> requestApproval(long org, long actorId, long proposalId) {
         Actor actor = member(org, actorId);
-        if (actor.role() == Actor.Role.AGENT) deny("상담사는 승인 요청을 할 수 없습니다.");
+        // 10.4: 승인 요청은 CS/CX 관리자·기획자(결정하는 팀장은 요청하지 않음)
+        if (!(actor.role() == Actor.Role.CX_MANAGER || actor.role() == Actor.Role.PLANNER)) deny("승인 요청은 CS/CX 관리자·기획자가 합니다.");
         return tx.execute(s -> {
             Map<String, Object> p = proposalRow(org, proposalId);
             if (!"DRAFT".equals(p.get("status"))) conflict("PROPOSAL_NOT_DRAFT", "결정된 제안입니다.");
@@ -281,7 +282,10 @@ public class ImprovementService {
 
     public Map<String, Object> deliver(long org, long actorId, long proposalId, List<String> targets, String format) {
         Actor actor = member(org, actorId);
-        if (!(actor.isManager() || actor.role() == Actor.Role.CX_MANAGER || actor.role() == Actor.Role.PLANNER)) deny("보고서 전달 권한이 없습니다.");
+        Boolean plannerCan = db.queryForObject("SELECT planner_can_approve_improvements FROM organization_settings WHERE organization_id=?", Boolean.class, org);
+        // 10.4: 전달은 팀장·CS/CX 관리자, 기획자는 설정 시만
+        if (!(actor.isManager() || actor.role() == Actor.Role.CX_MANAGER
+                || (actor.role() == Actor.Role.PLANNER && Boolean.TRUE.equals(plannerCan)))) deny("보고서 전달 권한이 없습니다.");
         if (!Set.of("IN_APP", "EXPORT").contains(format)) bad("INVALID_FORMAT", "format은 IN_APP·EXPORT입니다.");
         if (targets == null || targets.isEmpty() || !TARGETS.containsAll(targets)) bad("INVALID_TARGET", "반영 대상 값이 올바르지 않습니다.");
         return tx.execute(s -> {
