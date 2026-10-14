@@ -169,6 +169,9 @@ export type VocObservation = {
   origin: "AI" | "HUMAN"; spanStart: number; spanEnd: number; quote: string;
   current: VocLabels; original: VocLabels; dismissed: boolean; corrected: boolean;
   confidence?: number; reason?: string; occurredAt: string; createdAt: string; corrections?: VocCorrection[];
+  // 단계 2 파생 축(10.6). 사전 일치 표현은 심각도 하한의 근거
+  journeyStage?: string; severity?: string; dictionaryMatches?: string[]; aiSeverity?: string; productId?: number;
+  contactReason?: { kind: string; code: string } | null;
 };
 export type VocObservationPage = { items: VocObservation[]; total: number; page: number; size: number };
 export type VocRun = {
@@ -189,3 +192,44 @@ export type VocTaxonomyView = {
   polarities: Array<{ code: VocPolarity; name: string }>;
 };
 export type VocFilter = { subjectType?: string; polarity?: VocPolarity; origin?: "AI" | "HUMAN"; includeDismissed: boolean };
+
+// MVP 2~3 단계 1·2 (CONTRACTS 10.8.1·10.8.3·10.7)
+export type Page<T> = { items: T[]; total: number; page: number; size: number };
+export type LastRun = { id: number; status: "SUCCEEDED" | "FAILED"; asOf?: string; cutoff?: string; finishedAt?: string; failureReason?: string } | null;
+export type ResultState = { state: "HAS_RESULT" | "EMPTY" | "NONE"; runId?: number; asOf?: string };
+export type CustomerSearchItem = {
+  customerId: number; maskedName: string; lastOrderedAt?: string; redirectedFrom?: number;
+  sourceRefs: Array<{ sourceSystem: string; sourceCustomerId: string; recordKind: string }>;
+};
+export type SourceRecord = {
+  recordId: number; sourceSystem: string; sourceCustomerId: string; recordKind: string;
+  linkRule: string; linkStatus: "LINKED" | "REVIEW_REQUIRED"; linkEvidence?: string;
+};
+export type SummaryLine = { text: string; citations: string[] };
+export type CustomerSummary = Record<"situation" | "needs" | "problems" | "actions" | "outcomes", SummaryLine[]>;
+export type CustomerProfile = {
+  customer: { id: number; maskedName?: string; maskedEmail?: string; maskedPhone?: string };
+  redirectedFrom: number | null;
+  sourceRecords: SourceRecord[];
+  orders: Array<{ orderId: number; orderedAt: string; status: string; items: Array<{ productName: string; quantity: number }>; canceledAt?: string; return?: { requestedAt: string; reasonCode?: string; refundedAt?: string } | null }>;
+  cases: Array<{ caseId: number | null; sourceId?: number; openedAt?: string; closedAt?: string; csType?: string; resolution?: string; origin: "RELAYOPS" | "IMPORTED" }>;
+  vocSources: { count: number; byType: Record<string, number> };
+  value?: { latestSnapshot: unknown; segments: string[]; vipCriteriaMet: boolean };
+  issues: Array<{ issueId: number; title: string; status: string }>;
+  summary: { lastRun: LastRun; result: ResultState; inputChanged?: boolean };
+  syntheticData: boolean;
+};
+export type SummaryView = { customerId: number; lastRun: LastRun; result: ResultState; summary: CustomerSummary | null; inputChanged: boolean; inputCount: number; syntheticData: boolean };
+export type ReviewRecord = {
+  recordId: number; sourceSystem: string; sourceCustomerId: string; recordKind: string;
+  maskedName?: string; maskedEmail?: string; maskedPhone?: string; candidateCustomerIds: number[]; conflictReasons: string[];
+};
+export type ReviewGroup = { reviewGroupId: number; createdAt: string; status: "PENDING" | "DECIDED"; records: ReviewRecord[] };
+export type ReviewPage = Page<ReviewGroup> & { inputCount: number; lastRun: LastRun };
+export type IngestionRun = {
+  runId: number; sourceSystem: string; batchKey: string; receivedAt: string; requestedBy: number; status: string;
+  created: Record<string, number>; duplicates: Record<string, number>; rejectedCount?: number;
+  identity: { matched: number; newProfiles: number; reviewRequired: number };
+};
+export type SafetyFlag = { id: number; sourceId: number; sourceType: string; expression: string; spanStart: number; spanEnd: number; context: string; createdAt: string };
+export type MemberView = { id: number; displayName: string; role: string; availableForAssignment: boolean };

@@ -1,4 +1,5 @@
 import type {
+  CustomerProfile, CustomerSearchItem, IngestionRun, MemberView, Page, ReviewPage, SafetyFlag, SummaryView,
   ConsoleBootstrap, ConversationDetail, InquiryType, QueueKey, RejectionReasonCode,
   VocFilter, VocLabels, VocObservation, VocObservationPage, VocRun, VocSource, VocTaxonomyView,
 } from "./contracts";
@@ -68,4 +69,21 @@ export const api = {
     request<VocObservation>(`/console/voc/sources/${sourceId}/observations`, {
       method: "POST", headers: consoleHeaders(), body: JSON.stringify({ spanStart, spanEnd, ...labels, reason }),
     }),
+  // MVP 2~3 단계 1·2 (CONTRACTS 10.2)
+  members: () => request<MemberView[]>("/console/members", { headers: consoleHeaders() }),
+  customers: (q: string) => request<Page<CustomerSearchItem>>(`/console/customers?q=${encodeURIComponent(q)}`, { headers: consoleHeaders() }),
+  profile: (id: number) => request<CustomerProfile>(`/console/customers/${id}/profile`, { headers: consoleHeaders() }),
+  summary: (id: number) => request<SummaryView>(`/console/customers/${id}/summary`, { headers: consoleHeaders() }),
+  makeSummary: (id: number, asOf: string) => request<{ runId: number; status: string; failureReason?: string }>(`/console/customers/${id}/summary-runs`, {
+    method: "POST", headers: consoleHeaders(), body: JSON.stringify({ asOf }),
+  }),
+  identityReviews: (status: "PENDING" | "DECIDED") => request<ReviewPage>(`/console/identity/reviews?status=${status}&size=50`, { headers: consoleHeaders() }),
+  decideIdentity: (recordId: number, decision: "SAME_CUSTOMER" | "SEPARATE", targetCustomerId: number | undefined, reason: string) =>
+    request(`/console/identity/reviews/records/${recordId}/decision`, {
+      method: "POST", headers: consoleHeaders(), body: JSON.stringify({ decision, targetCustomerId, reason }),
+    }),
+  ingestions: () => request<Page<IngestionRun>>("/console/cdp/ingestions?size=50", { headers: consoleHeaders() }),
+  safetyFlags: () => request<SafetyFlag[]>("/console/voc/safety-flags", { headers: consoleHeaders() }),
+  decideSafety: (id: number, decision: "ADDED_OBSERVATION" | "NOT_A_SAFETY_ISSUE", reason: string) =>
+    request(`/console/voc/safety-flags/${id}/decision`, { method: "POST", headers: consoleHeaders(), body: JSON.stringify({ decision, reason }) }),
 };

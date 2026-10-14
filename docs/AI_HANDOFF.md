@@ -1,6 +1,6 @@
 # RelayOps AI 인수인계
 
-마지막 갱신: 2026-10-14 (MVP 2~3 구현: 단계 0 완료, 단계 1·2 API·DB 완료·화면 미구현. 작업 브랜치 `claude/exciting-mendel-08utyf`, main 미반영. 단계 3은 Gemini 측정 뒤 사용자 지시로 시작)
+마지막 갱신: 2026-10-14 (MVP 2~3 구현: 단계 0·1·2 완료. 작업 브랜치 `claude/exciting-mendel-08utyf`, main 미반영. 단계 3은 Gemini 측정 뒤 사용자 지시로 시작)
 현재 단계: **MVP 1 핵심 흐름 구현, 잔여 구현·검증 있음(답변 내용 검사 FR-106 부분 구현, 법정 판정의 Case 연결 미구현, ADR-052 기준 Gemini 재비교 전) + MVP 2 첫 조각(2-1) 구현 + MVP 2~3 설계 확정(ADR-053, 2026-10-12, 구현 없음). 다음은 MVP 2~3 구현 단계 1과 MVP 1의 ADR-052 구현이며 둘 다 사용자 지시 뒤 시작한다.**
 
 ## 구현 진행 기록 (작업 브랜치 `claude/exciting-mendel-08utyf`, 검토 전 main에 합치지 않음)
@@ -10,8 +10,8 @@
 | 단계 | 상태 | 실행한 시험 | 미실행 시험과 사유 | 건너뛴 기능 |
 |---|---|---|---|---|
 | 0 고객 화면 앱 분리 | 완료 | Java 전체 139건, 세 스택 API E2E 14개 + E2E-07·08, 고객 화면·콘솔 역할·고객 의견 브라우저 E2E, Python 38건, web·customer 타입 검사·빌드 (CHANGELOG) | 배포 이미지 실제 빌드(이 환경의 Docker 빌드는 프록시 인증서 문제로 과거 실패, CI Deploy에서 확인 필요) | 없음 |
-| 1 기반과 고객 연결 (V15) | API·DB 완료, 화면 미구현 | Java 전체 153건(CdpIntegrationTest 10·IdentityHasherTest 4 포함), 세 스택 API E2E 15개(CDP-01 포함)+E2E-07·08, 브라우저 E2E 3종, 데이터 있는 DB에 V15 적용·기존 행 채우기 확인 | 없음 | 콘솔 화면(Customer 360·식별 충돌 검토·수집 기록): 시간 배분상 단계 2 백엔드를 먼저 함. 합성 세계 생성기 `world:reset`: 단계 1 인수 조건에 없음 |
-| 2 원천 확장·분류 축·고객 누적 요약 (V16) | API·DB 완료, 화면 미구현 | Java 전체 161건(Stage2IntegrationTest 5·VocAxesTest 3 포함), Python 40건, 세 스택 API E2E 16개(CDP-01·02 포함)+E2E-07·08, 브라우저 E2E 3종, 데이터 있는 DB에 V16 적용·축 채움 확인 | 실제 Gemini(지시로 호출하지 않음) | 콘솔 화면(단계 1·2 공통): 시간 배분상 백엔드 먼저. Gemini 고객 누적 요약: Gemini를 쓰지 않는 범위라 Local Baseline만. 분류 요청 버전 v2 전환: 기존 정답셋·시험이 v1 기준이라 값은 같게 두고 버전 문자열만 남김 |
+| 1 기반과 고객 연결 (V15) | 완료(API·DB·콘솔 화면) | Java 전체 153건(CdpIntegrationTest 10·IdentityHasherTest 4 포함), 세 스택 API E2E 15개(CDP-01 포함)+E2E-07·08, 브라우저 E2E 3종, 데이터 있는 DB에 V15 적용·기존 행 채우기 확인 | 없음 | 합성 세계 생성기 `world:reset`(설계 v6 D6·D54): 단계 1 인수 조건에 없어 미루었음 |
+| 2 원천 확장·분류 축·고객 누적 요약 (V16) | 완료(API·DB·콘솔 화면, REGRADE 입력 UI 제외) | Java 전체 161건(Stage2IntegrationTest 5·VocAxesTest 3 포함), Python 40건, 세 스택 API E2E 16개(CDP-01·02 포함)+E2E-07·08, 브라우저 E2E 4종(새 고객 확인 화면 포함), 데이터 있는 DB에 V16 적용·축 채움 확인 | 실제 Gemini(지시로 호출하지 않음) | REGRADE 입력 UI(API는 있음). Gemini 고객 누적 요약: Gemini를 쓰지 않는 범위라 Local Baseline만. 분류 요청 버전 v2 전환: 기존 정답셋·시험이 v1 기준이라 값은 같게 두고 버전 문자열만 남김 |
 
 ## 0. 현재 상태
 
@@ -36,7 +36,7 @@
 
 ## 2. 다음 한 단계
 
-작업 브랜치 `claude/exciting-mendel-08utyf`의 단계 0~2(위 구현 진행 기록)를 사용자가 검토한다. 검토 전에는 main에 합치지 않는다. 그다음은 (1) 단계 1·2 콘솔 화면(Customer 360·식별 충돌 검토·수집 기록·축·REGRADE·안전 표현·고객 누적 요약 표시, 출력물 설계 기준) 또는 (2) Gemini 확인용 측정(M-41~M-46)이다. 단계 3(반복 문제)은 측정 뒤 사용자 지시로 시작한다(ADR-053). MVP 1의 ADR-052 구현도 사용자 지시 뒤 병행한다. 구현 기간에는 새 설계를 하지 않는다(WORK_METHOD 6단계).
+작업 브랜치 `claude/exciting-mendel-08utyf`의 단계 0~2(위 구현 진행 기록)를 사용자가 검토한다. 검토 전에는 main에 합치지 않는다. 그다음은 Gemini 확인용 측정(M-41~M-46)이다. 남은 작은 일: REGRADE 입력 UI, 상담 상세 업무 패널의 고객 누적 요약 표시, 합성 세계 생성기(`world:reset`). 단계 3(반복 문제)은 측정 뒤 사용자 지시로 시작한다(ADR-053). MVP 1의 ADR-052 구현도 사용자 지시 뒤 병행한다. 구현 기간에는 새 설계를 하지 않는다(WORK_METHOD 6단계).
 
 ## 3. 읽는 순서와 실행 환경
 

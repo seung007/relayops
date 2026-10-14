@@ -136,6 +136,7 @@ function ObservationCard({ item, selected, taxonomy, names, members, onPick, onC
   return <article className={`voc-card ${selected ? "selected" : ""} ${item.dismissed ? "dismissed" : ""}`} onClick={onPick}>
     <header><q>{item.quote}</q><span className="voc-badges">
       {item.origin === "HUMAN" && <i>사람 추가</i>}{item.corrected && !item.dismissed && <i>사람 교정</i>}{item.dismissed && <i>의견 아님</i>}
+      {item.severity && <i>심각도 {item.severity}</i>}{item.journeyStage && <i>여정 {item.journeyStage}</i>}{item.dictionaryMatches?.length ? <i>사전 일치 {item.dictionaryMatches.join("·")}</i> : null}
     </span></header>
     <LabelChips labels={item.current} names={names} />
     {item.corrected && <p className="voc-original">AI 원래 값: <LabelChips labels={item.original} names={names} /></p>}

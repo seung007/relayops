@@ -139,8 +139,8 @@ Node 열은 2026-09-03 감사와 2026-09-04 코드 확인을 합친 것이다. �
 
 | 구현 단계 | 이름 | FR | 상태 |
 |---|---|---|---|
-| 1 | 기반과 고객 식별 연결 (2-4) | FR-213~215, 역할·상품·주문 이력·분석 기준 시각 | 2026-10-14 API·DB 구현(작업 브랜치, main 미반영). V15, `cdp` 패키지, CONTRACTS 10.2 단계 1 행 API 전부. 콘솔 화면(Customer 360·식별 충돌 검토·수집 기록)은 미구현 |
-| 2 | 원천 확장과 나머지 분류 축 (2-3), 고객 누적 요약 | FR-201, FR-204 나머지, FR-205, FR-220 | 2026-10-14 API·DB 구현(작업 브랜치, main 미반영). V16, 원천 4종 수집, 파생 축·REGRADE·안전 표현 검토, 고객 누적 요약(Local Baseline `summary-rules-v1`). 콘솔 화면 미구현, Gemini 요약 미구현 |
+| 1 | 기반과 고객 식별 연결 (2-4) | FR-213~215, 역할·상품·주문 이력·분석 기준 시각 | 2026-10-14 API·DB 구현(작업 브랜치, main 미반영). V15, `cdp` 패키지, CONTRACTS 10.2 단계 1 행 API 전부. 콘솔 "고객 확인" 화면(고객 360·식별 충돌 검토·수집 기록) 구현 |
+| 2 | 원천 확장과 나머지 분류 축 (2-3), 고객 누적 요약 | FR-201, FR-204 나머지, FR-205, FR-220 | 2026-10-14 API·DB 구현(작업 브랜치, main 미반영). V16, 원천 4종 수집, 파생 축·REGRADE·안전 표현 검토, 고객 누적 요약(Local Baseline `summary-rules-v1`). 콘솔 화면은 안전 표현 검토·요약·축 표시까지(REGRADE 입력 UI와 상담 상세의 요약 표시는 없음), Gemini 요약 미구현 |
 | 3 | 반복 문제 후보와 검토 (2-2) | FR-206, FR-207 | 설계 확정(ADR-053), 미구현 |
 | 4 | 고객 가치 (MVP 3) | FR-216 (FR-217 보류) | 설계 확정(ADR-053), 미구현 |
 | 5a | 영향 분석·제안·승인·과제·결과·계보 (MVP 3) | FR-209~212, FR-219 | 설계 확정(ADR-053), 미구현 |
@@ -156,9 +156,9 @@ Node 열은 2026-09-03 감사와 2026-09-04 코드 확인을 합친 것이다. �
 | `FR-205` | 거래 맥락 연결 | 없음 | 부분 | 수집 원천은 고객·주문·상품·원천 레코드를 직접 저장, 2-1 원천은 `voc_source_context` 뷰로 단일 품목 주문의 상품을 계산(D19). 목록 조건 `sourceType`·`productId`·`severity`·`journeyStage` |
 | `FR-206` | Issue 후보 생성 | 없음 | 미착수 | 설계 확정(ADR-053), 미구현, 구현 단계 3 |
 | `FR-207` | Issue 사람 검토 | 없음 | 미착수 | 설계 확정(ADR-053), 미구현, 구현 단계 3 |
-| `FR-213` | 원천 고객 식별 연결 | 없음 | 부분 | 2026-10-14 구현(단계 1): `POST /api/console/cdp/ingestions`(상품·고객·주문·후기, 외부 상담 기록은 단계 2), 정규화·조직 키 HMAC 해시·가린 값만 저장(D4·D5), 검증 연결 → 이메일 → 전화, 새 프로필, RelayOps 고유 키 연결(D12), 조직 단위 advisory 잠금·종류/원천 ID 순 처리·같은 묶음 409(D13). `CdpIntegrationTest`·`IdentityHasherTest`. 화면 없음 |
-| `FR-214` | 식별 충돌 검토 | 없음 | 부분 | 반대 근거 (a)~(e), 검토 묶음·임시 프로필·후보, 레코드별 `SAME_CUSTOMER`(별칭만)·`SEPARATE`(모호 식별자 등록), 409 `IDENTITY_RECORD_NOT_PENDING`. `AC-VOC-05`(수용 위험 포함)·`20` 시험 통과. "서로 다른 검증 ID 둘 이상이 공유한 식별자"의 자동 모호 등록은 (c)로 검토에 보내는 데까지만. 결정 화면(되돌릴 수 없다는 경고 포함) 없음 |
-| `FR-215` | Customer 360 조회 | 없음 | 부분 | `GET /api/console/customers/{id}/profile`(별칭 → 기준 고객·`redirectedFrom`, 원천 레코드·연결 근거, 주문, Case, VOC 원천 수, 상담사 응답에 `value` 없음, 기획자 403). `vipCriteriaMet`은 `customers.tier`로 대신함(가치 스냅샷은 단계 4), `issues`는 빈 배열(단계 3), `summary`는 `NONE`(단계 2), Case `origin`은 `RELAYOPS`만(수집 상담 기록은 단계 2). 고객 검색 `GET …/customers`는 가린 이름·원천 ID·external_key 일치. 화면 없음 |
+| `FR-213` | 원천 고객 식별 연결 | 없음 | 부분 | 2026-10-14 구현(단계 1): `POST /api/console/cdp/ingestions`(상품·고객·주문·후기, 외부 상담 기록은 단계 2), 정규화·조직 키 HMAC 해시·가린 값만 저장(D4·D5), 검증 연결 → 이메일 → 전화, 새 프로필, RelayOps 고유 키 연결(D12), 조직 단위 advisory 잠금·종류/원천 ID 순 처리·같은 묶음 409(D13). `CdpIntegrationTest`·`IdentityHasherTest`. 수집 실행 화면은 없음(API·명령어), 수집 기록 화면 있음 |
+| `FR-214` | 식별 충돌 검토 | 없음 | 부분 | 반대 근거 (a)~(e), 검토 묶음·임시 프로필·후보, 레코드별 `SAME_CUSTOMER`(별칭만)·`SEPARATE`(모호 식별자 등록), 409 `IDENTITY_RECORD_NOT_PENDING`. `AC-VOC-05`(수용 위험 포함)·`20` 시험 통과. "서로 다른 검증 ID 둘 이상이 공유한 식별자"의 자동 모호 등록은 (c)로 검토에 보내는 데까지만. 콘솔 식별 충돌 검토 화면(되돌릴 수 없다는 경고 포함, `e2e-intel-ui.py`) |
+| `FR-215` | Customer 360 조회 | 없음 | 부분 | `GET /api/console/customers/{id}/profile`(별칭 → 기준 고객·`redirectedFrom`, 원천 레코드·연결 근거, 주문, Case, VOC 원천 수, 상담사 응답에 `value` 없음, 기획자 403). `vipCriteriaMet`은 `customers.tier`로 대신함(가치 스냅샷은 단계 4), `issues`는 빈 배열(단계 3), `summary`는 `NONE`(단계 2), Case `origin`은 `RELAYOPS`만(수집 상담 기록은 단계 2). 고객 검색 `GET …/customers`는 가린 이름·원천 ID·external_key 일치. 콘솔 고객 360 화면 |
 | `FR-220` | 고객 누적 요약 | 없음 | 부분 | `GET /api/console/customers/{id}/summary`·`POST …/summary-runs`, `customer_summary_runs`(추가만), 입력 밖·빈 인용 저장 거부, `inputChanged`, 기획자 403, 요청에 가치·세그먼트·VIP 없음, 경로·승인·법정·대화 패키지가 `summary`에 의존하지 않음(시험). Python `POST /ai/customers/summary` Local Baseline `summary-rules-v1`만. 인용 표기는 `case:{id}`·`source:{id}`로 정함(계약은 ID만 적음). Gemini 요약·상담 상세·Customer 360 화면 표시는 미구현 |
 
 ### 2-5. MVP 3 고객 가치·개선 관리 (FR-208 ~ FR-212, FR-216 ~ FR-219)
