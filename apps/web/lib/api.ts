@@ -87,7 +87,7 @@ export const api = {
       method: "POST", headers: consoleHeaders(), body: JSON.stringify({ decision, targetCustomerId, reason }),
     }),
   ingestions: () => request<Page<IngestionRun>>("/console/cdp/ingestions?size=50", { headers: consoleHeaders() }),
-  safetyFlags: () => request<SafetyFlag[]>("/console/voc/safety-flags", { headers: consoleHeaders() }),
+  safetyFlags: () => request<Page<SafetyFlag>>("/console/voc/safety-flags?size=200", { headers: consoleHeaders() }),
   decideSafety: (id: number, decision: "ADDED_OBSERVATION" | "NOT_A_SAFETY_ISSUE", reason: string) =>
     request(`/console/voc/safety-flags/${id}/decision`, { method: "POST", headers: consoleHeaders(), body: JSON.stringify({ decision, reason }) }),
 };

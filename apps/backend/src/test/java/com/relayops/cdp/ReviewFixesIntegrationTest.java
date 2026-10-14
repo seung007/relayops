@@ -155,4 +155,21 @@ class ReviewFixesIntegrationTest {
         assertThat(cases).hasSize(1);
         assertThat(cases.get(0).get("summary")).isEqualTo("이전 요약");
     }
+
+    /** 수정 2: 안전 표현 기록은 수집 때 생기고, 목록 조회는 쓰지 않으며 10.8.2 형식이다. */
+    @Test
+    void safetyFlagsAreRecordedAtIngestionAndListIsReadOnly() {
+        reviewSource("먹다가 이물질이 나왔고 배탈이 났어요");
+        Integer recorded = db.queryForObject("SELECT count(*) FROM voc_safety_flags", Integer.class);
+        assertThat(recorded).isEqualTo(2);
+        VocService.SafetyFlagPage first = voc.safetyFlags(1, 1, 0, 1);
+        assertThat(first.total()).isEqualTo(2);
+        assertThat(first.items()).hasSize(1);
+        assertThat(first.items().get(0).expression()).isEqualTo("이물질");
+        assertThat(voc.safetyFlags(1, 1, 1, 1).items().get(0).expression()).isEqualTo("배탈");
+        assertThat(voc.safetyFlags(1, 1, 5, 1).total()).isEqualTo(2);
+        // 조회해도 기록이 늘지 않는다(쓰지 않음)
+        db.update("DELETE FROM voc_safety_flag_decisions");
+        assertThat(db.queryForObject("SELECT count(*) FROM voc_safety_flags", Integer.class)).isEqualTo(recorded);
+    }
 }

@@ -95,11 +95,14 @@ public class VocService {
     private final PersonalMasker masker;
     private final VocAxes axes;
     private final CdpService cdp;
+    private final SafetyFlagRecorder safetyFlags;
 
     public VocService(JdbcTemplate db, ObjectMapper json, VocTaxonomy taxonomy, VocAnalyzer analyzer,
-                      PlatformTransactionManager transactions, PersonalMasker masker, VocAxes axes, CdpService cdp) {
+                      PlatformTransactionManager transactions, PersonalMasker masker, VocAxes axes, CdpService cdp,
+                      SafetyFlagRecorder safetyFlags) {
         this.db = db;
         this.cdp = cdp;
+        this.safetyFlags = safetyFlags;
         this.masker = masker;
         this.axes = axes;
         this.json = json;
@@ -153,13 +156,16 @@ public class VocService {
             // 분석 입력을 쓰는 작업은 조직 단위 잠금을 잡는다(설계 v6 D8)
             Integer insertedRows = tx.execute(status -> {
                 cdp.lockOrganization(org);
-                return db.update("""
+                List<Long> ids = db.queryForList("""
                     INSERT INTO voc_sources(organization_id, source_type, source_system, source_record_id, original_text,
                                             message_segments, occurred_at, conversation_id, customer_id, order_id)
                     VALUES (?, 'SUPPORT_REQUEST', ?, ?, ?, CAST(? AS jsonb), ?, ?, ?, ?)
-                    ON CONFLICT (organization_id, source_system, source_record_id) DO NOTHING
-                    """, org, SOURCE_SYSTEM, "conversation:" + caseId, text.toString(), segments.toString(),
+                    ON CONFLICT (organization_id, source_system, source_record_id) DO NOTHING RETURNING id
+                    """, Long.class, org, SOURCE_SYSTEM, "conversation:" + caseId, text.toString(), segments.toString(),
                     messages.get(0).get("created_at"), caseId, row.get("customer_id"), orderId);
+                // 안전 표현 기록은 원천 수집 때 만든다(목록 조회는 읽기만)
+                for (long id : ids) safetyFlags.record(org, id, text.toString());
+                return ids.size();
             });
             int inserted = insertedRows == null ? 0 : insertedRows;
             if (inserted == 1) created++;
@@ -341,6 +347,9 @@ public class VocService {
 
     private Long save(long org, long sourceId, Outcome outcome) {
         cdp.lockOrganization(org);
+        // 분석 때도 안전 표현 기록을 맞춘다(사전 버전이 바뀐 경우 등, 멱등)
+        safetyFlags.record(org, sourceId, db.queryForObject(
+                "SELECT original_text FROM voc_sources WHERE organization_id=? AND id=?", String.class, org, sourceId));
         Long runId = db.queryForObject("""
                 INSERT INTO voc_extraction_runs(organization_id, source_id, provider, model, prompt_version, taxonomy_version,
                                                 status, proposed_count, saved_count, rejected_items, failure_code, latency_ms)
@@ -669,30 +678,31 @@ public class VocService {
     public record SafetyFlagView(long id, long sourceId, String sourceType, String expression, int spanStart, int spanEnd,
                                  String context, Instant createdAt) {}
 
-    /** 원천 전문의 CRITICAL 사전 일치 중, 현재 CRITICAL이고 의견 아님이 아닌 조각이 덮지 않았고 결정되지 않은 것. */
-    public List<SafetyFlagView> safetyFlags(long org, long actorId) {
+    public record SafetyFlagPage(List<SafetyFlagView> items, long total, int page, int size) {}
+
+    /**
+     * 원천 전문의 CRITICAL 사전 일치 중, 현재 CRITICAL이고 의견 아님이 아닌 조각이 덮지 않았고 결정되지 않은 것.
+     * 읽기만 한다(기록은 수집·분석 때). 목록 형식은 CONTRACTS 10.8.2, 고정 정렬은 기록 오래된 순·id.
+     */
+    public SafetyFlagPage safetyFlags(long org, long actorId, Integer page, Integer size) {
         Actor actor = member(org, actorId);
         requireSafetyReader(actor);
-        for (Map<String, Object> source : db.queryForList("SELECT id, original_text FROM voc_sources WHERE organization_id=? ORDER BY id", org)) {
-            long sourceId = number(source.get("id"));
-            for (VocAxes.Match m : axes.criticalMatches((String) source.get("original_text"))) {
-                db.update("""
-                        INSERT INTO voc_safety_flags(organization_id, source_id, expression, span_start, span_end, dictionary_version)
-                        VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING
-                        """, org, sourceId, m.expression(), m.start(), m.end(), axes.dictionaryVersion());
-            }
-        }
-        boolean masked = actor.role() == Actor.Role.PLANNER;
-        return db.queryForList("""
-                SELECT f.id, f.source_id, s.source_type, f.expression, f.span_start, f.span_end, f.created_at, s.original_text
+        int pageNumber = page == null || page < 0 ? 0 : page;
+        int pageSize = bound(size, 1, 200, 50);
+        String open = """
                 FROM voc_safety_flags f JOIN voc_sources s ON s.id=f.source_id AND s.organization_id=f.organization_id
                 WHERE f.organization_id=? AND f.dictionary_version=?
                   AND NOT EXISTS (SELECT 1 FROM voc_safety_flag_decisions d WHERE d.flag_id=f.id)
                   AND NOT EXISTS (SELECT 1 FROM (""" + CURRENT_VALUES + """
                         WHERE o.organization_id=f.organization_id AND o.source_id=f.source_id) v
                       WHERE NOT v.dismissed AND v.severity='CRITICAL' AND v.span_start <= f.span_start AND v.span_end >= f.span_end)
-                ORDER BY f.id
-                """, org, axes.dictionaryVersion()).stream().map(row -> {
+                """;
+        long total = db.queryForObject("SELECT count(*) " + open, Long.class, org, axes.dictionaryVersion());
+        boolean masked = actor.role() == Actor.Role.PLANNER;
+        List<SafetyFlagView> items = db.queryForList(
+                "SELECT f.id, f.source_id, s.source_type, f.expression, f.span_start, f.span_end, f.created_at, s.original_text "
+                        + open + " ORDER BY f.created_at, f.id LIMIT ? OFFSET ?",
+                org, axes.dictionaryVersion(), pageSize, (long) pageNumber * pageSize).stream().map(row -> {
             String text = (String) row.get("original_text");
             int start = (int) number(row.get("span_start"));
             int end = (int) number(row.get("span_end"));
@@ -702,6 +712,7 @@ public class VocService {
             return new SafetyFlagView(number(row.get("id")), number(row.get("source_id")), (String) row.get("source_type"),
                     (String) row.get("expression"), start, end, context, instant(row.get("created_at")));
         }).toList();
+        return new SafetyFlagPage(items, total, pageNumber, pageSize);
     }
 
     public Map<String, Object> decideSafetyFlag(long org, long actorId, long flagId, String decision, String reason) {

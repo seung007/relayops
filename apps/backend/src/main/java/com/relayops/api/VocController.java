@@ -113,9 +113,11 @@ public class VocController {
 
     // 안전 표현 검토 (CONTRACTS 10.2 단계 2, 설계 v6 D21)
     @org.springframework.web.bind.annotation.GetMapping("/safety-flags")
-    java.util.List<VocService.SafetyFlagView> safetyFlags(@RequestHeader("X-Organization-Id") long org,
-                                                          @RequestHeader("X-Actor-Id") long actor) {
-        return service.safetyFlags(org, actor);
+    VocService.SafetyFlagPage safetyFlags(@RequestHeader("X-Organization-Id") long org,
+                                          @RequestHeader("X-Actor-Id") long actor,
+                                          @RequestParam(required = false) Integer page,
+                                          @RequestParam(required = false) Integer size) {
+        return service.safetyFlags(org, actor, page, size);
     }
 
     public record SafetyDecision(String decision, String reason) {}

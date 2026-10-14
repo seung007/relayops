@@ -47,8 +47,11 @@ public class CdpService {
     private final ObjectMapper json;
     private final IdentityHasher hasher;
     private final TransactionTemplate tx;
+    private final com.relayops.voc.SafetyFlagRecorder safetyFlags;
 
-    public CdpService(JdbcTemplate db, ObjectMapper json, IdentityHasher hasher, PlatformTransactionManager transactions) {
+    public CdpService(JdbcTemplate db, ObjectMapper json, IdentityHasher hasher, PlatformTransactionManager transactions,
+                      com.relayops.voc.SafetyFlagRecorder safetyFlags) {
+        this.safetyFlags = safetyFlags;
         this.db = db;
         this.json = json;
         this.hasher = hasher;
@@ -590,14 +593,17 @@ public class CdpService {
     private void vocSource(Batch batch, String type, String recordId, String text, Instant occurredAt, Long customerId, Long orderId,
                            Long productId, Long sourceRecordId, String reasonKind, String reasonCode, ArrayNode segments) {
         if (text == null || text.isBlank()) return;
-        int inserted = db.update("""
+        List<Long> ids = db.queryForList("""
                 INSERT INTO voc_sources(organization_id, source_type, source_system, source_record_id, original_text, message_segments,
                     occurred_at, customer_id, order_id, product_id, source_customer_record_id, contact_reason_kind, contact_reason_code)
                 VALUES (?,?,?,?,?,CAST(? AS jsonb),?,?,?,?,?,?,?)
-                ON CONFLICT (organization_id, source_system, source_record_id) DO NOTHING
-                """, batch.org, type, batch.sourceSystem, recordId, text, segments == null ? "[]" : segments.toString(),
+                ON CONFLICT (organization_id, source_system, source_record_id) DO NOTHING RETURNING id
+                """, Long.class, batch.org, type, batch.sourceSystem, recordId, text, segments == null ? "[]" : segments.toString(),
                 Timestamp.from(occurredAt), customerId, orderId, productId, sourceRecordId, reasonKind, reasonCode);
-        if (inserted == 1) batch.created("vocSources"); else batch.duplicate("vocSources");
+        if (ids.isEmpty()) { batch.duplicate("vocSources"); return; }
+        batch.created("vocSources");
+        // 안전 표현 기록은 원천 수집 때 만든다(설계 v6 D21, 목록 조회는 읽기만)
+        safetyFlags.record(batch.org, ids.get(0), text);
     }
 
     private Long productId(long org, String sku) {

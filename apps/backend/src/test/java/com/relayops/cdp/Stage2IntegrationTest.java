@@ -194,14 +194,14 @@ class Stage2IntegrationTest {
         assertThat(defect.severity()).isEqualTo("MEDIUM");  // 기본값 MEDIUM, AI 제안 LOW는 내리지 않음
         assertThat(defect.journeyStage()).isEqualTo("USE");
         assertThat(defect.contactReason()).containsEntry("code", "DEFECT");
-        List<VocService.SafetyFlagView> flags = voc.safetyFlags(1, 3);
+        List<VocService.SafetyFlagView> flags = voc.safetyFlags(1, 3, 0, 50).items();
         assertThat(flags).extracting(VocService.SafetyFlagView::expression).contains("데였");
-        assertThatThrownBy(() -> voc.safetyFlags(1, 2)).isInstanceOf(ApiException.class);
+        assertThatThrownBy(() -> voc.safetyFlags(1, 2, 0, 50)).isInstanceOf(ApiException.class);
         assertThatThrownBy(() -> voc.decideSafetyFlag(1, 2, flags.get(0).id(), "NOT_A_SAFETY_ISSUE", "x")).isInstanceOf(ApiException.class);
 
         // 사람이 놓친 조각을 CRITICAL 표현으로 추가하면 덮여서 목록에서 빠진다
         voc.addHuman(1, 3, ret, 10, 16, "PRODUCT", "DEFECT", "NEGATIVE", "화상 표현 추가");
-        assertThat(voc.safetyFlags(1, 3)).isEmpty();
+        assertThat(voc.safetyFlags(1, 3, 0, 50).items()).isEmpty();
 
         // REGRADE로 올린 값은 뒤의 RELABEL에도 유지된다(새 파생값보다 낮아지지 않음)
         voc.correct(1, 1, defect.id(), "REGRADE", null, null, null, "HIGH", null, "반복 불량");

@@ -150,15 +150,16 @@ function ReviewsTab({ onError }: { onError: (e: string) => void }) {
 
 function SafetyTab({ onError }: { onError: (e: string) => void }) {
   const [flags, setFlags] = useState<SafetyFlag[]>([]);
+  const [total, setTotal] = useState(0);
   const [reason, setReason] = useState<Record<number, string>>({});
-  const load = useCallback(async () => { try { setFlags(await api.safetyFlags()); } catch (e) { onError((e as Error).message); setFlags([]); } }, [onError]);
+  const load = useCallback(async () => { try { const page = await api.safetyFlags(); setFlags(page.items); setTotal(page.total); } catch (e) { onError((e as Error).message); setFlags([]); setTotal(0); } }, [onError]);
   useEffect(() => { void load(); }, [load]);
   async function decide(id: number, decision: "ADDED_OBSERVATION" | "NOT_A_SAFETY_ISSUE") {
     try { await api.decideSafety(id, decision, reason[id] ?? ""); } catch (e) { onError((e as Error).message); }
     await load();
   }
   return <div className="intel-pane">
-    <header className="panel-title"><div><span>안전 표현 검토</span><strong>{flags.length}건</strong></div><button onClick={load} title="새로고침"><RefreshCw size={18} /></button></header>
+    <header className="panel-title"><div><span>안전 표현 검토</span><strong>{total}건</strong></div><button onClick={load} title="새로고침"><RefreshCw size={18} /></button></header>
     <p className="muted">원문에 위험 표현이 있는데 의견 조각이 덮지 않은 곳. 의견을 추가했으면 &quot;의견 추가함&quot;, 안전 문제가 아니면 &quot;안전 문제 아님&quot;</p>
     {!flags.length && <div className="empty-small">검토할 안전 표현 없음</div>}
     {flags.map(f => <section key={f.id} className="context-section warning"><h2><ShieldAlert size={14} /> {f.expression} · 원천 #{f.sourceId} ({f.sourceType})</h2>
