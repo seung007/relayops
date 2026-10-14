@@ -923,3 +923,23 @@ SubjectType → Attribute
 | `REVIEW_THRESHOLDS_NOT_SET` | 409 | 10.7 검수 단계 | 기준값 설정 뒤 변경 |
 
 본문 형식은 기존 `{ code, message }`(`ApiExceptionHandler`)다. `INGESTION_BATCH_DUPLICATE`·`IDENTITY_RECORD_NOT_PENDING`·`REGRADE_NOT_ALLOWED`·`ISSUE_HAS_NO_EVIDENCE`·`REPORT_NOT_APPROVED`는 설계 v6에 409로만 있던 것에 이번에 이름을 붙였다.
+
+#### 10.8.6 구현에서 정한 공유 값 (구현에서 정함, 사용자 승인 대기)
+
+> **상태: 구현에서 정함, 사용자 승인 대기.** 아래 값은 설계 v6·ADR-053·ADR-054에 이름이나 형식이 없어 구현 단계 1·2(작업 브랜치 `claude/exciting-mendel-08utyf`, 2026-10-14)에서 정했다. 확정 계약이 아니다. 승인 전에는 화면·외부 연동이 이 이름에 기대지 않게 하고, 승인되면 해당 절(10.1·10.3·10.7·10.8.5)로 옮긴다. 바꾸면 Java·Python·Next.js와 시험을 함께 고친다.
+
+| 구분 | 값 | 어디서 | 뜻·이유 |
+|---|---|---|---|
+| 인용 표기 | `case:{id}`, `source:{id}` | 10.3·10.7 고객 누적 요약 `citations[]` | Case ID와 VOC 원천 ID를 한 배열에 섞어 쓰므로 접두어로 구분. Java가 준 입력 목록과 문자열로 대조 |
+| 요약 실패 사유 | `SUMMARY_CITATION_OUT_OF_INPUT`, `SUMMARY_EMPTY_CITATION` | `customer_summary_runs.failure_reason`, 실행 응답 `failureReason` | 10.7의 "입력 밖 ID 인용·빈 인용은 저장 거부(실행 기록에 사유)"의 사유 이름. 형식 오류는 기존 `INVALID_AI_OUTPUT`, 장애는 `PROVIDER_FAILURE`, AI 꺼짐은 `PROVIDER_DISABLED` |
+| 요약 요청 오류 | 400 `AS_OF_REQUIRED`, 400 `INVALID_AS_OF`, 400 `AS_OF_IN_FUTURE` | `POST …/summary-runs { asOf }` | asOf 없음·형식 오류·지금보다 늦음 |
+| 요약 프롬프트 버전 | `customer-summary-v1` (Gemini), `summary-rules-v1` (Local Baseline, 10.7에 있음) | `/ai/customers/summary` 응답 `promptVersion` | Gemini 요약 분석기의 버전 이름 |
+| 외부 상담 기록 구간 | `message_segments[].messageIndex` | 수집 외부 상담 기록(INTERACTION)으로 만든 VOC 원천 | RelayOps 메시지 ID가 없어 수집 묶음 안 메시지 순번으로 위치를 남김 |
+| 수집 레코드별 거절 사유 | `CUSTOMER_RECORD_MISSING`, `INVALID_ORDER`, `INVALID_ORDER_ITEMS`, `INVALID_ORDERED_AT`, `INVALID_PAYMENT`, `INVALID_FULFILLMENT_STATUS`, `INVALID_RETURN_REASON`, `INVALID_PRODUCT`, `INVALID_CUSTOMER_RECORD`, `INVALID_REVIEW`, `INVALID_CHAT` | 10.1 수집 응답 `rejected[].reason` | 10.8.5의 `VERIFIED_LINK_TARGET_MISSING`·`RETURN_RECEIVED_AT_REQUIRED` 밖의 형식 거절 |
+| 수집 요청 오류 | 400 `INVALID_SOURCE_SYSTEM`, 400 `INVALID_BATCH_KEY` | `POST /api/console/cdp/ingestions` | 원천 시스템 값·묶음 키 없음(120자 초과 포함) |
+| 식별 검토 오류 | 400 `INVALID_DECISION`, 400 `TARGET_CUSTOMER_REQUIRED`, 400 `TARGET_NOT_CANDIDATE`, 400 `INVALID_STATUS` | 10.8.3 식별 충돌 결정·목록 | 결정 값 밖, 같은 고객 결정에 대상 없음, 후보 아닌 대상, 목록 `status` 값 밖. 사유 없음은 기존 `REASON_REQUIRED` |
+| 고객 검색 오류 | 400 `QUERY_REQUIRED` | `GET /api/console/customers?q=` | 검색어 없음 |
+| 안전 표현 결정 중복 | 409 `VOC_SAFETY_FLAG_DECIDED` | `POST /api/console/voc/safety-flags/{id}/decision` | 이미 결정한 안전 표현 |
+| 분류 요청 버전 | 분석 요청 `taxonomy.version`은 `voc-taxonomy-v1` 유지, 파생 축 행 `derivation_version`은 `voc-taxonomy-v2+severity-dictionary-v1`, 안전 표현 기록 `dictionary_version`은 `severity-dictionary-v1` | 9.2·10.3 분석 요청, `voc_observation_axes`, `voc_safety_flags` | 기존 정답셋·시험이 v1 기준이라 Python에 보내는 분류 값 목록은 v1 그대로(v2의 대상·속성 값은 v1과 같음). v2에서 더한 여정·심각도·LTV 요소는 Java 결정론 파생이라 버전을 따로 남김. v2 요청 전환은 남은 일 |
+| 화면 신원 혼용 | 403 `SURFACE_MISMATCH` | ADR-055 `SurfaceGuardFilter` | 고객 경로에 작업자 신원, 콘솔 경로에 고객 신원 |
+| VIP 기준의 "완료 주문" | 취소 아님·배송 완료(`DELIVERED`)·환불 없음, 주문 시각이 asOf 전 12개월. 순결제액은 취소 주문 제외, 반품 환불은 `refund_amount`(없으면 주문 금액), 결제 `REFUNDED`는 주문 금액을 뺌 | Customer 360 `value.vipCriteriaMet`(D40) | DOMAIN 10-1의 "완료 주문"·"취소·환불 제외"를 데이터 열에 맞춘 해석 |
