@@ -71,6 +71,22 @@
 | 33 | `returnWithRefundButNoReceivedAtIsRejectedAlone_AC_VOC_33` |
 | 34·35·36 | `customerSummaryOnlyStoresCitationsInsideInput_AC_VOC_34_35_36`, `routingApprovalLegalAndConversationCodeDoNotDependOnSummary_AC_VOC_35`, `reviewStageIsFixedWhileThresholdsAreEmpty_AC_VOC_36` |
 
+**최종 회귀 (2026-10-15, 커밋 `77be926` + E2E 스크립트 수정, 클라우드 Linux, Docker PostgreSQL 17, Local Baseline·world-gold, 실제 Gemini 미호출)**
+
+| 명령 | 결과 |
+|---|---|
+| `apps/backend`: `./gradlew test` | 208건 통과, 실패 0 |
+| `apps/ai`: `uv run pytest -q` | 55건 통과 |
+| web·customer `tsc --noEmit`·`npm run build` | 통과 |
+| `node scripts/e2e-three-stack.mjs` | 16개 중 16개 통과 |
+| `--only E2E-07`, `--only E2E-08`(AI 서버 내린 상태) | 각 1개 중 1개 통과 |
+| 브라우저 E2E `e2e-{customer,console,voc,intel}-ui.py` | 4종 통과 |
+| 브라우저 E2E `e2e-improve-ui.py` | 묶음 실행에서 1회 실패(AI 초안 제안 줄에도 상품명이 있어 목록 선택이 두 줄에 걸림, 시험 스크립트 문제) → `.first`로 고친 뒤 새 원장·같은 원장에서 각 1회 통과 |
+| 브라우저 E2E `e2e-world-i1-ui.py --seed`(world-gold) | 통과 |
+| `npm run docs:all` | 오류 0, 경고 23(외부 수집 원문 16), 이번 변경으로 새 경고 없음 |
+
+서버·PostgreSQL 컨테이너는 시험 뒤 종료. 이미지 빌드·`demo:up` 전체 실행은 순서 2와 같은 사유(프록시 인증서)로 미실행.
+
 
 ### 단계 3·4 진행 기록과 조건 대조표 (2026-10-15 사용자 지시, REQUIREMENTS 11절 11·12행, TEST-PLAN 4.5 단계 3·4)
 

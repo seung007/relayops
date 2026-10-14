@@ -110,7 +110,7 @@ def main() -> int:
         page.locator(".intel-bar").get_by_role("button", name="반복 문제", exact=True).click()
         actor(page, "3")
         page.get_by_role("button", name="전체").click()
-        page.locator(".case-row").filter(has_text=PRODUCT).click()
+        page.locator(".case-row").filter(has_text=PRODUCT).first.click()
         page.get_by_label("사업 영향 가설").fill("불량 의견 고객의 재구매가 줄 수 있다는 가설")
         page.get_by_role("button", name="영향 분석 만들기").click()
         expect(page.get_by_text("의견 고객군")).to_be_visible()
@@ -127,7 +127,7 @@ def main() -> int:
 
         actor(page, "1")  # 팀장: 승인
         page.get_by_role("button", name="전체").click()
-        page.locator(".case-row").filter(has_text=PRODUCT).click()
+        page.locator(".case-row").filter(has_text=PRODUCT).first.click()
         page.locator(".case-row").filter(has_text="배탈 후기").click()
         page.get_by_text("승인·반려(팀장)").click()
         page.get_by_label("승인 사유").fill("검토 완료")
