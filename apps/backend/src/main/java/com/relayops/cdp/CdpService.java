@@ -397,7 +397,7 @@ public class CdpService {
     }
 
     /** 별칭 고객이면 현재 기준 고객, 아니면 자기 자신(D11: 별칭은 한 단계). */
-    long canonical(long org, long customerId) {
+    public long canonical(long org, long customerId) {
         List<Long> rows = db.queryForList("""
                 SELECT canonical_customer_id FROM customer_aliases WHERE organization_id=? AND alias_customer_id=? ORDER BY id DESC LIMIT 1
                 """, Long.class, org, customerId);
@@ -405,7 +405,7 @@ public class CdpService {
     }
 
     /** 기준 고객과 그 고객을 가리키는 별칭 고객 전체. */
-    List<Long> aliasGroup(long org, long canonicalId) {
+    public List<Long> aliasGroup(long org, long canonicalId) {
         List<Long> group = new ArrayList<>(List.of(canonicalId));
         group.addAll(db.queryForList("""
                 SELECT a.alias_customer_id FROM customer_aliases a
@@ -822,7 +822,7 @@ public class CdpService {
         return normalized == null ? null : IdentityHasher.maskName(normalized);
     }
 
-    boolean syntheticData(long org) {
+    public boolean syntheticData(long org) {
         List<Boolean> rows = db.queryForList("SELECT synthetic_world FROM organization_settings WHERE organization_id=?", Boolean.class, org);
         return !rows.isEmpty() && Boolean.TRUE.equals(rows.get(0));
     }
@@ -999,7 +999,7 @@ public class CdpService {
     // ── 공통 ──────────────────────────────────────────────────────────
 
     /** 분석 입력을 쓰는 작업의 조직 단위 잠금(설계 v6 D8). */
-    void lockOrganization(long org) {
+    public void lockOrganization(long org) {
         db.queryForList("SELECT pg_advisory_xact_lock(?, ?)", Object.class, LOCK_NAMESPACE, (int) org);
     }
 

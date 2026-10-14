@@ -19,9 +19,11 @@ import java.util.Map;
 @RequestMapping("/api/console")
 public class CdpController {
     private final CdpService service;
+    private final com.relayops.summary.CustomerSummaryService summaries;
 
-    public CdpController(CdpService service) {
+    public CdpController(CdpService service, com.relayops.summary.CustomerSummaryService summaries) {
         this.service = service;
+        this.summaries = summaries;
     }
 
     @GetMapping("/members")
@@ -59,7 +61,15 @@ public class CdpController {
     @GetMapping("/customers/{id}/profile")
     Map<String, Object> profile(@RequestHeader("X-Organization-Id") long org, @RequestHeader("X-Actor-Id") long actor,
                                 @PathVariable long id) {
-        return service.profile(org, actor, id);
+        Map<String, Object> profile = service.profile(org, actor, id);
+        // 고객 누적 요약(단계 2, D59)은 마지막 실행과 보여 줄 결과만 싣는다(10.8.3)
+        Map<String, Object> summary = summaries.summary(org, actor, id);
+        Map<String, Object> brief = new java.util.LinkedHashMap<>();
+        brief.put("lastRun", summary.get("lastRun"));
+        brief.put("result", summary.get("result"));
+        brief.put("inputChanged", summary.get("inputChanged"));
+        profile.put("summary", brief);
+        return profile;
     }
 
     @GetMapping("/identity/records")

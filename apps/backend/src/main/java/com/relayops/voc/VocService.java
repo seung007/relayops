@@ -407,7 +407,7 @@ public class VocService {
     }
 
     /** 기획자에게는 개인정보 형태와 고객 이름 일치를 가린 원문을 준다(CONTRACTS 10.4, AC-VOC-24). 길이는 그대로라 구간이 맞는다. */
-    private String maskText(long org, long sourceId, String text) {
+    public String maskText(long org, long sourceId, String text) {
         List<String> names = db.queryForList("""
                 SELECT c.name FROM voc_sources s JOIN customers c ON c.id=s.customer_id AND c.organization_id=s.organization_id
                 WHERE s.organization_id=? AND s.id=?
@@ -429,7 +429,7 @@ public class VocService {
     }
 
     /** 원래 분류 + 마지막 값 바꾸기 + 마지막 교정 종류로 현재 값을 계산한다. */
-    private static final String CURRENT_VALUES = """
+    public static final String CURRENT_VALUES = """
             SELECT o.id, o.source_id, o.origin, o.span_start, o.span_end, o.quote, o.reason, o.created_at,
                    s.occurred_at, s.conversation_id, s.source_type, s.message_segments,
                    k.subject_type AS original_subject_type, k.attribute AS original_attribute,

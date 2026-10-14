@@ -21,3 +21,4 @@
 - 2026-10-14T15:17:25.125Z · changed · `apps/backend/src/test/java/com/relayops/cdp/CdpIntegrationTest.java`
 - 2026-10-14T15:36:26.046Z · changed · `apps/backend/src/main/resources/db/migration/V16__voc_source_expansion_axes_summary.sql`
 - 2026-10-14T15:37:21.800Z · changed · `apps/backend/src/main/java/com/relayops/voc/VocAxes.java`
+- 2026-10-14T15:44:48.630Z · changed · `apps/backend/src/test/java/com/relayops/cdp/Stage2IntegrationTest.java`
