@@ -8,7 +8,7 @@
 GitHub push(main)
   └─ CI (.github/workflows/ci.yml): Java 테스트·jar │ Python 테스트 │ web·customer 타입 검사·빌드 │ Node 참조 회귀·docs:check
        └─ 성공 시 Deploy (.github/workflows/deploy.yml)
-            ├─ 이미지 3개 빌드 → GHCR (태그: 커밋 SHA 7자리, latest)
+            ├─ 이미지 4개(ai·backend·web·customer) 빌드 → GHCR (태그: 커밋 SHA 7자리, latest)
             └─ SSH → 서버 ~/relayops/deploy.sh <TAG> → 상태 확인 → 실패 시 직전 TAG로 되돌림
 
 EC2 1대 (Docker Compose, deploy/compose.prod.yaml)
@@ -17,7 +17,7 @@ EC2 1대 (Docker Compose, deploy/compose.prod.yaml)
                                                           └→ ai:8000 (Local Baseline)
 ```
 
-외부에 열리는 포트는 Caddy의 80·443뿐이다. backend·ai·PostgreSQL은 Compose 내부 네트워크에서만 접근한다.
+외부에 열리는 포트는 Caddy의 80·443과 고객 화면 앱용 8081뿐이다. backend·ai·PostgreSQL은 Compose 내부 네트워크에서만 접근한다.
 
 ## 2. 서버 만들기 (AWS 콘솔, 한 번)
 
@@ -25,7 +25,7 @@ EC2 1대 (Docker Compose, deploy/compose.prod.yaml)
 |---|---|
 | OS | Ubuntu 24.04 LTS |
 | 메모리 | 2GB 이상. 대기 메모리 합계 약 434MiB(ADR-050 측정)에 Java 힙 증가·OS 여유를 더한 값. 준비 스크립트가 2GB 스왑을 추가한다 |
-| 디스크 | 20GB 이상. 이미지 5개 약 2.3GB와 이전 버전 보관분 |
+| 디스크 | 20GB 이상. 서버 이미지 6개(빌드 4개 + postgres·caddy)와 이전 버전 보관분. 약 2.3GB는 고객 화면 앱(ADR-055) 추가 전 5개 기준 측정값이며 6개 크기는 아직 재지 않았다 |
 | 보안 그룹 | 22(SSH), 80, 443, 8081(고객 화면 앱) |
 | 키 | 새 키 페어(.pem). 채팅·저장소에 붙여 넣지 않는다 |
 

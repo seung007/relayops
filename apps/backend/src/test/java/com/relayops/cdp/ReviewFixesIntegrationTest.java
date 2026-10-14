@@ -278,4 +278,23 @@ class ReviewFixesIntegrationTest {
         assertThat(cdp.vipCriteriaMet(1, frequent, now)).as("환불된 주문은 완료로 세지 않음").isFalse();
         assertThat(db.queryForObject("SELECT tier FROM customers WHERE id=502", String.class)).as("등급은 바꾸지 않음").isEqualTo("STANDARD");
     }
+
+    /** E(2026-10-14) TEST-PLAN 4.5 단계 1 "동시 수집": 같은 사람을 가리키는 두 원천 묶음을 동시에 넣어도 고객이 하나로 이어진다(D8 조직 잠금). */
+    @Test
+    void concurrentIngestionOfSamePersonCreatesOneCustomer() {
+        String crm = """
+                {"sourceSystem":"CRM","batchKey":"par-crm","customers":[{"sourceCustomerId":"m-1","recordKind":"MEMBER","displayName":"이동시","email":"same@example.com","phone":"010-5555-1234"}]}""";
+        String commerce = """
+                {"sourceSystem":"COMMERCE","batchKey":"par-com","customers":[{"sourceCustomerId":"c-9","recordKind":"MEMBER","displayName":"이동시","email":"same@example.com","phone":"010-5555-1234"}]}""";
+        for (int round = 0; round < 3; round++) {
+            reset();
+            String suffix = "-" + round;
+            CompletableFuture<JsonNode> a = CompletableFuture.supplyAsync(() -> ingest(crm.replace("par-crm", "par-crm" + suffix)));
+            CompletableFuture<JsonNode> b = CompletableFuture.supplyAsync(() -> ingest(commerce.replace("par-com", "par-com" + suffix)));
+            CompletableFuture.allOf(a, b).join();
+            assertThat(db.queryForObject("SELECT count(DISTINCT customer_id) FROM identity_links", Integer.class))
+                    .as("라운드 %d: 두 레코드가 한 고객", round).isEqualTo(1);
+            assertThat(db.queryForObject("SELECT count(*) FROM source_customer_records", Integer.class)).isEqualTo(2);
+        }
+    }
 }

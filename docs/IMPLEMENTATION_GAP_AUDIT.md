@@ -135,12 +135,12 @@ Node 열은 2026-09-03 감사와 2026-09-04 코드 확인을 합친 것이다. �
 
 2026-10-06 첫 조각(2-1, ADR-051·CONTRACTS 9절)을 세 스택에 구현했다. Node 참조 구현은 만들지 않는다. Java V14·`voc` 패키지 시험 16건(통합 9·판정 7), Python 시험 13건, 콘솔 "고객 의견" 화면 브라우저 E2E가 Local Baseline으로 통과했다. Gemini 품질 측정(M-44~M-46)은 남았다(METRICS 3-5).
 
-나머지 MVP 2와 MVP 3은 2026-10-12 설계를 확정했다(ADR-053, 설계서 `RelayOps_MVP1-3_통합설계_v6`의 2부 B). 아직 구현하지 않았다. 구현 순서는 ADR-051 결정 1의 순서(2-2 → 2-3 → 2-4 → MVP 3)를 바꿔 고객 식별 연결부터 시작한다. 단계 3(반복 문제) 구현은 Gemini 확인용 측정을 끝낸 뒤 시작한다. 아래 표의 "구현 단계"는 이 표를 가리킨다.
+나머지 MVP 2와 MVP 3은 2026-10-12 설계를 확정했다(ADR-053, 설계서 `RelayOps_MVP1-3_통합설계_v6`의 2부 B). 구현 단계 0~2는 2026-10-14 작업 브랜치에 구현했고(main 미반영, 아래 표), 단계 3~6은 구현하지 않았다. 구현 순서는 ADR-051 결정 1의 순서(2-2 → 2-3 → 2-4 → MVP 3)를 바꿔 고객 식별 연결부터 시작한다. 단계 3(반복 문제) 구현은 Gemini 확인용 측정을 끝낸 뒤 시작한다. 아래 표의 "구현 단계"는 이 표를 가리킨다.
 
 | 구현 단계 | 이름 | FR | 상태 |
 |---|---|---|---|
-| 1 | 기반과 고객 식별 연결 (2-4) | FR-213~215, 역할·상품·주문 이력·분석 기준 시각 | 2026-10-14 API·DB 구현(작업 브랜치, main 미반영). V15, `cdp` 패키지, CONTRACTS 10.2 단계 1 행 API 전부. 콘솔 "고객 확인" 화면(고객 360·식별 충돌 검토·수집 기록) 구현 |
-| 2 | 원천 확장과 나머지 분류 축 (2-3), 고객 누적 요약 | FR-201, FR-204 나머지, FR-205, FR-220 | 2026-10-14 API·DB 구현(작업 브랜치, main 미반영). V16, 원천 4종 수집, 파생 축·REGRADE·안전 표현 검토, 고객 누적 요약(Local Baseline `summary-rules-v1`). 콘솔 화면(안전 표현 검토·고객 누적 요약·축 표시·REGRADE 입력, 상담 상세의 요약 표시) 구현, Gemini 요약 미구현 |
+| 1 | 기반과 고객 식별 연결 (2-4) | FR-213~215, 역할·상품·주문 이력·분석 기준 시각 | 2026-10-14 API·DB 구현(작업 브랜치, main 미반영). V15, `cdp` 패키지, CONTRACTS 10.2 단계 1 행 API 전부. 콘솔 "고객 확인" 화면(고객 360·식별 충돌 검토·수집 기록) 구현. 합성 세계 v1 생성기 `scripts/synthetic/world.py`(결정론 시험)와 `npm run world:reset`(별도 compose 프로젝트, D54) 구현 |
+| 2 | 원천 확장과 나머지 분류 축 (2-3), 고객 누적 요약 | FR-201, FR-204 나머지, FR-205, FR-220 | 2026-10-14 API·DB 구현(작업 브랜치, main 미반영). V16, 원천 4종 수집, 파생 축·REGRADE·안전 표현 검토, 고객 누적 요약(Local Baseline `summary-rules-v1`). 콘솔 화면(안전 표현 검토·고객 누적 요약·축 표시·REGRADE 입력, 상담 상세의 요약 표시) 구현. Gemini 요약 분석기 구현(가짜 응답 시험만, 실제 호출 없음) |
 | 3 | 반복 문제 후보와 검토 (2-2) | FR-206, FR-207 | 설계 확정(ADR-053), 미구현 |
 | 4 | 고객 가치 (MVP 3) | FR-216 (FR-217 보류) | 설계 확정(ADR-053), 미구현 |
 | 5a | 영향 분석·제안·승인·과제·결과·계보 (MVP 3) | FR-209~212, FR-219 | 설계 확정(ADR-053), 미구현 |
@@ -158,8 +158,8 @@ Node 열은 2026-09-03 감사와 2026-09-04 코드 확인을 합친 것이다. �
 | `FR-207` | Issue 사람 검토 | 없음 | 미착수 | 설계 확정(ADR-053), 미구현, 구현 단계 3 |
 | `FR-213` | 원천 고객 식별 연결 | 없음 | 부분 | 2026-10-14 구현(단계 1): `POST /api/console/cdp/ingestions`(상품·고객·주문·후기, 외부 상담 기록은 단계 2), 정규화·조직 키 HMAC 해시·가린 값만 저장(D4·D5), 검증 연결 → 이메일 → 전화, 새 프로필, RelayOps 고유 키 연결(D12), 조직 단위 advisory 잠금·종류/원천 ID 순 처리·같은 묶음 409(D13). `CdpIntegrationTest`·`IdentityHasherTest`. 수집 실행 화면은 없음(API·명령어), 수집 기록 화면 있음 |
 | `FR-214` | 식별 충돌 검토 | 없음 | 부분 | 반대 근거 (a)~(e), 검토 묶음·임시 프로필·후보, 레코드별 `SAME_CUSTOMER`(별칭만)·`SEPARATE`(모호 식별자 등록), 409 `IDENTITY_RECORD_NOT_PENDING`. `AC-VOC-05`(수용 위험 포함)·`20` 시험 통과. 같은 원천의 회원 레코드 둘 이상이 쓰는 식별자는 모호 식별자로 자동 등록(검토 반영 3). (d)·(e) 비교는 양쪽 모두 자리표시 값·050 번호 제외(검토 반영 4). 콘솔 식별 충돌 검토 화면(되돌릴 수 없다는 경고 포함, `e2e-intel-ui.py`) |
-| `FR-215` | Customer 360 조회 | 없음 | 부분 | `GET /api/console/customers/{id}/profile`(별칭 → 기준 고객·`redirectedFrom`, 원천 레코드·연결 근거, 주문, Case, VOC 원천 수, 상담사 응답에 `value` 없음, 기획자 403). `vipCriteriaMet`은 `customers.tier`로 대신함(가치 스냅샷은 단계 4), `issues`는 빈 배열(단계 3), `summary`는 `NONE`(단계 2), Case `origin`은 `RELAYOPS`만(수집 상담 기록은 단계 2). 고객 검색 `GET …/customers`는 가린 이름·원천 ID·external_key 일치. 콘솔 고객 360 화면 |
-| `FR-220` | 고객 누적 요약 | 없음 | 부분 | `GET /api/console/customers/{id}/summary`·`POST …/summary-runs`, `customer_summary_runs`(추가만), 입력 밖·빈 인용 저장 거부, `inputChanged`, 기획자 403, 요청에 가치·세그먼트·VIP 없음, 경로·승인·법정·대화 패키지가 `summary`에 의존하지 않음(시험). Python `POST /ai/customers/summary` Local Baseline `summary-rules-v1`만. 인용 표기는 `case:{id}`·`source:{id}`로 정함(계약은 ID만 적음). 상담 상세 업무 패널과 고객 360에 표시. Gemini 요약은 미구현 |
+| `FR-215` | Customer 360 조회 | 없음 | 부분 | `GET /api/console/customers/{id}/profile`(별칭 → 기준 고객·`redirectedFrom`, 원천 레코드·연결 근거, 주문, Case, VOC 원천 수, 상담사 응답에 `value` 없음, 기획자 403). `vipCriteriaMet`은 설계 v6 D40 기준(최근 12개월 순결제액(취소·환불 제외) ≥ `vip_min_net_payment_krw` 또는 완료 주문 ≥ `vip_min_completed_orders`, 별칭 묶음 주문)으로 계산하고 `customers.tier`는 읽지도 바꾸지도 않음(2026-10-14, `ReviewFixesIntegrationTest`. "완료 주문" 해석은 CONTRACTS 10.8.6 승인 대기). 가치 스냅샷은 단계 4, `issues`는 빈 배열(단계 3). 수집 상담 기록은 Case 목록에 `origin: IMPORTED`로 표시. 고객 검색 `GET …/customers`는 가린 이름·원천 ID·external_key 일치. 콘솔 고객 360 화면 |
+| `FR-220` | 고객 누적 요약 | 없음 | 부분 | `GET /api/console/customers/{id}/summary`·`POST …/summary-runs`, `customer_summary_runs`(추가만), 입력 밖·빈 인용 저장 거부, `inputChanged`, 기획자 403, 요청에 가치·세그먼트·VIP 없음, 경로·승인·법정·대화 패키지가 `summary`에 의존하지 않음(시험). Python `POST /ai/customers/summary`: Local Baseline `summary-rules-v1`, `VOC_AI_PROVIDER=gemini`면 Gemini `customer-summary-v1`(형식 오류 422·장애 503, 가짜 모델 응답 시험만. 실제 Gemini 호출·품질 측정 없음). 인용 표기 `case:{id}`·`source:{id}`는 CONTRACTS 10.8.6 승인 대기. 상담 상세 업무 패널과 고객 360에 표시 |
 
 ### 2-5. MVP 3 고객 가치·개선 관리 (FR-208 ~ FR-212, FR-216 ~ FR-219)
 
@@ -339,7 +339,7 @@ Java 게이트가 `HUMAN_REQUESTED`·`HUMAN_ONLY`·`AI_BLOCKED`를 다른 자동
 8. Java는 `automation_mode` 우선 적용을 수행한다. 법정 기한은 판정 엔진(`com.relayops.legal.WithdrawalJudge`, `AC-LEGAL-01`~`24` 단위 시험)과 출고 전 취소 흐름의 거절 사유·환급 기한(L-17, ADR-049)까지 구현됐다. 판정 엔진은 Case·분석 요청 흐름에 연결되지 않았고, 반품·청약철회 판정의 Case 연결과 LEGAL-DEADLINES 12절 미결 항목은 남아 있다
 9. `organization_id = 1`은 로컬 데모 경계다. 멀티테넌시가 아니다
 10. 폭언 감지·상담사 보호는 만들지 않았다
-11. MVP 2의 2-1 이후와 MVP 3은 설계 확정(ADR-053)일 뿐 구현하지 않았다. 구현 단계 1~6(2-4 표)의 코드·테이블·시험·화면이 없고, 합성 데이터 평가(M-47~)와 Gemini 확인용 측정도 하지 않았다
+11. MVP 2~3 구현 단계 0~2(화면 분리, V15 고객 식별 연결, V16 원천 확장·분류 축·고객 누적 요약)는 2026-10-14 작업 브랜치 `claude/exciting-mendel-08utyf`에 구현했다(main 미반영, 2-4 표). 단계 3~6(반복 문제·고객 가치·개선 흐름·세계 평가)의 코드·테이블·시험·화면은 없다. 합성 세계 생성기와 `npm run world:reset`은 있으나 합성 데이터 평가(M-47~, `evaluate-world.py`)와 Gemini 확인용 측정은 하지 않았다
 
 ### AI 검사에서 남은 격차
 

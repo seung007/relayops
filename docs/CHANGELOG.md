@@ -4,6 +4,17 @@
 
 ## Unreleased
 
+### 단계 1·2 보완 A~F (MVP 2~3, 2026-10-14)
+
+- A. 합성 세계 v1 생성기 `scripts/synthetic/world.py`(설계 v6 D6): 시드 하나로 수집 API 형식 묶음 3개(CRM·COMMERCE·INTERACTION)와 정답 파일(`answers/identity.json`·`injected.json`·`gold.json`), `manifest.json`(건수·파일 SHA-256)을 만든다. 개발 시드 사본 `scripts/synthetic/manifests/world-v1-20261006.json`. `npm run world:reset`(D54): 별도 compose 프로젝트 `relayops-world`(포트 54330, 볼륨 `relayops-world-data`)를 지우고 다시 만들어 생성 → 수집 → `synthetic_world = true`. 한계: I3·안전 동음이의 문장을 별도 작성자가 아닌 생성기 작성자가 씀(D6의 "사전을 모르는 별도 작성자" 미충족, 모듈 설명에 적음).
+- B. 고객 누적 요약 Gemini 분석기 `app/summary/gemini.py`(`customer-summary-v1`, `VOC_AI_PROVIDER=gemini`). 형식 오류 422·장애 503. `compose.prod.yaml` ai 서비스에 `VOC_AI_PROVIDER` 전달. 실제 Gemini는 호출하지 않았고 가짜 모델 응답으로만 시험.
+- C. Customer 360 `vipCriteriaMet`을 D40 기준(최근 12개월 순결제액(취소·환불 제외) 또는 완료 주문)으로 계산. 이전의 `customers.tier = VIP` 대체를 없앰.
+- D. CONTRACTS 10.8.6: 구현에서 정한 공유 값 표(사용자 승인 대기).
+- E. AI_HANDOFF에 단계 0~2 조건 대조표. 세부 시험 보류 3건((a)·(b) 사유 코드 개별 확인, 임시 프로필 경유 별칭 재지정, 요약 입력 상한).
+- F. AI_HANDOFF·IMPLEMENTATION_GAP_AUDIT(2-4 문단·FR-215·FR-220·한계 11)·README·DEPLOYMENT(이미지 4개 빌드·서버 6개, 8081) 현재 상태 정리.
+- 시험 추가: Python `test_world_generator.py` 3건·`test_summary_gemini.py` 9건, Java `CustomerSummaryValidateTest` 4건, `ReviewFixesIntegrationTest`에 VIP 기준·동시 수집 2건.
+- 재실행 결과: AI_HANDOFF 구현 진행 기록 "A~F 뒤 재실행".
+
 ### 검토 반영 5건 (MVP 2~3 단계 1·2)
 
 1. 고객 의견 쓰기(2-1 수집, 분석 저장, RELABEL·DISMISS·REGRADE, 사람 추가, 안전 표현 결정)가 `CdpService.lockOrganization`으로 조직 단위 잠금을 잡음(설계 v6 D8). 고객 누적 요약 입력은 교정·파생 축을 cutoff 이하만 보고(`VocService.currentValuesAt`), Case 요약은 asOf·cutoff 이하의 분석만 씀. 교정·파생 축에 asOf를 적용하지 않은 이유: D8은 추가만 하는 입력을 기록 시점으로 거르게 하고, 과거 asOf의 요약에서도 이후 사람 교정을 반영해야 해서.
