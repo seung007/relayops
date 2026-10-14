@@ -4,6 +4,17 @@
 
 ## Unreleased
 
+### 원천 확장·분류 축·고객 누적 요약 구현 (MVP 2~3 구현 단계 2, V16)
+
+- V16: `voc_sources`의 상품·원천 고객 레코드·문의 이유(변경 금지 트리거 갱신, 백필 없음), 조회 뷰 `voc_source_context`, `voc_observation_axes`(추가만), `voc_classifications.ai_severity`, 교정 `REGRADE`와 이전·새 심각도·여정 단계, 안전 표현 검토 `voc_safety_flags`와 결정 `voc_safety_flag_decisions`(결정 행은 따로 둠), `customer_summary_runs`(추가만).
+- 수집: 글 있는 후기·고객이 쓴 취소·반품 사유·외부 상담 기록을 VOC 원천으로 만든다. 별점만·사유 코드만·주문 이벤트는 맥락으로만(D17·D18). Customer 360에 수집 상담 기록을 `origin: IMPORTED`로 표시(U1).
+- 분류 축: `voc-taxonomy-v2.yaml`(v1 + 속성별 여정·기본 심각도·LTV 요소 + 심각도 표현 사전), `VocAxes` 결정론 파생, 기동 때 빠진 축 행 채움(데이터 있는 DB에서 기존 조각 10개 채움 확인), AI 심각도 제안은 올리기만, `REGRADE`(의견 아님 조각은 409 `VOC_DISMISSED`), 목록 조건 4종, 응답에 여정·심각도·사전 일치·상품·문의 이유. 안전 표현 검토 `GET /api/console/voc/safety-flags`·`POST …/{id}/decision`(상담사 불가).
+- Python: 의견 분석 요청의 선택 맥락(`rating`·`productName`·`returnReasonCode`)과 응답 `severity`, `VOC_AI_PROVIDER`(비면 `AI_PROVIDER`)와 정답 분석기 `world-gold`(`WORLD_GOLD_PATH`), `POST /ai/customers/summary` Local Baseline `summary-rules-v1`. 기존 VOC 계약 시험의 기대값에 선택 필드 `severity: null`을 더함.
+- 고객 누적 요약(D59): 사람 요청 때만 생성, 입력 밖·빈 인용이면 실패 실행으로 남기고 직전 성공 요약만 보임, `inputChanged`, 기획자 403, 요약 패키지에 경로·승인·법정·대화 코드가 의존하지 않음(소스 검사 시험).
+- 설계에 없어 구현에서 정한 값: 인용 표기 `case:{id}`·`source:{id}`, 실패 사유 `SUMMARY_CITATION_OUT_OF_INPUT`·`SUMMARY_EMPTY_CITATION`·`AS_OF_IN_FUTURE`, 외부 상담 기록 원천의 `message_segments`는 `messageIndex`(RelayOps 메시지 ID 없음).
+- 시험(2026-10-14, Docker PostgreSQL 17, Local Baseline, 실제 Gemini 호출 없음): Java 전체 161건 통과(`Stage2IntegrationTest` 5건, `VocAxesTest` 3건 포함), Python 40건 통과, 세 스택 API E2E 16개 통과(새 `CDP-02` 포함. 첫 실행에서 `CDP-01`이 고정 전화번호로 이전 실행 고객과 이어져 검토로 가서 실패 → 시험 데이터 전화번호를 실행마다 다르게 고친 뒤 통과), E2E-07·08 통과(첫 시도는 AI 서버 종료 전 포트 경합으로 1/2, 다시 실행해 2/2), 고객 화면·콘솔 역할·고객 의견 브라우저 E2E 통과, web 타입 검사 통과.
+- 미구현: 단계 2 콘솔 화면(축·REGRADE·안전 표현·고객 누적 요약 표시), Gemini 고객 누적 요약, 분류 요청 버전 v2 전환.
+
 ### 기반과 고객 식별 연결 구현 (MVP 2~3 구현 단계 1, V15)
 
 - V15(2026-10-14 사용자 승인한 MVP 1 테이블 변경 포함): 역할 `CX_MANAGER`·`PLANNER`와 데모 사용자 3·4, 조직 설정 `planner_can_approve_improvements`·`analysis_as_of_default`·`synthetic_world`, `products`, `orders`의 `ordered_at`·`canceled_at`·원천 열, `order_items`의 상품·원가, `fulfillments.delivered_at`, `order_returns`의 사유 코드·환불액·반품 상품, `source_customer_records`(원문 없이 해시·가린 값, 변경 금지), `identity_links`·후보·검토 묶음·모호 식별자·`customer_aliases`(추가만), `product_reviews`, `cdp_ingestion_runs`. 기존 행 채우기는 `*_estimated = true`와 `data_backfill_records`에 건수를 남김(데이터가 있는 시험 DB에서 주문 37건 `ordered_at`, 취소 4건 `canceled_at` 채움 확인).

@@ -173,14 +173,17 @@ const scenarios = [
   ["CDP-01", "단계 1: 콘솔 앱 경유 수집 → 식별 연결·검토 → Customer 360, 기획자 상담 목록 없음", async () => {
     const m = { "X-Actor-Id": String(MANAGER) };
     const email = `e2e-${run}@example.com`;
+    // 전화번호도 실행마다 달라야 이전 실행의 고객과 전화로 이어지지 않는다(반대 근거 (e)로 검토에 감)
+    const digits = String(Date.now()).slice(-8);
+    const phone = (n) => `010-${digits.slice(0, 4)}-${String((Number(digits.slice(4)) + n) % 10000).padStart(4, "0")}`;
     const first = await call("POST", "/console/cdp/ingestions", m, { sourceSystem: "CRM", batchKey: `e2e-${run}-crm`,
-      customers: [{ sourceCustomerId: `m-${run}`, recordKind: "MEMBER", displayName: "이공용", email, phone: "010-7000-0001" }] });
+      customers: [{ sourceCustomerId: `m-${run}`, recordKind: "MEMBER", displayName: "이공용", email, phone: phone(1) }] });
     expect(first.status === 200 && first.json.identity.newProfiles === 1, `CRM 수집 ${first.status} ${JSON.stringify(first.json)}`);
     const again = await call("POST", "/console/cdp/ingestions", m, { sourceSystem: "CRM", batchKey: `e2e-${run}-crm`, customers: [] });
     expect(again.status === 409, `같은 묶음 재전송 ${again.status}`);
     const second = await call("POST", "/console/cdp/ingestions", m, { sourceSystem: "COMMERCE", batchKey: `e2e-${run}-com`,
       products: [{ sku: `P-${run}`, name: "미니 블렌더", category: "HOME_APPLIANCE" }],
-      customers: [{ sourceCustomerId: `c-${run}`, recordKind: "MEMBER", displayName: "이가족", email, phone: "010-7000-0002" }],
+      customers: [{ sourceCustomerId: `c-${run}`, recordKind: "MEMBER", displayName: "이가족", email, phone: phone(2) }],
       orders: [{ sourceOrderId: `o-${run}`, sourceCustomerId: `c-${run}`, orderedAt: "2026-02-03T10:00:00+09:00",
         items: [{ sku: `P-${run}`, quantity: 1, unitPrice: 39000 }] }] });
     expect(second.json.identity.reviewRequired === 1, `충돌 검토 ${JSON.stringify(second.json.identity)}`);
@@ -200,6 +203,34 @@ const scenarios = [
     const plannerProfile = await call("GET", `/console/customers/${rec.candidateCustomerIds[0]}/profile`, { "X-Actor-Id": "4" });
     expect(plannerProfile.status === 403, `기획자 Customer 360 ${plannerProfile.status}`);
     return "수집 2묶음·409, 검토→같은 고객(별칭), 360에 원천 2·주문 1, 상담사 가치 없음, 기획자 목록 빈 배열·360 403";
+  }],
+  ["CDP-02", "단계 2: 후기·외부 상담 기록 원천 → Local Baseline 분석·파생 축 → 고객 누적 요약, 기획자 가린 값", async () => {
+    const m = { "X-Actor-Id": String(MANAGER) };
+    const ingested = await call("POST", "/console/cdp/ingestions", m, { sourceSystem: "COMMERCE", batchKey: `e2e-${run}-s2`,
+      products: [{ sku: `S2-${run}`, name: "과자 세트", category: "FOOD" }],
+      customers: [{ sourceCustomerId: `s2-${run}`, recordKind: "MEMBER", displayName: "박후기", email: `s2-${run}@example.com` }],
+      orders: [{ sourceOrderId: `s2o-${run}`, sourceCustomerId: `s2-${run}`, orderedAt: "2026-02-01T10:00:00+09:00",
+        items: [{ sku: `S2-${run}`, quantity: 1, unitPrice: 12000 }], fulfillment: { status: "DELIVERED", deliveredAt: "2026-02-03T10:00:00+09:00" } }],
+      reviews: [{ sourceReviewId: `s2r-${run}`, sourceOrderId: `s2o-${run}`, sku: `S2-${run}`, sourceCustomerId: `s2-${run}`, rating: 2,
+        text: `박후기 입니다. 맛은 좋은데 포장이 터져서 왔어요 s2-${run}@example.com`, writtenAt: "2026-02-04T10:00:00+09:00" }] });
+    expect(ingested.status === 200 && ingested.json.created.vocSources === 1, `수집 ${JSON.stringify(ingested.json.created)}`);
+    const sourceId = Number(one(`SELECT id FROM voc_sources WHERE source_record_id='review:s2r-${run}'`));
+    const extracted = await call("POST", `/console/voc/sources/${sourceId}/extractions`, m);
+    expect(extracted.status === 200 && extracted.json.status !== "FAILED", `분석 ${extracted.status} ${JSON.stringify(extracted.json)}`);
+    const list = await call("GET", `/console/voc/observations?sourceType=PRODUCT_REVIEW&size=200`, m);
+    const mine = list.json.items.filter((o) => o.sourceId === sourceId);
+    expect(mine.length > 0 && mine.every((o) => o.severity && o.journeyStage && o.productId), `파생 축 ${JSON.stringify(mine)}`);
+    const plannerSource = await call("GET", `/console/voc/sources/${sourceId}`, { "X-Actor-Id": "4" });
+    expect(plannerSource.status === 200 && !plannerSource.json.originalText.includes("@example.com") && !plannerSource.json.originalText.includes("박후기"),
+      `기획자 원문 ${plannerSource.json.originalText}`);
+    const customerId = Number(one(`SELECT customer_id FROM voc_sources WHERE id=${sourceId}`));
+    const made = await call("POST", `/console/customers/${customerId}/summary-runs`, { "X-Actor-Id": String(AGENT) }, { asOf: new Date().toISOString() });
+    expect(made.status === 200 && made.json.status === "SUCCEEDED", `요약 ${made.status} ${JSON.stringify(made.json)}`);
+    const summary = await call("GET", `/console/customers/${customerId}/summary`, m);
+    expect(summary.json.result.state === "HAS_RESULT" && summary.json.summary.problems.every((l) => l.citations.length > 0), `요약 조회 ${JSON.stringify(summary.json)}`);
+    const plannerSummary = await call("GET", `/console/customers/${customerId}/summary`, { "X-Actor-Id": "4" });
+    expect(plannerSummary.status === 403, `기획자 요약 ${plannerSummary.status}`);
+    return `원천 #${sourceId} 조각 ${mine.length}개(심각도 ${mine.map((o) => o.severity).join(",")}), 요약 HAS_RESULT, 기획자 원문 가림·요약 403`;
   }],
   ["E2E-11", "고객이 해결되지 않음 선택 → 진행중 재개, 자동 답변 재생성 없음", async () => {
     const { customerId, caseId } = await autoAnswered("e11");
