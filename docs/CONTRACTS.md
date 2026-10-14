@@ -951,3 +951,36 @@ SubjectType → Attribute
 - 분류 요청 버전(v1 유지, 파생·사전 버전 따로) → 10.3 `POST /ai/voc/observations` 행
 - 화면 신원 혼용 `SURFACE_MISMATCH` → 10.8.5
 - VIP 기준의 완료 주문·순결제액 해석 → 10.8.3 Customer 360
+
+#### 10.8.7 단계 3에서 구현으로 정한 값 (구현에서 정함, 사용자 승인 대기)
+
+> **상태: 구현에서 정함, 사용자 승인 대기.** 구현 단계 3(V17, 2026-10-14, ADR-056)에서 설계 v6·10.2에 이름이나 형식이 없어 정한 값이다. 확정 계약이 아니다.
+
+| 구분 | 값 | 어디서 | 뜻·이유 |
+|---|---|---|---|
+| 탐지 응답 | `{ asOf, preview, previewReason?, runId, items[{ subjectType, attribute, productId, rules[], sourceCount, customerCount, issueId?, created? }] }`, `previewReason: AS_OF_BEFORE_LAST_SAVED` | `POST /api/console/issues/detections` | 저장한 실행이면 `issueId`·`created`(새 Issue인지)를 싣는다 |
+| 규칙 이름 | `REPEAT`, `SURGE`, `HIGH_SEVERITY` | `issues.rules`, 탐지 응답 | D29의 세 규칙 |
+| Issue 응답 | `{ issueId, title, status, subjectType, attribute, productId, sourceCount, customerCount, sourceBreakdown, validEvidenceCount, hasNoEvidence }` | `GET /api/console/issues`, `GET …/{id}`, 결정 응답 | D32 지표 중 원천 수·기준 고객 수·원천 유형별 수만. `hasNoEvidence`는 D31 "근거 없음" 표시 |
+| 제목 | `{상품 이름 또는 대상} · {속성} {규칙들}` | `issues.title` | 사람이 고칠 수 없는 자동 제목 |
+| 결정 오류 | 409 `INVALID_STATUS_TRANSITION`, 400 `INVALID_DECIDED_AS_OF`(마지막 근거 발생 시각 이전), 400 `INVALID_DECISION`, 400 `REASON_REQUIRED`(반려·종결) | `POST …/issues/{id}/decision` | 확정에는 사유 선택 |
+| 탐지 요청 오류 | 400 `AS_OF_REQUIRED`·`INVALID_AS_OF`·`AS_OF_IN_FUTURE` | `POST …/detections` | 10.8.5의 요약 요청과 같은 이름 |
+| 규칙 설정 열 | `organization_settings.issue_window_days`(28)·`issue_product_repeat_days`(56)·`issue_repeat_sources`(5)·`issue_repeat_customers`(3)·`issue_baseline_weeks`(26)·`issue_baseline_probability`(0.001)·`issue_surge_days`(7)·`issue_surge_sources`(4)·`issue_surge_customers`(3)·`issue_surge_multiplier`(2.0)·`issue_surge_compare_weeks`(8)·`issue_high_sources`(2)·`issue_critical_sources`(1) | V17 | D29 기본값 |
+| 평소 대비 기준 | λ = 직전 26주 원천 수 ÷ 182일 × 28일, 기준 = P(X ≥ k) ≤ 0.001인 가장 작은 k(하한 5) | REPEAT 상품 무관 키 | D29 "0.1% 이하 확률" 해석. 설계 예(평소 1.5건 → 7건) 시험 |
+| 올린 심각도 | 현재 심각도가 HIGH 이상이고 속성 기본 심각도(부정 의견에만)보다 높은 조각 | HIGH_SEVERITY | D29 "속성 기본값만으로는 세지 않음"의 판정 |
+
+
+#### 10.8.8 단계 4에서 구현으로 정한 값 (구현에서 정함, 사용자 승인 대기)
+
+> **상태: 구현에서 정함, 사용자 승인 대기.** 구현 단계 4(V18, 2026-10-14)에서 설계 v6 D35·D36·D39·10.2에 이름이나 형식이 없어 정한 값이다. 확정 계약이 아니다.
+
+| 구분 | 값 | 어디서 | 뜻·이유 |
+|---|---|---|---|
+| 실행 응답 | `{ runId, asOf, inputFrom, valueVersion: "value-v1", segmentVersion: "segment-v1", customerCount, costMissingOrders, inputFingerprint }` | `POST /api/console/customer-values/runs` | 버전 이름은 D35·D39 이름 그대로 |
+| 재계산 응답 | 실행 응답 + `{ recalculatedFrom, sameAsOriginal, inputChanged }` | `POST …/runs/{id}/recalculations` | AC-VOC-22: 같은 asOf·입력 시작·버전으로 다시 계산해 새 실행으로 남기고, 값 일치와 원장 변경(입력 지문 SHA-256)을 따로 알림 |
+| 최근 결과 | `{ lastRun{runId, asOf, createdAt}, result{state: NONE\|HAS_RESULT, customerCount, costMissingOrders, valueVersion, segmentVersion, segments{세그먼트: 고객 수}} }` | `GET …/runs/latest` | 10.8.1 형식에 맞춤 |
+| 고객별 값 | `items[{ customerId, revenue, cost, contribution, contribution12m, completedOrders, costMissingOrders, rfm{recencyDays, frequency, monetary, r, f, m}, segments[] }]`, 공헌이익 내림차순 | `GET …/runs/{id}/snapshots` | RFM 대상이 아니면 빈 문자열 |
+| 원가 없음 | 품목 원가가 하나라도 비었거나 품목이 없는 취소 아닌 주문 | `costMissingOrders` | D35 "원가 없는 주문은 원가 0 + 건수" |
+| HIGH_VALUE 상위 20% | 최근 12개월 주문이 있는 고객 수 × 0.2 올림, 그 순위 값 이상(동점 포함), 공헌이익 0 이하는 제외 | segment-v1 | D39 "상위 20%"의 경계 해석 |
+| RFM 점수 방향 | R은 경과일이 짧을수록 높은 점수(경과일에 음수를 붙여 순위), F·M은 클수록 높은 점수 | D36 | 공식 1 + ⌊5 × (RANK − 1) / n⌋ 그대로 |
+| 12개월 기준 | asOf에서 UTC 달력 12개월 전 초과, 주문 시각 기준 | RFM·공헌이익 12개월 | D40 VIP 기준과 같은 방식 |
+| 권한 | 실행·재계산 ADMIN·MANAGER, 읽기 ADMIN·MANAGER·CX_MANAGER·PLANNER(AGENT 403) | 10.4 표 그대로 | — |
