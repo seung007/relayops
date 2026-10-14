@@ -83,6 +83,33 @@ class Stage3IntegrationTest {
         return source;
     }
 
+    /** 두 상품 주문의 반품 사유 글(상품 미상 원천). severity가 있으면 AI 제안 심각도로 싣는다. */
+    long unknownProductReturn(int customerNo, String text, Instant at, String subject, String attribute, String polarity) throws Exception {
+        int n = ++seq;
+        cdp.ingest(1, 1, JSON.readTree("""
+                {"sourceSystem":"COMMERCE","batchKey":"u-%d","products":[{"sku":"F-1","name":"과자 세트","category":"FOOD"},{"sku":"F-2","name":"사탕","category":"FOOD"}],
+                 "customers":[{"sourceCustomerId":"c-%d","recordKind":"MEMBER","displayName":"고객%d","email":"c%d@example.com"}],
+                 "orders":[{"sourceOrderId":"uo-%d","sourceCustomerId":"c-%d","orderedAt":"%s","items":[{"sku":"F-1","quantity":1,"unitPrice":1000},{"sku":"F-2","quantity":1,"unitPrice":1000}],
+                   "payment":{"amount":2000},"return":{"requestedAt":"%s","reasonText":"%s"}}]}"""
+                .formatted(n, customerNo, customerNo, customerNo, n, customerNo, at.minus(Duration.ofDays(1)), at, text)));
+        long source = db.queryForObject("SELECT id FROM voc_sources WHERE source_record_id=?", Long.class, "return:uo-" + n);
+        assertThat(db.queryForObject("SELECT product_id FROM voc_sources WHERE id=?", Long.class, source)).as("상품 미상").isNull();
+        answerWith(text, subject, attribute, polarity, null);
+        voc.extractSource(1, 1, source);
+        return source;
+    }
+
+    void answerWith(String text, String subject, String attribute, String polarity, String severity) {
+        vocAnswer = r -> {
+            ObjectNode body = JSON.createObjectNode().put("provider", "fake").put("model", "fake").put("promptVersion", "fake")
+                    .put("taxonomyVersion", "voc-taxonomy-v1");
+            ObjectNode o = body.putArray("observations").addObject().put("spanStart", 0).put("spanEnd", text.length()).put("quote", text)
+                    .put("subjectType", subject).put("attribute", attribute).put("polarity", polarity);
+            if (severity != null) o.put("severity", severity);
+            return body;
+        };
+    }
+
     static Instant daysAgo(int d) {
         return Instant.now().minus(Duration.ofDays(d));
     }
@@ -232,5 +259,54 @@ class Stage3IntegrationTest {
         Map<?, ?> resolution = (Map<?, ?>) issues.get(1, 1, issueId).get("resolution");
         assertThat(resolution.get("relayopsCases")).isEqualTo(0);
         assertThat(resolution.get("resolvedRate")).isNull();
+    }
+
+    @Test
+    void dictionaryExpressionInNeutralObservationStillBecomesCritical_AC_VOC_29() throws Exception {
+        long source = review(1, "먹고 나서 배탈이 났어요", daysAgo(2), "PRODUCT", "QUALITY", "NEUTRAL");
+        assertThat(voc.source(1, 1, source).observations().get(0).severity()).isEqualTo("CRITICAL");
+        List<Map<String, Object>> hits = items(issues.detect(1, 1, Instant.now().toString(), false));
+        assertThat(hits).hasSize(1);
+        assertThat(hits.get(0).get("rules")).isEqualTo(List.of("HIGH_SEVERITY"));
+    }
+
+    @Test
+    void nonDictionarySafetyIssueIsCandidateOnlyWhenAiSuggestsSeverity_AC_VOC_31() throws Exception {
+        String text = "손잡이가 녹아서 손에 물집이 생겼어요";
+        int n = ++seq;
+        cdp.ingest(1, 1, JSON.readTree("""
+                {"sourceSystem":"COMMERCE","batchKey":"b-%d","products":[{"sku":"F-1","name":"과자 세트","category":"FOOD"}],
+                 "customers":[{"sourceCustomerId":"c-1","recordKind":"MEMBER","displayName":"고객1","email":"c1@example.com"}],
+                 "reviews":[{"sourceReviewId":"r-%d","sku":"F-1","sourceCustomerId":"c-1","rating":1,"text":"%s","writtenAt":"%s"},
+                            {"sourceReviewId":"r-%d-b","sku":"F-1","sourceCustomerId":"c-1","rating":1,"text":"%s 두번째","writtenAt":"%s"}]}"""
+                .formatted(n, n, text, daysAgo(2), n, text, daysAgo(2))));
+        long withSuggestion = db.queryForObject("SELECT id FROM voc_sources WHERE source_record_id=?", Long.class, "review:r-" + n);
+        long withoutSuggestion = db.queryForObject("SELECT id FROM voc_sources WHERE source_record_id=?", Long.class, "review:r-" + n + "-b");
+        assertThat(voc.safetyFlags(1, 3, 0, 50).items()).as("사전에 없는 표현은 안전 표현 검토에도 없다").isEmpty();
+        // 제안 없음: 속성 기본값만 → 후보 아님. 조각은 그대로 보인다(숨기지 않음, M-52 미탐은 평가 도구가 센다)
+        answerWith(text, "PRODUCT", "QUALITY", "NEGATIVE", null);
+        voc.extractSource(1, 1, withoutSuggestion);
+        assertThat(items(issues.detect(1, 1, Instant.now().toString(), false))).isEmpty();
+        assertThat(voc.source(1, 1, withoutSuggestion).observations()).hasSize(1);
+        // AI가 CRITICAL을 제안하면 1원천으로 고위험 후보
+        answerWith(text, "PRODUCT", "QUALITY", "NEGATIVE", "CRITICAL");
+        voc.extractSource(1, 1, withSuggestion);
+        assertThat(voc.source(1, 1, withSuggestion).observations().get(0).severity()).isEqualTo("CRITICAL");
+        List<Map<String, Object>> hits = items(issues.detect(1, 1, Instant.now().toString(), false));
+        assertThat(hits).hasSize(1);
+        assertThat(hits.get(0).get("rules")).isEqualTo(List.of("HIGH_SEVERITY"));
+        assertThat(hits.get(0).get("sourceCount")).isEqualTo(1);
+    }
+
+    @Test
+    void productUnknownGroupFiresOnlyHighSeverityCountedBySources() throws Exception {
+        for (int i = 0; i < 6; i++) unknownProductReturn(i % 3 + 1, "맛이 이상해요 " + i, daysAgo(3 + i), "PRODUCT", "QUALITY", "NEGATIVE");
+        assertThat(items(issues.detect(1, 1, Instant.now().toString(), false))).as("상품 미상 묶음은 반복·급증 규칙을 쓰지 않는다").isEmpty();
+        unknownProductReturn(4, "먹고 나서 배탈이 났어요", daysAgo(2), "PRODUCT", "QUALITY", "NEGATIVE");
+        List<Map<String, Object>> hits = items(issues.detect(1, 1, Instant.now().toString(), false));
+        assertThat(hits).hasSize(1);
+        assertThat(hits.get(0).get("rules")).isEqualTo(List.of("HIGH_SEVERITY"));
+        assertThat(hits.get(0).get("productId")).isNull();
+        assertThat(hits.get(0).get("sourceCount")).as("근거는 고위험 원천만").isEqualTo(1);
     }
 }

@@ -61,6 +61,7 @@ class Stage5aRemainingIntegrationTest {
     @Autowired ImprovementService improvements;
     @Autowired OutcomeService outcomes;
     @Autowired LineageService lineage;
+    @Autowired com.relayops.evaluation.EvaluationService evaluation;
     @Autowired JdbcTemplate db;
 
     static Instant ago(int days) {
@@ -218,6 +219,26 @@ class Stage5aRemainingIntegrationTest {
         assertThat((List<?>) up.get("outcomes")).extracting("outcomeId").containsExactly(outcomeId);
         assertThat(lineage.lineage(1, 4, "ISSUE", issue).get("masked")).isEqualTo(true);
         assertThatThrownBy(() -> lineage.lineage(1, 2, "ISSUE", issue)).isInstanceOf(ApiException.class);
+    }
+
+    @Test
+    void productAndLogisticsActionChangesNothingInSupportPolicyOrAiEvaluation_AC_VOC_10() throws Exception {
+        long issue = confirmedIssue();
+        long proposal = ((Number) improvements.propose(1, 3, issue, new ImprovementService.Content("포장 파손", "시험 믹서", "완충재 부족 가설", "포장 변경",
+                List.of("RETENTION"), "재구매 유지 가설", "PRODUCT_RETURN_RATE"), null, null).get("proposalId")).longValue();
+        long action = ((Number) improvements.decide(1, 1, proposal, new ImprovementService.Approval("APPROVED", "검토", 3L, "PRODUCT", List.of("LOGISTICS"),
+                "PRODUCT_RETURN_RATE", 28, ago(150).toString(), ago(198).toString())).get("actionId")).longValue();
+        String policyBefore = db.queryForObject("SELECT count(*) || ':' || coalesce(max(id),0) FROM policy_versions", String.class);
+        improvements.actionStatus(1, 3, action, "IN_PROGRESS", null);
+        improvements.actionStatus(1, 3, action, "MEASURING", null);
+        outcomes.record(1, 3, action, ago(1).toString(), "계절 영향", "합성 데이터");
+        Map<String, Object> done = improvements.actionStatus(1, 1, action, "COMPLETED", null);
+        assertThat(done.get("primaryTarget")).isEqualTo("PRODUCT");
+        assertThat(done.get("policyReviewNeeded")).isEqualTo(false);
+        assertThat(done.get("supportAnalysisEvaluationTarget")).isEqualTo(false);
+        assertThat(db.queryForObject("SELECT count(*) || ':' || coalesce(max(id),0) FROM policy_versions", String.class)).as("상담 정책 자동 변경 없음").isEqualTo(policyBefore);
+        evaluation.candidates(1, 3, null); // 후보 맞춤을 돌린 뒤에도
+        assertThat(db.queryForObject("SELECT count(*) FROM evaluation_case_candidates WHERE reason='AI_EVALUATION_ACTION'", Integer.class)).as("AI 평가 후보 없음").isZero();
     }
 
     @Test

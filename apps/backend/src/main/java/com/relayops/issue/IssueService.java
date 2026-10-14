@@ -146,7 +146,8 @@ public class IssueService {
                 SELECT i.subject_type, i.attribute, i.product_id, h.rules, h.source_count, h.customer_count FROM issue_detection_hits h
                 JOIN issues i ON i.id=h.issue_id WHERE h.organization_id=? AND h.run_id=?""", rs -> {
             long p = rs.getLong(3);
-            Key key = new Key(rs.getString(1), rs.getString(2), rs.wasNull() ? null : p);
+            Long product = rs.wasNull() ? null : p;
+            Key key = new Key(rs.getString(1), rs.getString(2), product);
             stored.put(key, Map.of("rules", List.of((String[]) rs.getArray(4).getArray()), "sourceCount", rs.getInt(5), "customerCount", rs.getInt(6)));
         }, org, runId);
         List<Map<String, Object>> items = new ArrayList<>();
@@ -325,9 +326,10 @@ public class IssueService {
             VocAxes.Axis axis = axes.axis(subject, attribute);
             int base = negative && axis != null && axis.defaultSeverity() != null ? VocAxes.SEVERITIES.indexOf(axis.defaultSeverity()) : 0;
             boolean raisedHigh = rank >= VocAxes.SEVERITIES.indexOf("HIGH") && rank > base;
-            long productId = rs.getLong("product_id");
+            long productValue = rs.getLong("product_id");
+            Long productId = rs.wasNull() ? null : productValue; // wasNull은 바로 앞에 읽은 열 기준이라 곧바로 확인한다
             out.add(new Evidence(rs.getLong("id"), rs.getLong("source_id"), rs.getTimestamp("occurred_at").toInstant(), subject, attribute,
-                    rs.wasNull() ? null : productId, rs.getLong("canonical"), severity, raisedHigh, "CRITICAL".equals(severity)));
+                    productId, rs.getLong("canonical"), severity, raisedHigh, "CRITICAL".equals(severity)));
         }, org, Timestamp.from(from), Timestamp.from(asOf), Timestamp.from(cutoff));
         return out;
     }
@@ -342,7 +344,8 @@ public class IssueService {
                               ORDER BY x.id DESC LIMIT 1) h ON TRUE
                 WHERE i.organization_id=? AND h.to_status IN ('REJECTED','CLOSED')""", rs -> {
             long p = rs.getLong(3);
-            Key key = new Key(rs.getString(1), rs.getString(2), rs.wasNull() ? null : p);
+            Long product = rs.wasNull() ? null : p;
+            Key key = new Key(rs.getString(1), rs.getString(2), product);
             Instant at = rs.getTimestamp(5).toInstant();
             out.merge(key, at, (x, y) -> x.isAfter(y) ? x : y);
         }, Timestamp.from(cutoff), org);
