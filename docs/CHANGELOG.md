@@ -4,6 +4,47 @@
 
 ## Unreleased
 
+### 진입·지도 문서의 낡은 안내 정정 (1단계, 문서만)
+
+- CLAUDE.md: 확정된 CONTRACTS 4.2.1·4.2.2를 다시 확인하라는 문장을 "승인 상태는 CONTRACTS 상단 기록과 관련 ADR에서 확인"으로, "Git 저장소가 아닐 수 있다"를 실패 명령·오류를 그대로 적으라는 문장으로 바꿈.
+- apps/ai/AGENTS.md: "문서 상단의 검토 대기 필드"(상단 3건은 ADR-044로 확정)를 "검토 대기로 표시된 필드"로 일반화.
+- PROJECT_PROPOSAL 대상을 결정사항 D1(CS 1~5명 이커머스 팀)에 맞춤.
+- docs/README: `docs/research/` 설명을 실제 내용(council 기록·초기 조사 메모)으로 고치고, 지도에 없던 `CS_AI_POLICY.md` 추가.
+- 미룸(2단계에서 Codex와 함께): AGENTS의 정의 사본과 DOMAIN 1절의 차이, AUTOMATION 5절·GEMINI.md의 Gemini 읽기 목록.
+
+### 문서 검사 기준 정리 (docs:lint 오류 25건 → 0건, 폴더 단위 제외 없음)
+
+- 외부 수집 원문(`research/` 아래 `raw/`, 2개 파일 오류 16건): 원문은 고치지 않고 `docs-lint`에서 용어 규칙(`term/*`)만 경고로 낮춤. 낮춘 진단도 출력하고 "외부 수집 원문의 용어 경고 N건"으로 따로 셈. 숫자 주장 규칙은 그대로.
+- 기획 결정 원본(`자료실/01_결정사항.md`, 1건): 전체 검사 유지, KMAC 조사 인용 줄에만 사유 있는 `lint-ok`.
+- 과거 조사·블로그 기록(4개 파일 8건): 파일 단위로 낮추지 않고 줄마다 사유 있는 `lint-ok`(채용공고·타사 과금·외부 조사·출처 제목 인용, 혼용 예시 단어, 가격 상한 계산식). 이후 새로 쓰는 줄은 그대로 검사됨.
+- README 검사 절과 CLAUDE.md의 lint 기준 문장 갱신.
+- (2026-10-14) `docs-lint`가 하위 폴더의 생성 폴더(`apps/web/node_modules` 등)를 이름으로 건너뛰게 함. 루트 기준 경로만 비교해 의존성 Markdown까지 읽느라 PC에서 150초 안에 끝나지 않았음.
+
+### 상담 분석 평가 도구: 프롬프트 버전별 결과 분리와 지표 분리 (ADR-052 D4-2, Gemini 호출 없음)
+
+- 결과 파일을 Provider·모델·프롬프트 버전마다 분리. 이름에 버전이 없는 기존 파일(`gemini-gemini-3.8-flash.jsonl`·`local-baseline.jsonl`)은 이름·내용을 그대로 두고 v3 결과로 읽고, v4부터 `-v4`가 붙은 새 파일에 쌓는다. 다른 버전 기록이 섞인 파일에 이어 쓰면 멈춘다. 새 기록에는 실패 사례에도 `promptVersion`을 남긴다.
+- `--report`가 같은 폴더의 VOC 결과(`voc-*.jsonl`)를 읽다가 멈추던 문제 수정. 상담 분석 결과(`local-`·`gemini-`)만 읽는다.
+- 지표 분리: `schemaValidityRate`는 형식 검사 통과(내용 검사 실패 포함), 새 `contentCheckPassRate`는 형식·내용 검사 모두 통과. 분모는 둘 다 실행한 사례 수. Node 참고 평가기도 형식만 재므로 뜻이 같아졌다(형식 규칙 세부는 다름, SUPPORT 2절).
+- 기존 Gemini 24건 재계산(새 호출 없음): 형식 75.00%(18/24) → 91.67%(22/24), 내용 검사 통과 75.00%(18/24). 예전 "형식 75%"는 내용 검사 통과율이었다. SUPPORT_ANALYSIS_EVALUATION 2·4·6절, METRICS `M-14` 정의, ADR-052 상태 역참조, AI_HANDOFF 남은 작업 반영.
+- 시험 4개 추가: v3 사례 ID가 있어도 v4 실행이 건너뛰어지지 않고 v3 파일이 바뀌지 않음, 다른 버전 파일 이어 쓰기 거부, VOC 결과가 같은 폴더에 있을 때 보고서, 두 지표 분리.
+- 문서 상태 정리(같은 날): IMPLEMENTATION_GAP_AUDIT 3-2 표의 `TOOL_FAILURE`·`APPROVAL_EXPIRED`를 동작(취소 경로)으로, `PERMISSION_DENIED`를 "API 403만, Case 이관 연결 없음"으로 고치고 오래된 "연결 작업이 남아 있다" 문장을 바꿈. CLAUDE.md의 lint 건수 28건을 2026-10-13 확인값으로 갱신.
+
+### 문서 상태 표기 정리 (Claude·Codex 이중 점검 반영, 설계·제품 코드 변경 없음)
+
+- AI_HANDOFF: "Git 저장소가 아니다" 문장 정정, 앞부분을 현재 상태(설계·구현·테스트 기록·실측 구분)·남은 작업·다음 한 단계로 재구성, 연혁은 CHANGELOG·평가 문서 참조로 대체. 2026-09-13의 Docker API 미응답 문장 제거(이후 2026-09-29·10-06 PostgreSQL 통과 기록으로 대체).
+- IMPLEMENTATION_GAP_AUDIT 7절 1·3·6·7·8번과 AI 검사 격차의 계약 상태를 코드·기록에 맞춰 다시 판정(`requiredAuthority`·`TOOL_FAILURE`·`APPROVAL_EXPIRED` 구현, `PERMISSION_DENIED` 이관·법정 판정 Case 연결·`FR-106`은 미구현·부분으로 구분).
+- METRICS: Gemini 상담 분석 24건 실행 사실 반영(상세는 SUPPORT 6절), PoC-B·C는 관련 실행 기록과 공식 PoC 결과를 분리. PoC-A는 그대로.
+- README·SUPPORT_ANALYSIS_EVALUATION: ADR-036(ADR-044로 확정)·ADR-052(채택) 상태 반영. PROJECT_PROPOSAL "해결할 문제"를 PRODUCT_PLAN 1절·결정사항 D2에 맞추고 결정사항 4절 D2 반영 상태 정정.
+- 남은 상태 충돌 정리: AX-ROUTE·CONTRACTS의 "4.2·summary·messages[].id 검토 대기"를 ADR-044 확정 상태로(당시 기록은 구분해 남김), AI_HANDOFF 현재 단계를 "MVP 1 핵심 흐름 구현, 잔여 구현·검증 있음"으로, DECISIONS ADR-036·039·041의 검토 대기 문장에 ADR-044 역참조만 추가.
+- 검사: PRODUCT_PLAN의 외부 챗봇 인용 3곳에 사유 있는 `lint-ok`. `docs-lint` 검사 제외에 생성 빌드 폴더 `apps/backend/build` 추가(Cowork PC 환경에서 읽기 권한 오류 EACCES로 검사가 중단되는 것을 재현해 확인).
+
+### MVP 2~3 설계 확정과 원본 문서 반영 (ADR-053 채택, ADR-052 채택, 문서만)
+
+- 사용자 결정 4~9 확정(2026-10-12): 구현 순서는 고객 식별 연결부터(ADR-051 순서 대체), 측정 관문은 "반복 문제 구현 전", 개선 보고서 전달·검수 단계·고객 누적 요약은 기획 결정사항 D5·D6 적용, 개선 과제 승인은 팀장 기본(설정으로 기획자), ADR-052 채택.
+- 반영: REQUIREMENTS(4절 네 칸 형식·D3 완료 의미, 5절 권한표, FR-220 고객 누적 요약, AC-VOC-20~36, 11절 순서), CONTRACTS(4절 위험도·다음 행동 기준, 9절 `REGRADE`·새 역할, 새 10절), METRICS(M-47~M-61, M-37·38 보류), TEST-PLAN(4.5~4.8), DOMAIN(원칙 5·7, 10-4 식별 규칙), 용어 사전(새 역할·식별·고객 누적 요약·검수 단계 등), 구현 격차(2-4·2-5절), PRODUCT_PLAN(5-1·5-2·5-3·5-6·8-4), BENCHMARK-EVIDENCE(고객 가치 사용 범위), CLAUDE.md(집중 범위), DECISIONS(ADR-053, ADR-051 대체 표시, ADR-052 채택), AI_HANDOFF·README.
+- 설계 확정본 `docs/design/RelayOps_MVP1-3_통합설계_v6.md`(동결 기록) 추가. 결정사항 문서 4절에 반영 상태를 표시.
+- 코드·DB 변경 없음. 검증: `docs:check` 통과, `docs:lint` 기존 오류 28건·경고 7건 그대로(새 진단 없음).
+
 ### 문제 정의 고정 규칙을 진입 문서에 연결 (문서만)
 
 - 원인: MVP 2·3 설계 중 AI가 결정 기록 없이 MVP 2·3용 문제 문장을 새로 씀. `WORK_METHOD.md`와 문제 정의 원본(`PRODUCT_PLAN.md` 1절)을 가리키는 진입 문서가 없었음.

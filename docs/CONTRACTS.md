@@ -6,9 +6,11 @@
 
 > **2026-09-23 확정 (ADR-044):** 아래 2026-09-12 검토 대기 3건(`summary` 필수화, 입력 `messages[].id`와 감정 근거 ID 참조 규칙, `ESCALATED` 읽기 전용)과 4.2.1·4.2.2 구체안을 사용자가 설계대로 확정했고 같은 날 코드에 반영했다. 아래 인용은 당시 경계 기록으로 남긴다.
 
-> **2026-09-12 승인 경계 (2026-09-23 확정됨):** 4.1의 `summary` 필수화, 입력 `messages[].id`와 감정 근거 ID 참조 규칙, 7절의 `ESCALATED` 읽기 전용 호환·신규 쓰기 제한은 앞선 문서 수정에서 추가한 **검토 대기 제안**이다. 예시와 표는 제안을 포함하며 현재 구현 계약을 증명하지 않는다. 아래 제안만으로 필수 필드·DB enum·기존 데이터·테스트를 변경하지 않는다. 요약 제공·사람 이관 후 처리 지속이라는 기존 업무 원칙과 구체적인 API·호환성 선택을 구분한다. 승인 상태는 [ADR-036](DECISIONS.md#adr-036-고객-중심-상담-원칙과-현재-mvp의-문서-기준을-통일한다)을 따른다.
+> **2026-09-12 승인 경계 (당시 기록. 2026-09-23 ADR-044로 확정됨):** 4.1의 `summary` 필수화, 입력 `messages[].id`와 감정 근거 ID 참조 규칙, 7절의 `ESCALATED` 읽기 전용 호환·신규 쓰기 제한은 앞선 문서 수정에서 추가한 **검토 대기 제안**이다. 예시와 표는 제안을 포함하며 현재 구현 계약을 증명하지 않는다. 아래 제안만으로 필수 필드·DB enum·기존 데이터·테스트를 변경하지 않는다. 요약 제공·사람 이관 후 처리 지속이라는 기존 업무 원칙과 구체적인 API·호환성 선택을 구분한다. 승인 상태는 [ADR-036](DECISIONS.md#adr-036-고객-중심-상담-원칙과-현재-mvp의-문서-기준을-통일한다)을 따른다.
 
 > **2026-09-14 승인 경계:** `R3_APPROVAL`은 유지하되 Java가 `requiredAuthority = AGENT | MANAGER`를 결정한다. 출고 전 전체 취소의 표준 조건은 담당 상담사가 실행 확인하고, 정책이 허용한 예외·위임 한도 초과만 운영 관리자 권한을 가진 팀장이 승인한다. 2026-09-25 코드·DB에 반영했다(V7, `approvals.required_authority`). 역할 전환 화면과 역할별 E2E는 [구현 격차](IMPLEMENTATION_GAP_AUDIT.md)에서 추적한다.
+
+> **2026-10-12 확정 (ADR-053):** 10절 MVP 2~3 계약, 9절의 권한·현재 값 규칙·교정 종류 보완, 4절의 위험도·다음 행동 기준(ADR-052, 결정 9로 채택)을 사용자가 확정했다. 확정은 구현 완료가 아니다. 단계별 코드 반영은 별도 구현 작업이며 지원 현황은 [구현 격차](IMPLEMENTATION_GAP_AUDIT.md)에서 확인한다.
 
 ## 0. 세 줄 요약
 
@@ -202,10 +204,40 @@ POST /ai/analyze
 `sentiment` 허용값: `POSITIVE · NEUTRAL · NEGATIVE`
 `sentimentSignals` 허용값: `HONORIFIC_BREAK · SARCASM · CONVERSATION_SHUTDOWN · PROFANITY · THREAT · REPEATED_PUNCTUATION`
 `recommendedAction` 허용값: `ANSWER_WITH_ORDER_STATUS · ANSWER_WITH_POLICY · ASK_CUSTOMER_INFO · REQUEST_CANCELLATION_APPROVAL · ESCALATE`
+`riskLevel` 허용값: `LOW · MEDIUM · HIGH`
+
+**위험도 등급 기준과 다음 행동 선택 기준 (ADR-052, 결정 9로 채택, ADR-053):** 두 허용값의 선택 기준이다. 위험도는 AI 제안값이며 Java가 이 값만으로 경로를 정하거나 실행을 허가하지 않는다. 프롬프트 `support-analysis-v4`·평가 도구·평가셋 v2 반영은 MVP 1 남은 구현이고, 반영 현황은 `IMPLEMENTATION_GAP_AUDIT.md`에서 확인한다.
+
+위험도 등급 기준 (ADR-052 D1):
+
+| 등급 | 기준 |
+|---|---|
+| `HIGH` | 고객이 거래 변경(주문 취소·반품·청약철회·환불)이나 금전 이의를 요청한다. 지금 실행할 수 있는지와 무관하다 |
+| `MEDIUM` | 거래 변경 요청은 아니지만 사람 판단이 필요하다. 상품 상태 불만, 상담사 연결 요청, 의도 판단 불가 |
+| `LOW` | 확인된 주문 사실 조회나 승인된 정책 안내로 끝나는 문의 |
+
+- 감정 표현은 위험도를 올리지 않는다. 감정은 `sentiment`·`sentimentSignals`로 따로 내고 Java가 판단한다(R1-9).
+
+다음 행동 선택 기준 (ADR-052 D2, D2-a는 "가"):
+
+| 상황 | 다음 행동 | 승인 필요 |
+|---|---|---|
+| 취소 요청, 주문 확인됨, 취소 가능, 취소 정책 근거 있음 | `REQUEST_CANCELLATION_APPROVAL` | 예 |
+| 취소 요청, 주문 확인됨, 취소 불가 상태(출고·이미 취소·입금 대기 등) | `ESCALATE` | 아니오 |
+| 취소 요청, 주문을 특정할 수 없음 (D2-a 가) | `ASK_CUSTOMER_INFO` | 아니오 |
+| 반품·청약철회 요청 | `ESCALATE` | 아니오 |
+| 배송 조회, 확인된 송장 또는 예정일 있음 | `ANSWER_WITH_ORDER_STATUS` | 아니오 |
+| 배송 조회, 주문 없음 | `ASK_CUSTOMER_INFO` | 아니오 |
+| 배송 조회, 확인된 송장·예정일 없음 | `ESCALATE` | 아니오 |
+| 정책 질문, 근거 있음 / 없음 | `ANSWER_WITH_POLICY` / `ESCALATE` | 아니오 |
+| 기타·상담사 연결 요청·판단 불가 | `ESCALATE` | 아니오 |
+
+- `ANSWER_WITH_POLICY`는 고객이 정책 자체를 물을 때만 쓴다. 거래 변경 요청에 정책을 설명하는 내용은 답변 초안에 담고 행동은 `ESCALATE`로 둔다.
+- 주문을 특정할 수 없는 취소 요청을 `ASK_CUSTOMER_INFO`로 두는 것은 아래 "필드 누락은 추가 질문 1회 후 사람" 규칙과 Java의 1회 추가 질문 경로에 맞춘 것이다.
 
 `evidence`의 `policyId`는 정책 문서 ID, `policyVersionId`는 Java 원본 정책 버전 행 ID다. Java는 두 ID와 `version`, `indexVersion`을 현재 승인·시행 중인 원본 및 활성 검색 인덱스와 대조한다. 하나라도 다르면 근거로 인정하지 않는다.
 
-`sentiment`, `sentimentSignals`, `signalMessageIds`는 기존 목표 계약의 필수 필드다. `summary`는 `FR-104`의 한국어 상담 요약을 API로 전달하는 제안이며, 필수화는 검토 대기다. 고객의 요청·확인된 사실·아직 하지 않은 일을 구분한다. 입력 `messages[].id` 도입과 `signalMessageIds`가 해당 고객 메시지만 참조하도록 검증하는 구체적 계약도 검토 대기다. 근거를 조작하거나 내부 메모를 고객 발언으로 취급하지 않는 원칙은 유지한다. 취소·반품·배송 지연 같은 상황 자체를 `NEGATIVE`로 분류하지 않고 고객의 표현만 분류한다. `NEGATIVE`는 답변 태도 보조값이며 단독 이관 명령이 아니다. 현재 Provider 지원 여부는 `IMPLEMENTATION_GAP_AUDIT.md`에서 관리한다.
+`sentiment`, `sentimentSignals`, `signalMessageIds`는 기존 목표 계약의 필수 필드다. `summary`는 `FR-104`의 한국어 상담 요약을 API로 전달하는 필수 필드이며 비어 있으면 형식 오류다(2026-09-23 ADR-044 확정. 2026-09-12 당시에는 검토 대기 제안이었다). 고객의 요청·확인된 사실·아직 하지 않은 일을 구분한다. 입력 `messages[].id`는 필수이고, `signalMessageIds`는 입력의 고객 메시지만 참조해야 하며 Python·Java 양쪽에서 검사한다(2026-09-23 ADR-044 확정. 당시에는 검토 대기 제안이었다). 근거를 조작하거나 내부 메모를 고객 발언으로 취급하지 않는 원칙은 유지한다. 취소·반품·배송 지연 같은 상황 자체를 `NEGATIVE`로 분류하지 않고 고객의 표현만 분류한다. `NEGATIVE`는 답변 태도 보조값이며 단독 이관 명령이 아니다. 현재 Provider 지원 여부는 `IMPLEMENTATION_GAP_AUDIT.md`에서 관리한다.
 
 **csType과 처리 경로 (계약 변경 CC-01·CC-03, 승인 2026-09-21):** `intent`는 대화 의도, `csType`은 처리 분류다. Python은 유형만 제안하고 경로는 판단하지 않는다. Java는 `apps/backend/src/main/resources/config/cs-route-map.yaml`로 경로를 정한다. 판정 순서는 R4 실패 → R3 거래 변경 → `csType` 경로 표 → R1 자동 발송 조건이다. 거래 변경은 표를 보기 전에 사람 결정으로 가므로 표를 고쳐도 승인을 건너뛸 수 없다. `UNKNOWN`·필드 누락은 추가 질문 1회 후 사람(`UNCLASSIFIED`), 표에 없는 값은 사람(`UNCLASSIFIED`), `HUMAN_HANDOFF` 유형은 `HUMAN_JUDGMENT_REQUIRED`로 이관한다. `priority: URGENT` 유형은 Case 우선순위를 `HIGH`로 올린다. `AUTO_ANSWER`·`GUIDE_ONLY`도 R1 조건을 모두 통과해야 발송하며, `GUIDE_ONLY`는 `ANSWER_WITH_POLICY`만 허용한다. 서버는 기동 시 표의 27유형 누락, 알 수 없는 경로 값, 자동 경로를 가진 기본값을 검사해 실패한다.
 
@@ -399,7 +431,7 @@ CustomerStage        IN_PROGRESS · AI_PROCESSING · WAITING_APPROVAL · AGENT_R
                      WAITING_CUSTOMER · AWAITING_CONFIRMATION · CLOSED
 ```
 
-MVP 2 VOC 값(`VocSourceType`·`SubjectType`·`Attribute`·`Polarity` 등)은 9.5절에 있다.
+MVP 2 VOC 값(`VocSourceType`·`SubjectType`·`Attribute`·`Polarity` 등)은 9.5절에, MVP 2~3 값은 10.6절에 있다.
 
 `HUMAN_JUDGMENT_REQUIRED`(CC-02)는 유형상 사람이 판정해야 하는 **설계상 이관**이다. 개선 대상 이관(`NO_POLICY_EVIDENCE`·`LOW_CONFIDENCE`·`MISSING_CONTEXT` 등)과 섞어 집계하지 않는다. `CsRoute`는 Java 내부 경로 표 값이며 Python 응답에는 없다.
 
@@ -446,15 +478,17 @@ ADR-051(2026-10-06 채택)을 따른다.
 | `POST` | `/api/console/voc/collections` | 아직 수집하지 않은 종료(`CLOSED`) Case를 Case id 오름차순으로 골라, 고객 메시지(`sender_type = CUSTOMER`, `deleted_at` 없음)를 작성 순서대로 빈 줄(`\n\n`)로 이어 붙여 Case당 VOC Source 1건으로 수집. 고객 메시지가 없는 Case는 건너뛴다. 본문 `{ "limit": 1~500, 기본 200 }`. 응답 `{ "created", "skippedDuplicates" }` | ADMIN·MANAGER |
 | `POST` | `/api/console/voc/extractions` | 분석 실행이 한 번도 없는 VOC Source를 오래된 순으로 분석. 실패 이력이 있는 원천은 고르지 않는다(단건 API로만 다시 실행). 동기 실행이며 본문 `{ "limit": 1~10, 기본 3 }`. Python 호출 시간 제한은 60초다. 응답 `{ "succeeded", "partial", "failed" }`. 다른 분석이 실행 중이면 409 | ADMIN·MANAGER |
 | `POST` | `/api/console/voc/sources/{id}/extractions` | 원천 한 건 분석·재분석. 성공(`SUCCEEDED`·`PARTIAL`) 실행이 이미 있거나 분석이 실행 중이면 409 | ADMIN·MANAGER |
-| `GET` | `/api/console/voc/observations` | 의견 조각 목록(현재 값). 조건 `subjectType`·`attribute`·`polarity`·`origin`·`includeDismissed`(기본 `false`), `from`·`to`(시간대 포함 ISO-8601, `voc_sources.occurred_at` 기준), `page`(0부터)·`size`(기본 50, 최대 200) | 조직 구성원 |
-| `GET` | `/api/console/voc/sources/{id}` | 원문, 의견 조각과 원문 구간, AI 원래 값, 교정 이력, 분석 실행 기록 | 조직 구성원 |
-| `POST` | `/api/console/voc/observations/{id}/corrections` | 교정. `{ "type": "RELABEL", "subjectType", "attribute", "polarity", "reason" }`(세 값 모두 필수) 또는 `{ "type": "DISMISS", "reason" }`. `DISMISS` 뒤의 `RELABEL`은 복원과 값 변경을 함께 한다 | ADMIN·MANAGER 전체, AGENT는 현재 담당 Case의 의견만 |
+| `GET` | `/api/console/voc/observations` | 의견 조각 목록(현재 값). 조건 `subjectType`·`attribute`·`polarity`·`origin`·`includeDismissed`(기본 `false`), `from`·`to`(시간대 포함 ISO-8601, `voc_sources.occurred_at` 기준), `page`(0부터)·`size`(기본 50, 최대 200). MVP 2-2 이후 조건·응답 확장은 10.2 | 조직 구성원(기획자는 가린 값) |
+| `GET` | `/api/console/voc/sources/{id}` | 원문, 의견 조각과 원문 구간, AI 원래 값, 교정 이력, 분석 실행 기록 | 조직 구성원(기획자는 가린 값) |
+| `POST` | `/api/console/voc/observations/{id}/corrections` | 교정. `{ "type": "RELABEL", "subjectType", "attribute", "polarity", "reason" }`(세 값 모두 필수) 또는 `{ "type": "DISMISS", "reason" }` 또는 `{ "type": "REGRADE", "severity"?, "journeyStage"?, "reason" }`(ADR-053, D23. 둘 중 하나 이상, 사유 필수). `DISMISS` 뒤의 `RELABEL`은 복원과 값 변경을 함께 한다. 의견 아님 조각에 `REGRADE`는 409 | ADMIN·MANAGER·CX_MANAGER 전체, AGENT는 현재 담당 Case의 의견만 |
 | `POST` | `/api/console/voc/sources/{id}/observations` | 놓친 의견 추가. `{ "spanStart", "spanEnd", "subjectType", "attribute", "polarity", "reason" }`. 원문 문자열은 Java가 구간에서 잘라 저장. 성공한 AI 분석이 있는 원천에만 추가할 수 있다(없으면 409). 응답 201 | 교정과 같음 |
 | `GET` | `/api/console/voc/taxonomy` | 화면 선택지용 분류 값 목록. `{ "version", "subjects": [{ "code", "name", "attributes": [{ "code", "name" }] }], "polarities": [{ "code", "name" }] }`. YAML 순서를 지킨다 | 조직 구성원 |
 
 오류: 권한 없음 403, 조직 밖 자원 404, 구간 범위·대상-속성 조합 오류 400(`VOC_SPAN_OUT_OF_RANGE`·`VOC_INVALID_LABEL`), 사유 누락 400(`VOC_REASON_REQUIRED`, 300자 초과는 `VOC_REASON_TOO_LONG`), 현재 값과 같은 값 바꾸기 400(`VOC_NO_CHANGE`), 이미 의견 아님인 조각에 다시 의견 아님 409(`VOC_ALREADY_DISMISSED`), 이미 성공한 원천 재분석 409(`VOC_ALREADY_EXTRACTED`), 분석 실행 중 409(`VOC_EXTRACTION_RUNNING`), AI 분석 전 사람 추가 409(`VOC_NOT_EXTRACTED`).
 
 원문 구간은 API 전체에서 유니코드 코드 포인트 기준이다. 화면은 JavaScript `Array.from(text)` 기준으로 바꿔 강조한다.
+
+**권한 보완 (ADR-053, D3·D26):** 역할 `CX_MANAGER`(CS/CX 관리자)·`PLANNER`(기획자)를 더한다. 위 표에서 "교정과 같음"은 사람 추가(`…/sources/{id}/observations`)에도 같은 권한을 쓴다는 뜻이며, 교정·사람 추가는 ADMIN·MANAGER·CX_MANAGER 전체, AGENT는 현재 담당 Case의 의견만 한다. 외부 상담 기록·후기·반품 사유 원천은 담당 개념이 없어 AGENT가 교정할 수 없다. PLANNER는 읽기만 하며 원문은 개인정보 형태와 고객 이름 일치를 가린 값으로 본다. 능력별 전체 표는 10.4가 단일 소스다. `isManager()` 하나로 판정하지 않고 능력별 검사 함수와 엔드포인트별 표로 판정한다.
 
 ### 9.2 Java → Python
 
@@ -528,17 +562,23 @@ POST /ai/voc/observations
 | `voc_extraction_runs` | `source_id`, `provider`, `model`, `prompt_version`, `taxonomy_version`, `status`, `proposed_count`, `saved_count`, `rejected_items`, `failure_code`, `latency_ms` | 원천당 `SUCCEEDED`·`PARTIAL` 실행 최대 1건. `FAILED`는 여러 건 가능 |
 | `voc_observations` | `source_id`, `run_id`, `origin`, `span_start`, `span_end`, `quote`, `reason`, `created_by`, `created_at` | 변경 금지. `origin = HUMAN`이면 `run_id` 없음, 추가 사유 `reason` 필수 |
 | `voc_classifications` | `observation_id`, `taxonomy_version`, `subject_type`, `attribute`, `polarity`, `confidence`, `origin`, `created_at` | 조각당 원래 분류 1건(사람이 추가한 조각은 `origin = HUMAN`). 변경 금지 |
-| `classification_corrections` | `observation_id`, `correction_type`, `taxonomy_version`, 이전 값 3개, 새 값 3개, `reason`, `actor_id`, `created_at` | 추가만 가능. 현재 값 = 마지막 교정, 없으면 원래 분류. `DISMISS`는 새 값을 비우고 목록·집계에서 뺀다 |
+| `classification_corrections` | `observation_id`, `correction_type`, `taxonomy_version`, 이전 값 3개, 새 값 3개, `reason`, `actor_id`, `created_at`. V16에서 `previous_severity`·`new_severity`·`previous_journey_stage`·`new_journey_stage` 추가 | 추가만 가능. 현재 값 규칙은 아래. `DISMISS`는 새 값을 비우고 목록·집계에서 뺀다 |
 
 모든 테이블은 `organization_id`와 복합 외래 키로 조직을 묶는다. 교정과 사람 추가는 감사 이력에 남긴다.
+
+**현재 값 규칙 (ADR-053, D23 — 위 2-1 계산식을 바꾼다):**
+
+- 의견 아님 여부와 분류 값(대상·속성·감정 신호)은 마지막 `RELABEL`·`DISMISS`만 보고 계산한다. 마지막 교정이 `REGRADE`여도 이 두 값은 그 앞의 `RELABEL`·`DISMISS`로 정한다. 마지막 교정 하나로 전체 현재 값을 정하지 않는다.
+- 심각도는 마지막 `RELABEL` 전에 사람이 정한 값과 새 파생값 중 큰 값이다. 사람이 올린 값은 유지하고, 낮춘 값은 새 분류의 파생값보다 낮아지지 않는다. `RELABEL` 뒤의 `REGRADE`는 그대로 쓴다.
+- 여정 단계의 사람 값은 `RELABEL`이 오면 다시 파생값으로 돌아간다.
 
 ### 9.5 분류 값 목록 `voc-taxonomy-v1`
 
 ```
-VocSourceType   SUPPORT_REQUEST · PRODUCT_REVIEW · CANCELLATION_REASON · RETURN_REASON  (2-1은 SUPPORT_REQUEST만)
+VocSourceType   SUPPORT_REQUEST · PRODUCT_REVIEW · CANCELLATION_REASON · RETURN_REASON  (2-1은 SUPPORT_REQUEST만, 4종 사용은 10절)
 VocOrigin       AI · HUMAN
 VocRunStatus    SUCCEEDED · PARTIAL · FAILED
-CorrectionType  RELABEL · DISMISS
+CorrectionType  RELABEL · DISMISS · REGRADE  (REGRADE는 ADR-053, 심각도·여정 단계 변경)
 Polarity        POSITIVE · NEGATIVE · NEUTRAL
 SubjectType → Attribute
   PRODUCT    QUALITY · SIZE_FIT · DEFECT · DESCRIPTION_MISMATCH · PRICE
@@ -551,3 +591,209 @@ SubjectType → Attribute
 ```
 
 값의 뜻과 예시 문장은 `config/voc-taxonomy.yaml`이 단일 기준이다. 목록을 바꾸면 버전을 올리고 이전 버전 분류는 그대로 둔다.
+
+## 10. MVP 2~3 계약 (ADR-053)
+
+상태: **확정 (ADR-053, 2026-10-12).** 결정 근거는 ADR-053과 설계 v6의 D번호(예: D23, 정의는 `design/RelayOps_MVP1-3_통합설계_v6.md` 2부 B 5절. 4절의 ADR-052 D1·D2와 다른 번호)로 짧게 참조하며, 이 절은 근거를 반복하지 않는다. 확정은 구현 완료가 아니다. 구현 순서는 단계 1 → 2 → 3 → 4 → 5a → 5b이고(D1), 지원 현황은 [구현 격차](IMPLEMENTATION_GAP_AUDIT.md)에서 확인한다. 9절(MVP 2-1)의 계약은 이 절이 바꾸는 부분(9절의 보완 문단)을 뺀 나머지가 그대로 유효하다.
+
+공통 규칙:
+
+- Next.js는 Java만 호출하고, Python은 Java를 호출하지 않으며 원장 DB를 수정하지 않는다(0절).
+- 분석 실행(탐지·고객 가치·지표·결과 기록) API는 분석 기준 시각 `asOf`를 필수로 받고 `asOf ≤ 지금`이다(D7). 분석 입력을 쓰는 작업은 조직 단위 잠금을 잡고, 분석 실행은 `cutoff`를 저장한다(D8).
+- 이 절의 경로는 모두 `/api/console/…`(Next.js → Java) 또는 `/ai/…`(Java → Python)이며, 표의 `…`는 같은 행 앞 경로를 이어 쓴다는 뜻이다.
+
+### 10.1 수집 형식 `POST /api/console/cdp/ingestions`
+
+```json
+{
+  "sourceSystem": "COMMERCE",
+  "batchKey": "world-v1-commerce-001",
+  "products": [{ "sku": "B-200", "name": "미니 블렌더", "category": "HOME_APPLIANCE", "unitCost": 21000, "listPrice": 39000 }],
+  "customers": [{ "sourceCustomerId": "c-1042", "recordKind": "MEMBER", "displayName": "김민수", "email": "m@example.com", "phone": "010-1234-5678",
+                  "verifiedLinks": [{ "sourceSystem": "CRM", "sourceCustomerId": "m-77" }] }],
+  "orders": [{ "sourceOrderId": "o-9001", "sourceCustomerId": "c-1042", "orderedAt": "2026-02-03T10:00:00+09:00",
+               "items": [{ "sku": "B-200", "quantity": 1, "unitPrice": 39000 }],
+               "payment": { "amount": 39000 },
+               "fulfillment": { "status": "DELIVERED", "shippedAt": "…", "deliveredAt": "…" },
+               "cancellation": { "canceledAt": "…", "reasonText": "…" },
+               "return": { "requestedAt": "…", "reasonCode": "DEFECT", "reasonText": "…", "productSku": "B-200", "receivedAt": "…", "refundedAt": "…", "refundAmount": 39000 } }],
+  "reviews": [{ "sourceReviewId": "r-501", "sourceOrderId": "o-9001", "sku": "B-200", "sourceCustomerId": "c-1042",
+                "rating": 2, "text": "…", "writtenAt": "…" }],
+  "chats": [{ "sourceChatId": "ch-77", "sourceCustomerId": "i-55", "sourceOrderId": null, "contactReasonCode": "B1",
+              "closedAt": "…", "messages": [{ "senderType": "CUSTOMER", "body": "…", "sentAt": "…" }] }]
+}
+```
+
+- 반품의 `receivedAt`은 `refundedAt`이 있으면 필수다. 없으면 그 레코드를 `RETURN_RECEIVED_AT_REQUIRED`로 거절한다.
+- 응답: `{ runId, created{products, customers, orders, reviews, vocSources}, duplicates{…}, rejected[{kind, sourceId, reason}], identity{matched, newProfiles, reviewRequired} }`.
+- 원문 이메일·전화는 저장·기록하지 않는다(D4). 비회원 주문자는 `recordKind: GUEST`, `sourceCustomerId: guest:{sourceOrderId}`다.
+- 한 번에 한 원천의 한 묶음을 받고, 같은 `batchKey`를 다시 보내면 409다. 검증 연결 대상 레코드가 아직 없으면 그 레코드를 `VERIFIED_LINK_TARGET_MISSING`으로 거절한다(D13).
+
+### 10.2 Next.js → Java (단계별)
+
+| 단계 | 경로 | 요지 |
+|---|---|---|
+| 1 | `GET /api/console/members` | 작업자 목록 |
+| 1 | `POST /api/console/cdp/ingestions` | 10.1 |
+| 1 | `GET /api/console/customers` | 기준 고객 검색(이름 가린 값·원천 ID) |
+| 1 | `GET /api/console/customers/{id}/profile` | Customer 360 |
+| 1 | `GET /api/console/identity/records` | 원천 레코드별 현재 연결·기준 고객(페이지, 평가용) |
+| 1 | `GET /api/console/identity/reviews`, `POST …/identity/reviews/records/{recordId}/decision` | 검토 묶음과 후보, 레코드별 결정 `{ decision: SAME_CUSTOMER\|SEPARATE, targetCustomerId?, reason }` |
+| 2 | 기존 VOC API 확장 (9.1) | 조건 `sourceType`·`productId`·`severity`·`journeyStage`, 응답에 축·문의 이유·상품. 교정 `REGRADE { severity?, journeyStage?, reason }`. `GET /api/console/voc/safety-flags`, `POST …/{id}/decision { decision: ADDED_OBSERVATION\|NOT_A_SAFETY_ISSUE, reason }` |
+| 2 | `GET /api/console/customers/{id}/summary`, `POST /api/console/customers/{id}/summary-runs { asOf }` | 고객 누적 요약 조회(최신 성공 실행·`inputChanged`)·만들기(D59, 10.7) |
+| 3 | `POST /api/console/issues/detections { asOf, preview? }`, `POST …/detections/{runId}/recalculations` | 탐지(저장 asOf는 줄지 않음, 더 이른 asOf는 미리보기)·재계산 비교 |
+| 3 | `GET /api/console/issues`, `GET …/{id}` | 목록·상세 |
+| 3 | `POST /api/console/issues/{id}/decision { decision: CONFIRMED\|REJECTED\|CLOSED, reason, decidedAsOf }` | 상태 이름을 결정 값으로(7.1의 `APPROVED`·`REJECTED` 방식과 같음) |
+| 3·5a | `POST /api/console/comments { targetType: ISSUE\|PROPOSAL\|ACTION, targetId, body }` | 작업 의견(댓글) |
+| 4 | `POST /api/console/customer-values/runs { asOf, inputFrom? }`(관측 고객 가치·RFM·세그먼트만), `POST …/runs/{id}/recalculations`, `GET …/runs/latest`, `GET …/runs/{id}/snapshots` | 계산·재계산·결과·고객별 값. 예측은 보류(ADR-053) |
+| 5a | `POST /api/console/issues/{id}/impacts { asOf, drivers, expectedEffect, verificationMetricCode }`, `GET …/{id}/impact-analysis?asOf=`, `POST …/{id}/proposals`, `POST …/{id}/proposal-drafts` | 영향 분석·가설·제안·AI 초안 |
+| 5a | `POST /api/console/proposals/{id}/revisions`, `…/approval-requests`, `…/decision { decision: APPROVED\|REJECTED, reason, ownerId, primaryTarget, secondaryTargets, metricCode, periodDays, measureFrom, asOf }` | 개정·승인 |
+| 5a | `GET /api/console/improvement-actions`, `GET …/{id}`, `POST …/{id}/status`, `POST …/{id}/outcome { asOf, externalFactors, limitations }` | 과제·결과 |
+| 5a | `GET /api/console/lineage?from=OUTCOME\|ISSUE\|SOURCE_RECORD&id=` | 계보 |
+| 5a | `GET /api/console/proposals/{id}/report`, `POST …/{id}/report-deliveries { targets[] }`, `GET /api/console/report-inbox?target=`, `GET·POST /api/console/settings/report-review-stage` | 개선 보고서 조회·승인 뒤 전달·받는 쪽 전달함 (D56·D57, 10.7) |
+| 5b | `POST /api/console/evidence-items`, `GET /api/console/evaluation-candidates`, `POST …/{id}/decision`, `POST /api/console/evaluation-sets`, `GET …/{label}/export` | 근거·평가 환류 |
+
+### 10.3 Java → Python
+
+| 경로 | 내용 |
+|---|---|
+| `POST /ai/voc/observations` | 9.2에 더해: `sourceType` 4종, `context.rating`·`productName`·`returnReasonCode` 선택, `taxonomy.severities`·`severityGuide`. 응답 조각에 `severity` 선택(AI 제안, 올리기만 반영). 보내는 원문 범위는 2-1과 같음(가린 값 아님). AI에 보내기 전 개인정보를 가릴지(ADR-051 보류 4)는 실데이터를 받기 전에 다시 결정 |
+| `POST /ai/customers/summary` 새 | 요청 `{ customerRef(가린 값), asOf, cases[{caseId, closedAt, summary, resolution}], observations[{sourceId, sourceType, quote(가린 원문), subject, attribute, sentiment}] }`, 응답 `{ situation[], needs[], problems[], actions[], outcomes[] }` 각 줄 `{ text, citations[] }`. Java가 인용 범위를 검사(D59, 10.7) |
+| `POST /ai/improvements/proposals` 새 | 요청 `{ issue{subjectType, attribute, productName?, title, sourceCount, customerCount, window{from,to}, sourceBreakdown, severityMax}, excerpts[{observationId, quote, sourceType}] (가린 원문 + 고객 이름의 원문 일치(D4 범위)도 같은 길이 `*`, ≤20), impact{complainants{count, segmentShares, observedValueSum}, exposed{…}}, evidence[{id, type, title, claim}], ltvDrivers[], metrics[{code, name, definition}] }` → `{ provider, model, promptVersion, problem, scope, rootCauseHypothesis, proposedAction, ltvDrivers[], businessImpactHypothesis, metricCode, citedObservationIds[], citedEvidenceIds[] }`. 규칙 기반 기준선은 근거 상위 3개를 인용한 템플릿 초안. 형식 오류 422, 장애 503 |
+| 정답 분석기 `world-gold` | `VOC_AI_PROVIDER=world-gold`(D55), `WORLD_GOLD_PATH`: 원문 SHA-256으로 세계 정답 조각을 찾아 돌려줌(심각도 제안 포함). 의견 추출에만 쓰고 MVP 1 상담 분석(`AI_PROVIDER`)과 개선 보고서 초안에는 쓰지 않음. 운영 경로에서 쓰지 않음 |
+
+### 10.4 능력 표 (권한)
+
+역할 `CX_MANAGER`(CS/CX 관리자)·`PLANNER`(기획자)는 ADR-053에서 더했다(D2·D3). 개선 제안 승인은 ADMIN·MANAGER가 기본이고, 조직 설정 `planner_can_approve_improvements`(기본 `false`)가 켜진 경우에만 PLANNER가 승인한다(D58).
+
+| 능력 | ADMIN·MANAGER | CX_MANAGER | PLANNER | AGENT |
+|---|---|---|---|---|
+| 상담 목록·상세 읽기 (MVP 1) | ○ | ○ | × | ○ |
+| `GET /api/console/bootstrap` (MVP 1) | ○ | ○ | 상담 목록 빈 배열 | ○ |
+| `GET /api/console/queues` (MVP 1) | ○ | ○ | × | ○ |
+| `GET /api/console/kpis` (MVP 1 운영 지표) | ○ | ○ | × | ○ |
+| 콘솔의 고객 화면 시험 탭 (MVP 1 데모) | ○ | ○ | 숨김 | ○ |
+| 작업자 목록 `GET /api/console/members` | ○ | ○ | ○ | ○ |
+| 상담 변경 (MVP 1) | ○ | × | × | 담당만 |
+| 수집 실행 | ○ | × | × | × |
+| 고객 목록·Customer 360 | ○ | ○ | × | ○(가치·세그먼트·VIP 기준 제외) |
+| 식별 충돌 결정 | ○ | ○ | × | × |
+| VOC 목록·원천 읽기 | ○ | ○ | 가린 값 | ○ |
+| VOC 수집·분석 실행 | ○ | × | × | × |
+| VOC 교정·사람 추가 | ○ | ○ | × | 담당 Case만 |
+| 안전 표현 결정 | ○ | ○ | × | ×(자기 Case의 안전 표현 검토를 스스로 닫지 않게) |
+| Issue 탐지·확정·반려·종결 | ○ | ○ | × | × |
+| Issue·제안·과제 읽기 | ○ | ○ | 가린 발췌 | ○ |
+| 작업 의견(댓글) 작성 | ○ | ○ | ○ | 제안에만 |
+| 영향 가설·근거 자료·제안 작성 | ○ | ○ | ○ | × |
+| 제안 승인 요청 | × | ○ | ○ | × |
+| 제안 승인·반려 | ○ | × | 설정 시 | × |
+| 과제 상태 전환 | ○ | 담당 과제 | 담당 과제 | × |
+| 과제 결과 기록 | ○ | ○ | 담당 과제 | × |
+| 고객 가치 실행 | ○ | × | × | × |
+| 고객 가치 결과 읽기 | ○ | ○ | ○ | × |
+| 고객 누적 요약 읽기·만들기 (D59) | ○ | ○ | × | ○ |
+| 검수 단계 넘어가기 승인 (D57) | ○ | × | × | × |
+| 평가 후보 결정·평가셋 | ○ | ○ | × | × |
+| 계보 | ○ | ○ | 가린 값 | × |
+| 개선 보고서 읽기·전달함 (D56) | ○ | ○ | ○ | × |
+| 개선 보고서 전달 (D56) | ○ | ○ | 설정 시 | × |
+
+### 10.5 데이터 (마이그레이션 V15~V20)
+
+공통: 새 최상위 테이블은 `organization_id … REFERENCES organizations(id)`와 (id, organization_id) 복합 외래 키를 둔다. "추가만"은 UPDATE·DELETE 트리거로 막는다(TRUNCATE는 시험 전용). 분석 입력 테이블은 모두 `created_at`(기록 시점, D8)을 둔다. 컬럼 단위 정의는 마이그레이션 파일이 기준이고, 여기에는 계약에 걸리는 테이블만 적는다.
+
+| 마이그레이션 | 테이블·변경 |
+|---|---|
+| V15 | `organization_members.role`에 `CX_MANAGER`·`PLANNER`. `organization_settings`에 `planner_can_approve_improvements`·`analysis_as_of_default`. `products`(sku 유일). `orders`에 `ordered_at`·`canceled_at`·`source_system`·`source_order_id`(원천 있을 때 유일), `order_items`에 `product_id`·`unit_cost`, `fulfillments`에 `delivered_at`, `order_returns`에 `reason_code`·`refund_amount`·`return_product_id`. `product_reviews`(원천 ID 유일). `source_customer_records`(변경 금지; 가린 이름·이메일 해시·가린 이메일·전화 해시·가린 전화·`hash_key_version`). `identity_links`(추가만) + `identity_link_candidates`. `identity_ambiguous_identifiers`(추가만). `customer_aliases`(추가만, 최신 행이 현재). `cdp_ingestion_runs`(원천·`batch_key` 유일). **기존 MVP 1 행 채우기:** `ordered_at` = 그 주문의 가장 이른 감사 기록 시각(없으면 `updated_at`), `CANCELED` 주문의 `canceled_at` = 취소 성공 감사 기록 시각(없으면 `updated_at`), `DELIVERED` 배송의 `delivered_at` = `fulfillments.updated_at`. 추정으로 채운 열은 `*_estimated = true`와 채운 건수를 마이그레이션 기록에 남긴다. MVP 1 테이블을 바꾸는 변경이라 적용 전 사용자 승인이 필요하다 |
+| V16 | `voc_sources`에 `product_id`·`source_customer_record_id`·`contact_reason_kind`·`contact_reason_code`(변경 금지 트리거 갱신, 백필 없음). `voc_observation_axes`(추가만; 여정·심각도·사전 일치 표현·AI 제안 심각도·파생 버전). `voc_classifications`에 `ai_severity`. `classification_corrections`에 `REGRADE`와 이전·새 심각도·여정 단계. `voc_safety_flags`(추가만). 조회 뷰 `voc_source_context`. `customer_summary_runs`(추가만, D59) |
+| V17 | `organization_settings`에 Issue 규칙 설정(D29). `issue_detection_runs`, `issues` + `issue_status_history`(열린 Issue 키 유일, 상태 전이 트리거), `issue_detection_hits`, `issue_observation_links`(추가만), `comments`(추가만) |
+| V18 | `customer_value_runs`, `customer_value_snapshots`, `segment_memberships`. 예측·검증용 기간 비교 테이블은 보류(ADR-053) |
+| V19 | `issue_value_impacts`(추가만), `improvement_draft_runs`, `improvement_proposals`(상태 전이 트리거) + `improvement_proposal_revisions`(추가만) + `proposal_revision_citations`, `improvement_actions` + 이력, `improvement_outcomes`. `comments`에 `proposal_id`·`action_id`. `organization_settings`에 `outcome_maturation_days`(기본 30)·`feedback_target_recipients`·`report_review_stage`·`report_review_thresholds`. `improvement_report_deliveries`(추가만, D56), `report_review_stage_changes`(추가만, D57) |
+| V20 | `evidence_items`(추가만) + `evidence_links`, `evaluation_case_candidates` + 결정 행, `evaluation_dataset_versions`·`evaluation_dataset_items` |
+
+### 10.6 값 목록
+
+#### 10.6.1 분류 값 목록 v2 추가분 (기본 심각도는 부정 의견에만)
+
+`voc-taxonomy-v2`(D25)는 9.5의 v1 대상·속성·감정 신호 값을 그대로 쓰고 속성별 여정 단계·기본 심각도·기본 LTV 영향 요소를 더한다. v1 파일은 그대로 보존한다.
+
+| 대상/속성 | 여정 | 기본 심각도 | 기본 LTV 영향 요소 |
+|---|---|---|---|
+| PRODUCT/QUALITY | USE | LOW | RETENTION, PURCHASE_FREQUENCY |
+| PRODUCT/SIZE_FIT | USE | LOW | CONTRIBUTION_MARGIN, SERVICE_COST |
+| PRODUCT/DEFECT | USE | MEDIUM | RETENTION, CONTRIBUTION_MARGIN, SERVICE_COST |
+| PRODUCT/DESCRIPTION_MISMATCH | DISCOVERY | MEDIUM | CONTRIBUTION_MARGIN, RETENTION |
+| PRODUCT/PRICE | DISCOVERY | LOW | AOV, PURCHASE_FREQUENCY |
+| PACKAGING/DAMAGE | DELIVERY | MEDIUM | CONTRIBUTION_MARGIN, SERVICE_COST |
+| PACKAGING/EXCESS | DELIVERY | LOW | CONTRIBUTION_MARGIN |
+| DELIVERY/DELAY | DELIVERY | MEDIUM | RETENTION, SERVICE_COST |
+| DELIVERY/WRONG_ITEM | FULFILLMENT | MEDIUM | CONTRIBUTION_MARGIN, SERVICE_COST |
+| DELIVERY/MISSING_ITEM | FULFILLMENT | MEDIUM | CONTRIBUTION_MARGIN, SERVICE_COST |
+| DELIVERY/TRACKING | DELIVERY | LOW | SERVICE_COST |
+| ORDER/CANCELLATION | ORDER | MEDIUM | SERVICE_COST, PURCHASE_FREQUENCY |
+| ORDER/PAYMENT | PAYMENT | HIGH | SERVICE_COST, RETENTION |
+| ORDER/ORDER_CHANGE | ORDER | LOW | SERVICE_COST |
+| SERVICE/RESPONSE_TIME | SUPPORT | LOW | SERVICE_COST, RETENTION |
+| SERVICE/ACCURACY | SUPPORT | MEDIUM | SERVICE_COST, RETENTION |
+| SERVICE/ATTITUDE | SUPPORT | LOW | RETENTION |
+| SERVICE/REPEAT_EXPLANATION | SUPPORT | MEDIUM | SERVICE_COST, RETENTION |
+| POLICY/RETURN_EXCHANGE | RETURN | MEDIUM | RETENTION, SERVICE_COST |
+| POLICY/REFUND | RETURN | HIGH | RETENTION, SERVICE_COST |
+| POLICY/SHIPPING_FEE | RETURN | LOW | AOV, PURCHASE_FREQUENCY |
+| OTHER/GENERAL | UNKNOWN | LOW | (없음) |
+
+#### 10.6.2 심각도 표현 사전 v1 (부정 의견 구간의 하한, CRITICAL 목록은 안전 표현 검토에도 사용)
+
+| 하한 | 표현 | 제외 |
+|---|---|---|
+| CRITICAL | 다쳤·다쳐·부상·상처가·피가 나·화상을 입·데였·알레르기 반응·두드러기·발진·부작용·이물질·벌레가·곰팡이·유리 조각·파편·감전·불이 붙·연기가 나·발화·폭발·식중독·배탈·구토·토했·삼켰·질식 | 구간 사전만: 일치 바로 뒤(공백·조사 포함 4자 안) "없었·없어요·없습니다·아니"(예: "이물질은 없었지만"). 안전 표현 검토는 제외 없음 |
+| HIGH | 이중 결제·두 번 결제·결제가 두 번·환불이 안·환불을 안·환불이 아직·반품을 거부·반품 거절·청약철회·사기를 당·사기 같·소비자원·신고할·신고했·신고하겠·[이가] 샜·[이가] 새서·새어 나·누수 | 부정 의견 구간에만 적용(동음이의는 표현을 구체적으로 적어 피함: "연기가 나"·"화상을 입"·"신고할"처럼). 시험에 "배송이 연기됐어요"·"화상 상담"·"밤새서"·"사기 그릇"을 넣어 일치하지 않음을 확인 |
+
+사전 목록은 업계 표준이 아니다. 고위험 미탐(M-52)과 사전 오탐 비율(M-56)로 점검한다.
+
+#### 10.6.3 그 밖
+
+| 값 | 내용 |
+|---|---|
+| 심각도 | `NONE`·`LOW`·`MEDIUM`·`HIGH`·`CRITICAL`(D21) |
+| 여정 단계 | `DISCOVERY`·`ORDER`·`PAYMENT`·`FULFILLMENT`·`DELIVERY`·`USE`·`RETURN`·`SUPPORT`·`UNKNOWN`(D20) |
+| 고객 원천 시스템 | `CRM`·`COMMERCE`·`INTERACTION`(D16). VOC 원천의 `source_system`은 기존 `RELAYOPS_CONVERSATION`에 `COMMERCE`·`INTERACTION`을 더한다 |
+| 레코드 종류 `recordKind` | `MEMBER`·`GUEST`·`CONTACT`(D9) |
+| 식별 연결 | 확정된 연결 규칙 `SOURCE_ID`·`EMAIL`·`PHONE`·`NEW_PROFILE`·`MANUAL`, 검토 대기 `REVIEW_REQUIRED`(D9·D10). 결정 값은 10.2 |
+| 반품 사유 코드 | `SIZE`·`DEFECT`·`DAMAGED`·`WRONG_ITEM`·`CHANGE_OF_MIND`·`OTHER` |
+| 상품 분류 | `FOOD`·`APPAREL`·`HOME_APPLIANCE`·`COSMETICS`·`KITCHEN` |
+| LTV 영향 요소 | `RETENTION`·`PURCHASE_FREQUENCY`·`AOV`·`CONTRIBUTION_MARGIN`·`SERVICE_COST` |
+| Issue 규칙 | `REPEAT`·`SURGE`·`HIGH_SEVERITY` |
+| Issue 상태 | `CANDIDATE` → `CONFIRMED`·`REJECTED`(사유) → `CLOSED`(사유)(D31) |
+| 과제 상태 | `PLANNED` → `IN_PROGRESS` → `MEASURING` → `COMPLETED`, 언제든 `CANCELED`(사유)(D44) |
+| 지표 코드 | `ISSUE_SOURCES_PER_1000_ORDERS`·`PRODUCT_RETURN_RATE`·`ISSUE_SUPPORT_CASE_RATE` |
+| 세그먼트 | `HIGH_VALUE`·`AT_RISK`·`NEW`·`REGULAR` |
+| 가치 버전 | `value-v1`, 세그먼트 `segment-v1`. 예측 모델 `rfm-cell-v1`과 단순 기준선 3종은 시험 코드에만 둔다(ADR-053 보류) |
+| 개선 보고서 전달 형식 | `IN_APP`·`EXPORT`(D56) |
+
+### 10.7 고객 누적 요약, 개선 보고서, 검수 단계
+
+#### 고객 누적 요약 (D59, FR-220)
+
+- 입력: 한 기준 고객의 `asOf`까지 종료된 Case(최근 AI 상담 요약과 해결 결과)와 그 고객에게 이어진 VOC 원천의 현재 값 의견 조각(의견 아님 제외). 최근 것부터 최대 Case 20건·조각 60개다. 고객 가치·세그먼트·VIP 기준 충족은 입력에 넣지 않는다.
+- 출력: 5칸(`situation`·`needs`·`problems`·`actions`·`outcomes`) 각 0~5줄, 줄마다 `citations`(Case ID 또는 VOC 원천 ID) 1개 이상. Java는 준 입력 밖 ID 인용과 빈 인용을 저장 거부하고 실행 기록에 사유를 남긴다.
+- 생성은 사람이 요청할 때만 한다(`POST …/summary-runs`). `customer_summary_runs`(추가만)에 쌓고, 조회(`GET …/summary`)는 최신 성공 실행과 함께 현재 입력 지문이 다르면 `inputChanged`를 돌려준다. 새 입력이 생겨도 저절로 다시 만들지 않는다.
+- 분석기 설정은 `VOC_AI_PROVIDER`(D55)다. Local Baseline은 `summary-rules-v1`이다.
+- 보이는 곳은 상담 상세 업무 패널(그 Case 고객의 기준 고객)과 Customer 360이다. 권한은 10.4가 기준이며 PLANNER는 403이다.
+- 처리 경로·승인·법정 기한·자동 전송·고객 응답에 넣지 않는다(패키지 의존 검사, D40과 같은 방식). 요약을 MVP 1 `POST /ai/analyze` 입력에 넣지 않는다(4.1은 바뀌지 않는다).
+
+#### 개선 보고서와 전달 (D56)
+
+- 보고서는 승인된 개선 제안의 최신 개정판(문제점·근거 원문 발췌·영향 고객군·원인 가설·해결안·LTV 영향 요소·검증 지표)과 인용한 근거 자료를 읽기 화면으로 조립한 것이며 새 원장은 없다.
+- 받는 쪽은 반영 대상별 조직 설정 `feedback_target_recipients`(반영 대상 → 받는 부서 이름·담당자)로 정한다.
+- 전달은 승인 뒤에만 한다. `improvement_report_deliveries`(추가만)에 제안 개정판·반영 대상·받는 쪽·전달자·전달 시각·형식(`IN_APP`·`EXPORT`)을 한 줄씩 남긴다. 외부 메일·메신저 발송은 범위 밖이다.
+- 결과 측정이 끝나면 같은 받는 쪽에 결과 보고(기준 값·결과 값·한계)를 같은 방식으로 전달한다.
+
+#### AI 보고서 검수 단계 (D57)
+
+- 조직 설정 `report_review_stage`(1·2·3, 기본 1)와 `report_review_thresholds`(기준값·유지 기간·표본 비율, 기본 비어 있음). 비어 있으면 1단계로 고정하고 단계 변경 API는 409(`REVIEW_THRESHOLDS_NOT_SET`)다.
+- 1단계는 모든 AI 초안을 사람이 승인해야 전달하고, 2단계는 위험 신호 초안 전부와 표본, 3단계는 위험 신호 초안만 확인한다.
+- 위험 신호는 근거 Issue 최고 심각도 `HIGH` 이상, 받는 쪽이 회사 밖 부서로 설정됨, 근거 원천 3건 미만이다.
+- 단계를 넘어가는 것은 팀장 승인으로만 하고, 되돌림은 표본 반려 또는 M-59가 기준값을 넘을 때 자동으로 한다. 둘 다 `report_review_stage_changes`(추가만; 사유·당시 M-59 값, 자동 되돌림의 행위자는 `SYSTEM`)에 남긴다.
+- 이번 구현 범위는 1단계 동작·설정·기록·M-59 집계까지다. 기준값·유지 기간·표본 비율은 측정 뒤에 정하며 합성 데이터로 정하지 않는다.

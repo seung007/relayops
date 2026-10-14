@@ -4,7 +4,7 @@
 
 ## 현재 읽을 문서
 
-**지금은 MVP 1의 고객 중심 상담 운영과 AX를 완성한다.** Service CDP·VOC·고객 가치·개선 기획은 후속 MVP로 보존한다. 전체 제품 정의나 후속 FR의 P0를 지금의 필수 구현 범위로 읽지 않는다.
+**지금은 MVP 1의 남은 일(ADR-052 기준 재비교, FR-106)과 MVP 2~3 구현 단계 1을 병행할 차례다.** MVP 2~3 설계는 2026-10-12 확정했다(ADR-053). 구현은 단계마다 사용자 지시 뒤 시작하며, 확정 설계를 지금 구현된 범위로 읽지 않는다(실제 상태는 `IMPLEMENTATION_GAP_AUDIT.md`).
 
 1. 처음 이해할 때: [서비스 설계서](DESIGN_REPORT.md).
 2. 범위·남은 결정을 확인할 때: [요구사항](REQUIREMENTS.md) 3.5·3.6·4절.
@@ -28,7 +28,7 @@
 | 4 어떻게 | `CONTRACTS.md` | 세 스택 사이의 계약 |
 | | `AX-ROUTE.md` | 처리 경로 결정표와 게이트 |
 | | `LEGAL-DEADLINES.md` | 법정 기한 규칙 `L-01`~`L-27` |
-| | `METRICS.md` | 지표 `M-01`~`M-46` 정의와 측정 결과 |
+| | `METRICS.md` | 지표 `M-01`~`M-61` 정의와 측정 결과 |
 | | `TEST-PLAN.md` | 검증 방법과 PoC |
 | | `POC-A-CASES.md` | PoC-A 입력·초기 상태·기대 경로 정답표 |
 | 5 격차 | `IMPLEMENTATION_GAP_AUDIT.md` | 설계와 코드의 차이, 구현 순서 |
@@ -44,9 +44,11 @@
 | `PROJECT_PROPOSAL.md` | 제출·소개용 짧은 진입점. 상세 설명은 DESIGN_REPORT 참조 |
 | `PRODUCT_PLAN.md` | 제품 기획서. 문제 정의 원본(1절), 사업 모델, 일정 |
 | `WORK_METHOD.md` | 기획·조사·설계 작업 순서와 결정 규칙 |
+| `design/RelayOps_MVP1-3_통합설계_v6.md` | MVP 1~3 통합 설계 확정본(2026-10-12, ADR-053의 근거). **동결 기록이며 기준이 아니다.** 규칙은 위 원본 문서를 따른다 |
 | `DESIGN_REPORT.md` | 처음 보는 사람이 5분 안에 서비스·도메인·운영정책·AX·데이터·MVP·검증 구조를 이해하도록 정리한 설계서 |
 | `DESIGN_REVIEW_REQUEST.md` | 과거 피드백 질문지. 현재 설계나 작업 기준이 아님 |
 | `CHANNELTALK_PARITY.md` | 채널톡 공개 동작 대응표와 표현 경계 |
+| `CS_AI_POLICY.md` | CS 유형 27개별 AI 적용 기준. 판정 순서·조건 원본은 `AX-ROUTE.md` |
 | `SUPPORT_ANALYSIS_EVALUATION.md` | AI 분석 평가 방법과 실측 |
 | `RETRIEVAL_EVALUATION.md` | 정책 검색 평가 방법과 실측 |
 | `FORMATIVE_USABILITY_TEST.md` | 형성 사용성 평가 스크립트와 결과 양식 |
@@ -56,7 +58,7 @@
 | `AUTOMATION.md` | lifecycle Hook과 자동 실행 지점 |
 | `AUTO_LOG.md` | Hook이 남기는 파일 단위 흔적 |
 | `archive/` | 통합·해체된 옛 문서. **기준이 아니다** |
-| `research/` | 외부 조사 원문 |
+| `research/` | 2026-08~09 council 심의 기록과 초기 조사 메모. **기준이 아니다.** 외부 수집 원문은 `../research/relayops-expansion/raw/` |
 | `../research/relayops-expansion/CRM_POLICY_REVIEW.md` | 상담 운영 논의와 미확정 적용안. 기준 설계 반영 여부를 구분 |
 | `../research/AX_JOB_SKILLS_2026-09-12.md` | 채용 상태를 확인한 AX 공고와 포트폴리오 역량 대조. 제품 요구사항을 대신하지 않음 |
 
@@ -84,9 +86,9 @@
 
 반복 표를 제거할 때는 원본에 모든 규칙과 예외가 있는지 먼저 대조한다. 빠진 설명만 원본으로 옮기고 링크를 남긴다. 기능·인수 조건, 외부 근거, 과거 결정 기록을 글자 수를 줄이기 위해 삭제하지 않는다.
 
-**현재 검토 대기:** `CONTRACTS.md` 상단과 ADR-036에 표시한 API 필수 필드·근거 참조·종료값 호환성 제안은 기존 업무 원칙과 구분한다. 다른 문서에 반영돼 있어도 승인 전에는 필수 구현·데이터 변경 조건으로 적용하지 않는다. `DESIGN_REPORT.md`와 `PROJECT_PROPOSAL.md`의 추가 축약·통합은 설명 누락 검토 후 결정하며 이번 정리에서 수행하지 않는다.
+**계약 결정 상태:** ADR-036에서 검토 대기로 남겼던 API 필수 필드·근거 참조·종료값 호환성 제안 3건은 2026-09-23 ADR-044로 확정·반영됐다(`CONTRACTS.md` 상단). ADR-052(상담 분석 위험도·다음 행동 기준)와 ADR-053(MVP 2~3 설계)은 2026-10-12 채택됐다. 채택은 구현 완료가 아니며 구현 상태는 `IMPLEMENTATION_GAP_AUDIT.md`를 따른다. `DESIGN_REPORT.md`와 `PROJECT_PROPOSAL.md`의 추가 축약·통합은 설명 누락 검토 후 결정하며 이번 정리에서 수행하지 않는다.
 
-AI 검사 목적·상한·LangGraph 적용 범위는 ADR-039로 통일했다. 내용 검사 실패 전달과 발송 시 맥락 변경 동시성의 구체적인 계약은 CONTRACTS 4.2에서 검토한다. 재생성 실험이나 후속 MVP의 그래프 확장 후보를 현재 구현 지시로 읽지 않는다.
+AI 검사 목적·상한·LangGraph 적용 범위는 ADR-039로 통일했다. 내용 검사 실패 전달과 발송 시 맥락 변경 동시성의 계약은 CONTRACTS 4.2.1·4.2.2에 확정됐다(ADR-044). 재생성 실험이나 후속 MVP의 그래프 확장 후보를 현재 구현 지시로 읽지 않는다.
 
 **설계 문서는 목표 상태만 쓴다.** "아직 구현되지 않았다" 같은 지원 현황은 `IMPLEMENTATION_GAP_AUDIT.md`에서만 관리한다. 그래야 목표와 현재 상태가 함께 낡지 않는다.
 
@@ -100,6 +102,6 @@ npm run docs:lint    # 용어·정의·낡은 ID·금지 표현
 npm run docs:all     # 둘 다
 ```
 
-`docs:lint`의 정당한 예외는 해당 줄 끝에 `<!-- lint-ok: 사유 -->`를 붙인다. 사유 없이 억제하지 않는다.
+`docs:lint`의 정당한 예외는 해당 줄 끝에 `<!-- lint-ok: 사유 -->`를 붙인다. 사유 없이 억제하지 않는다. 외부 수집 원문(`research/` 아래 `raw/`)은 고치지 않으므로 용어 규칙만 경고로 낮춰 보여 준다. 기획 결정 원본(`research/relayops-expansion/자료실/01_결정사항.md`)과 과거 조사·블로그 기록은 그대로 검사하고 줄 단위 `lint-ok`로만 예외를 둔다.
 
 SaaS 개발 서버 진입 시 `predev` lifecycle이 `docs:check`를 자동 실행한다.
