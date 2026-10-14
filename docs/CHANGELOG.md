@@ -4,6 +4,15 @@
 
 ## Unreleased
 
+### 단계 5a 남은 것 (2026-10-15, 순서 4)
+
+- AI 개선 제안 초안(D42): Python `POST /ai/improvements/proposals`(규칙 기반 기준선 `proposal-template-v1`, Gemini `proposal-draft-v1`은 가짜 모델로만 시험), Java `POST /api/console/issues/{id}/proposal-drafts`가 인용 범위·인용 0건·코드·빈 글을 검사하고 통과하면 AI 원본 개정판으로 `DRAFT` 저장, 실패는 초안 실행 기록(AC-VOC-27). 개정판 인용 표로 보고서 7칸에 근거 자료.
+- 결과 기록(D46·D47): `POST·GET /api/console/improvement-actions/{id}/outcome`. 기준 기간·측정 기간 지표를 같은 기록 시점으로 다시 계산해 둘 다 저장, 측정 끝 + 성숙 지연 전·분모 0·미연결 50% 초과는 409, 외부 요인·한계 필수, 결과 없이는 완료 불가(AC-VOC-11).
+- 반영 대상(D48) 표시, 계보 `GET /api/console/lineage`(D49, AC-VOC-26), 검수 단계 자동 되돌림(D57, AI 초안 제안 반려 시).
+- 화면: AI 초안 만들기와 실행 기록, 결과 기록·결과 보고(출력물 설계 5.2), 계보 보기, 정책 검토 필요 표시. DEPLOYMENT 11절 검토 순서에 결과 기록·계보 추가.
+- V22(초안 실행·개정판 인용·결과·검수 변경 행위자). 구현에서 정한 값은 CONTRACTS 10.8.12(사용자 승인 대기).
+- 시험: `Stage5aRemainingIntegrationTest` 4건, Python 2건, 브라우저 E2E에 AI 초안 단계.
+
 ### 단계 3 남은 것 (2026-10-15, 순서 3)
 
 - 탐지 재계산 `POST /api/console/issues/detections/{runId}/recalculations`: 그 실행의 asOf·기록 시점·규칙 설정으로 다시 판정해 저장 결과와 비교(읽기 전용, D30). 반려·종결 키 판정도 기록 시점 기준으로 되돌려 읽음(AC-VOC-23 후반).

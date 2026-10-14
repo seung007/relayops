@@ -1025,3 +1025,24 @@ SubjectType → Attribute
 | 개선 보고서 응답 | `{ title, proposalId, revisionNumber, approvedAt, approvedBy, recipients[{target, role: PRIMARY\|SECONDARY, recipient}], syntheticData, decision{owner, measureFrom, periodDays, primaryTarget, secondaryTargets}, observed{sourceCount, from, to}, excerpts[{observationId, sourceType, quote, masked, correctedAfterApproval}](최근 5개), impactAnalysis{id, asOf, newerExists}, comparison, hypothesis, proposedAction, businessImpactHypothesis, ltvDrivers, evidence[], metric{code, baseline{from,to}, measurement{from,to}, maturationDays} }` | `GET /api/console/proposals/{id}/report` | 출력물 설계 5.1의 8칸. 승인 전 409 `REPORT_NOT_APPROVED`, 상담사 403 |
 | Customer 360 가치 | `value.latestSnapshot{ runId, asOf, revenue, cost, contribution, contribution12m, completedOrders, rfm[r,f,m] }`, `value.segments[]` | 10.8.3 | 조직의 가장 최근 가치 실행 기준. 그 실행에 이 고객이 없으면 `null` |
 
+#### 10.8.12 단계 3·5a 남은 것에서 구현으로 정한 값 (구현에서 정함, 사용자 승인 대기)
+
+> **상태: 구현에서 정함, 사용자 승인 대기.** 2026-10-15 구현에서 설계 v6·10.2에 이름이나 형식이 없어 정했다. 확정 계약이 아니다.
+
+| 구분 | 값 | 어디서 | 뜻·이유 |
+|---|---|---|---|
+| 마이그레이션 번호 | V21 `comments`, V22 `improvement_draft_runs`·`proposal_revision_citations`·`improvement_outcomes`·`report_review_stage_changes.actor_type` | 10.5 | 10.5는 V17·V19에 두었으나 구현 순서 때문에 뒤 번호로 더함 |
+| 재계산 응답 | `{ runId, asOf, cutoff, same, items[{ subjectType, attribute, productId, rules, sourceCount, customerCount, original{rules, sourceCount, customerCount}\|null, same }] }` | `POST …/detections/{runId}/recalculations` | 저장 결과에만 있던 키는 `rules: []`로 싣는다 |
+| Issue `resolution` | `{ relayopsCases, closedCases, confirmedResolved, resolvedRate, recontacts, recontactRate, note }` | Issue 상세(D32) | 비율 분모는 종료된 RelayOps Case. 재문의 = 그 Case를 `related_conversation_id`로 이은 새 Case가 종료 뒤 7일 안 |
+| 작업 의견 | 요청 `{ targetType: ISSUE\|PROPOSAL\|ACTION, targetId, body(≤4000), onBehalfOfTarget? }`, 응답 `{ commentId, targetType, body, author, authorRole, onBehalfOfTarget, createdAt }`, 목록 `GET /api/console/comments?targetType=&targetId=` | 10.2·10.8.4 P4 | 오류 400 `INVALID_TARGET_TYPE`·`COMMENT_BODY_REQUIRED`·`INVALID_TARGET` |
+| AI 초안 실패 사유 | `DRAFT_CITATION_OUT_OF_INPUT`, `DRAFT_NO_OBSERVATION_CITED`, `DRAFT_INVALID_CODE`, `DRAFT_EMPTY_FIELD`, 그리고 `INVALID_AI_OUTPUT`·`PROVIDER_FAILURE`·`PROVIDER_DISABLED` | `improvement_draft_runs.failure_reason`, 초안 응답 `failureReason` | D42 검사 항목별 이름 |
+| AI 초안 응답·기록 | 성공 `제안 응답 + { status: "DRAFT", draftStatus: "SUCCEEDED" }`, 실패 `{ status: "FAILED", failureReason }`, 기록 `GET …/issues/{id}/proposal-drafts` → `items[{ runId, status, failureReason, provider, model, promptVersion, proposalId, createdAt }]` | `POST …/issues/{id}/proposal-drafts` | 실패도 200으로 돌려주고 기록에 남긴다 |
+| 초안 분석기 | 규칙 기반 기준선 `proposal-template-v1`(근거 상위 3개 인용, 상품 키면 `PRODUCT_RETURN_RATE`), Gemini `proposal-draft-v1`. `VOC_AI_PROVIDER=gemini`만 Gemini, 그 밖은 기준선 | 10.3 | D55 "초안은 local·gemini 중 하나" |
+| 초안 요청 `excerpts` | 유효 근거 최근 20개, 원문은 `VocService.maskText`로 가림. `evidence`는 조직 근거 자료 최근 10개 | 10.3 | — |
+| 결과 기록 오류 | 409 `ACTION_NOT_MEASURING`, 409 `OUTCOME_TOO_EARLY`(측정 끝 + 성숙 지연 전), 400 `OUTCOME_FIELDS_REQUIRED`, 409 `OUTCOME_REQUIRED`(결과 없이 완료) | `POST …/improvement-actions/{id}/outcome`, 과제 상태 | `NOT_MEASURABLE`은 10.8.5 그대로, 메시지에 어느 기간의 어느 값인지 |
+| 결과 응답 | `{ outcomeId, actionId, asOf, cutoff, metricCode, baseline{from, to, numerator, denominator, value, unlinkedRatio}, result{…}, maturationDays, externalFactors, limitations, interpretation: BEFORE_AFTER_ONLY, fixedNote, syntheticData }`, 없으면 `{ state: "NONE" }` | 결과 기록·조회 | 파생 버전 `metrics-v1` 저장 |
+| 지표 계산 세부 | 미연결 비율 = 기간 시작 ~ 기간 끝 + 성숙 지연 사이에 발생한 키 일치 원천 중 주문 연결 없음 비율(원천이 없으면 비율 없음). `PRODUCT_RETURN_RATE` 분모 = 주문 묶음 중 배송 완료가 기간 끝 + 성숙 지연 이하, 분자 = 그중 반품 요청이 같은 한도 이하. 상품 무관 키면 분모 0(측정 불가) | D46 | — |
+| 과제 응답 추가 | `policyReviewNeeded`(완료 + 상담 정책 대상), `supportAnalysisEvaluationTarget`(AI 평가 대상), `hasOutcome` | D48 | — |
+| 계보 응답 | `{ from, id, masked, outcomes[], actions[], proposals[], issues[], observations[{observationId, sourceId, issueId, quote}], sources[], sourceRecords[], orders[] }`, 오류 400 `INVALID_LINEAGE_FROM` | `GET /api/console/lineage` | 시작점의 Issue 묶음을 위아래로 모두 싣는다 |
+| 검수 자동 되돌림 | 2·3단계에서 AI 원본 개정판이 있는 제안이 반려되면 1단계로, `report_review_stage_changes.actor_type = SYSTEM`(changed_by 없음) | D57 | M-59 집계 기준 되돌림은 건너뜀 |
+
