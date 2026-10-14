@@ -2,6 +2,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { isSourceChange, parsePorcelainZ } from './docs-check-paths.mjs';
 
 const projectRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const requiredDocs = [
@@ -48,12 +49,13 @@ function changedFilesFromGit() {
       stdio: ['ignore', 'pipe', 'ignore']
     }).trim();
     if (!tracked) return null;
-    const output = execFileSync('git', ['status', '--porcelain', '--untracked-files=all', '--', pathspec], {
+    // -z: 한글·공백 경로를 따옴표로 감싸지 않게 받는다. --no-optional-locks: 검사만으로 git 잠금 파일을 만들지 않는다.
+    const output = execFileSync('git', ['--no-optional-locks', 'status', '--porcelain', '-z', '--untracked-files=all', '--', pathspec], {
       cwd: gitRoot,
       encoding: 'utf8',
       stdio: ['ignore', 'pipe', 'ignore']
     });
-    return output.split(/\r?\n/).filter(Boolean).map((line) => line.slice(3).replaceAll('\\', '/'));
+    return parsePorcelainZ(output);
   } catch {
     return null;
   }
@@ -80,8 +82,7 @@ if (changedFiles) {
   const normalizedRoot = relative(resolve(projectRoot, '..'), projectRoot).replaceAll('\\', '/');
   const sourceChanged = changedFiles.some((file) => {
     const local = file.startsWith(`${normalizedRoot}/`) ? file.slice(normalizedRoot.length + 1) : file;
-    if (local.startsWith('outputs/')) return false;
-    return !local.startsWith('docs/') && !['AGENTS.md', 'CLAUDE.md', 'GEMINI.md', 'README.md'].includes(local);
+    return isSourceChange(local);
   });
   const handoffChanged = changedFiles.some((file) => file.endsWith('/docs/AI_HANDOFF.md') || file === 'docs/AI_HANDOFF.md');
   const changelogChanged = changedFiles.some((file) => file.endsWith('/docs/CHANGELOG.md') || file === 'docs/CHANGELOG.md');
