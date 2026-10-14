@@ -1,7 +1,7 @@
 # RelayOps AI 인수인계
 
 마지막 갱신: 2026-10-15 (단계 3 반복 문제(V17)·단계 4 고객 가치(V18) API·DB 구현, CI 정비, ADR-056. 작업 브랜치 `claude/exciting-mendel-08utyf`, PR #1 열림·main 미반영)
-현재 단계: **MVP 1 핵심 흐름 구현, 잔여 구현·검증 있음 + MVP 2~3 구현 단계 0~2 구현, 단계 3·4 API·DB 구현(콘솔 화면·일부 API 미구현, 아래 대조표). ADR-056으로 Gemini 측정 전 단계 3을 시작했고 측정 전이라 탐지 성능을 주장하지 않는다. 단계 5a는 일부(V19), 5b·6은 시작하지 않았다. Gemini 확인용 측정은 남아 있다.**
+현재 단계: **MVP 1 핵심 흐름 구현, 잔여 구현·검증 있음 + MVP 2~3 구현 단계 0~2 구현, 단계 3·4 API·DB 구현(콘솔 화면·일부 API 미구현, 아래 대조표). ADR-056으로 Gemini 측정 전 단계 3을 시작했고 측정 전이라 탐지 성능을 주장하지 않는다. 단계 5a·5b는 일부(V19·V20), 6은 시작하지 않았다. Gemini 확인용 측정은 남아 있다.**
 
 ## 구현 진행 기록 (작업 브랜치 `claude/exciting-mendel-08utyf`, 검토 전 main에 합치지 않음)
 
@@ -36,7 +36,8 @@
 | 3 반복 문제 (V17) | API·DB 구현 | `Stage3IntegrationTest` 5건, Java 전체 179건(커밋 `2745831`), Python 52건 | 재계산 API·작업 의견(댓글)·D32 해결 확인·재문의 비율·콘솔 화면: 시간 제한으로 건너뜀. 시험 코드(`spike_rules.py`) 분포 비교 미실행 |
 | 4 고객 가치 (V18) | API·DB 구현 | `Stage4IntegrationTest` 4건, Java 전체 183건(커밋 `a6e0a1a`) | Customer 360 스냅샷 연결·콘솔 화면 건너뜀 |
 | 5a 개선 흐름 (V19) | 일부 구현 | `Stage5aIntegrationTest` 4건, Java 전체 187건·Python 52건·세 스택 E2E 16/16·E2E-07·08 각 1/1·브라우저 E2E 4종 통과(커밋 `26a345c`, 클라우드 Linux, Docker PostgreSQL 17, Local Baseline) | 건너뜀(시간 제한): AI 초안·결과 기록·지표·계보·작업 의견·보고서 조립·콘솔 화면 |
-| 5b·6 | 시작 안 함 | — | 시간 제한(04:20 KST) |
+| 5b 근거·평가 환류 (V20) | 외부 근거 자료만 | `Stage5bIntegrationTest` 2건, 최종 회귀는 아래 | 건너뜀: 내부 3유형(유형 이름 미확인), 근거 연결, 평가 후보·평가셋(AC-VOC-25·28) |
+| 6 전체 시험 | 시작 안 함 | — | 시간 제한(04:20 KST) |
 
 | 단계 | 조건(출처) | 구현됨 | 시험됨 | 보류·이유 |
 |---|---|---|---|---|
@@ -62,6 +63,9 @@
 | 5a | `AC-VOC-26` 계보 | 없음 | — | **건너뜀**: 계보 API 미구현 |
 | 5a | `AC-VOC-32` 승인 뒤 전달 | 409·전달함 | 위 흐름 시험 | — |
 | 5a | `AC-VOC-36` 뒷부분 검수 단계 | 기준값 비면 409 | `reviewStageIsFixedWhileThresholdsAreEmpty_AC_VOC_36` | 자동 되돌림은 미구현 |
+| 5b | `AC-VOC-14` 외부 수치 비복사 | 주장 글만, 연결 열 없음 | `externalNumberStaysAsClaimOnly_AC_VOC_14` | — |
+| 5b | `AC-VOC-25` 승인 전 평가셋 없음 | 없음 | — | **건너뜀**: 평가 후보 미구현 |
+| 5b | `AC-VOC-28` 평가셋 내보내기 | 없음 | — | **건너뜀**: 미구현 |
 
 ### 단계 0~2 조건 대조표 (REQUIREMENTS 11절 5·8·9행, TEST-PLAN 4.5 단계 1·2)
 

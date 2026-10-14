@@ -1000,3 +1000,14 @@ SubjectType → Attribute
 | 검수 단계 응답 | `{ stage, thresholds }`, 변경 요청 `{ stage, reason }` | `GET·POST /api/console/settings/report-review-stage` | D57 |
 | 권한 | 영향 분석·제안·개정·승인 요청: 상담사 제외 전원, 결정: 팀장(설정 시 기획자), 과제 전이: 팀장·담당자, 전달: 팀장·CS/CX 관리자·기획자, 검수 단계 변경: 팀장 | 단계 5a | 10.4 표 해석 |
 
+#### 10.8.10 단계 5b에서 구현으로 정한 값 (구현에서 정함, 사용자 승인 대기)
+
+> **상태: 구현에서 정함, 사용자 승인 대기.** 구현 단계 5b 일부(V20, 2026-10-15)에서 정한 값이다. 확정 계약이 아니다.
+
+| 구분 | 값 | 어디서 | 뜻·이유 |
+|---|---|---|---|
+| 등록 요청 | `{ type, title, url, collectedAt, publishedAt? , publishedAtUnknown?, claim, applicability, similarities{text,status?}, differences{…}, sideEffects{…}, limitations{…} }` | `POST /api/console/evidence-items` | D50·P5. 빈 `text`는 `status`와 관계없이 `UNVERIFIED`로 저장 |
+| 응답 | `{ evidenceId, type, title, url, collectedAt, publishedAt, publishedAtUnknown, claim, applicability, similarities, differences, sideEffects, limitations }` | 등록·`GET …/evidence-items` | — |
+| 오류 | 400 `EVIDENCE_FIELD_REQUIRED`, 400 `EVIDENCE_TYPE_NOT_AVAILABLE`(내부 3유형은 아직 받지 않음), 400 `INVALID_STATUS`, 400 `INVALID_DATE` | 위 | — |
+| 권한 | 등록: 상담사 제외, 목록: 조직 구성원 | 위 | 10.4 해석 |
+
