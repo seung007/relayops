@@ -16,6 +16,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -726,7 +727,7 @@ public class CdpService {
         if (exists == null || exists == 0) throw new ApiException(HttpStatus.NOT_FOUND, "NOT_FOUND", "고객을 찾을 수 없습니다.");
         long canonicalId = canonical(org, customerId);
         List<Long> group = aliasGroup(org, canonicalId);
-        Object[] ids = longArray(group);
+        Long[] ids = longArray(group);
         Map<String, Object> view = new LinkedHashMap<>();
         Map<String, Object> customer = new LinkedHashMap<>();
         customer.put("id", canonicalId);
@@ -822,7 +823,7 @@ public class CdpService {
             Map<String, Object> value = new LinkedHashMap<>();
             value.put("latestSnapshot", null);
             value.put("segments", List.of());
-            value.put("vipCriteriaMet", "VIP".equals(db.queryForObject("SELECT tier FROM customers WHERE id=?", String.class, canonicalId)));
+            value.put("vipCriteriaMet", vipCriteriaMet(org, ids, Instant.now()));
             view.put("value", value);
         }
         view.put("issues", List.of());
@@ -833,6 +834,37 @@ public class CdpService {
         view.put("summary", summary);
         view.put("syntheticData", syntheticData(org));
         return view;
+    }
+
+    /**
+     * VIP 기준 충족(설계 v6 D40, DOMAIN 10-1). 등급(customers.tier)을 읽지도 바꾸지도 않는다.
+     * 기준 고객과 별칭 묶음의 주문 중 asOf 전 12개월(주문 시각 기준):
+     * 순결제액 = 취소 아닌 주문 금액 − 환불액(반품 환불은 refund_amount, 없으면 주문 금액; 결제 상태 REFUNDED는 주문 금액),
+     * 완료 주문 = 취소 아님·배송 완료(DELIVERED)·환불 없음. 둘 중 하나가 조직 설정 값 이상이면 충족.
+     */
+    boolean vipCriteriaMet(long org, Long[] ids, Instant asOf) {
+        Map<String, Object> row = db.queryForMap("""
+                WITH o AS (
+                  SELECT o.amount,
+                         CASE WHEN r.refunded_at IS NOT NULL AND r.refunded_at <= ? THEN LEAST(o.amount, COALESCE(r.refund_amount, o.amount))
+                              WHEN p.status = 'REFUNDED' THEN o.amount ELSE 0 END AS refunded,
+                         f.status AS fulfillment
+                  FROM orders o
+                  LEFT JOIN order_returns r ON r.order_id=o.id AND r.organization_id=o.organization_id
+                  LEFT JOIN payments p ON p.order_id=o.id AND p.organization_id=o.organization_id
+                  LEFT JOIN fulfillments f ON f.order_id=o.id AND f.organization_id=o.organization_id
+                  WHERE o.organization_id=? AND o.customer_id = ANY(?) AND o.status <> 'CANCELED'
+                    AND o.ordered_at > ? AND o.ordered_at <= ?)
+                SELECT COALESCE(sum(amount - refunded), 0) AS net,
+                       count(*) FILTER (WHERE fulfillment='DELIVERED' AND refunded=0) AS completed,
+                       (SELECT vip_min_net_payment_krw FROM organization_settings WHERE organization_id=?) AS min_net,
+                       (SELECT vip_min_completed_orders FROM organization_settings WHERE organization_id=?) AS min_orders
+                FROM o
+                """, Timestamp.from(asOf), org, ids, Timestamp.from(asOf.atZone(ZoneOffset.UTC).minusMonths(12).toInstant()),
+                Timestamp.from(asOf), org, org);
+        if (row.get("min_net") == null) return false;
+        return ((Number) row.get("net")).longValue() >= ((Number) row.get("min_net")).longValue()
+                || ((Number) row.get("completed")).longValue() >= ((Number) row.get("min_orders")).longValue();
     }
 
     private String maskedCustomerName(long org, long customerId) {
