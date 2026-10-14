@@ -4,6 +4,16 @@
 
 ## Unreleased
 
+### PC 시연 모드 (2026-10-15, 순서 2)
+
+- `npm run demo:up` / `npm run demo:down`(`scripts/demo.mjs`, Node만 사용해 Windows PowerShell에서도 동작): `deploy/compose.prod.yaml` 위에 `deploy/compose.demo.yaml`을 덧씌워 postgres·ai·backend·web·customer·caddy를 Docker Compose로 띄움. 서버용 설정은 그대로.
+- Java 서버는 `deploy/demo/backend.Dockerfile`이 이미지 안에서 jar를 만들어 PC에 Java가 없어도 됨. 세계 v1(시드 20261006)은 AI 이미지의 Python으로 생성.
+- 처음 띄울 때 세계 v1 수집 → 고객 의견 world-gold 분석 → `synthetic_world = true`, 반영 대상 받는 쪽(합성 부서), 시연 고객 번호(1과 미니 블렌더 후기 고객 2명). 상담 분석은 Local Baseline.
+- 기본 인증 비밀번호는 `DEMO_PASSWORD`로만 받고 저장·출력하지 않음. DB 비밀번호·식별 해시 키는 처음에 무작위로 만들어 `data/demo/`(저장소 밖)에 둠.
+- cloudflared가 있으면 콘솔·고객 화면 빠른 터널 두 개를 열고 주소를 출력, 없으면 설치·수동 명령 출력. `demo:down`은 컨테이너·터널을 끄고 `--reset`이면 볼륨도 지움.
+- 문서: README "PC 시연 모드"(필요한 것·사용법·문제 해결), DEPLOYMENT 11절(구성과 검토자가 볼 순서).
+- 검증: 덧씌운 compose 설정, 비밀번호 거부, 인증 해시, 세계 v1 수집과 world-gold 분석 1073건, I1 탐지·승인·보고서 흐름(API), `demo:down`. 이미지 빌드와 `demo:up` 전체는 이 환경의 프록시 인증서 문제로 미실행.
+
 ### 콘솔 화면: 반복 문제·고객 가치·개선 과제 (2026-10-15, 순서 1)
 
 - 왼쪽 막대에 반복 문제(목록·탐지 실행·상세·근거·확정/반려/종결·영향 분석·제안·개정판·승인 요청·승인, 고객 가치 탭)와 개선 과제(과제·보고서 전달함·근거 자료 등록·검수 단계) 추가(설계 v6 D53, 출력물 설계 S3~S7).
