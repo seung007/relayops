@@ -13,3 +13,9 @@
 - 2026-10-14T14:49:01.588Z · changed · `apps/customer/app/page.tsx`
 - 2026-10-14T14:49:23.813Z · changed · `apps/customer/app/customer-app.tsx`
 - 2026-10-14T14:52:06.954Z · changed · `/tmp/claude-0/-home-user-relayops/28006d63-5ad6-5f5b-8b83-a0c031a62224/scratchpad/stack.sh`
+- 2026-10-14T15:10:22.334Z · changed · `apps/backend/src/main/resources/db/migration/V15__cdp_identity_foundation.sql`
+- 2026-10-14T15:10:49.689Z · changed · `apps/backend/src/main/java/com/relayops/cdp/IdentityHasher.java`
+- 2026-10-14T15:14:18.588Z · changed · `apps/backend/src/main/java/com/relayops/cdp/CdpService.java`
+- 2026-10-14T15:15:00.817Z · changed · `apps/backend/src/main/java/com/relayops/api/CdpController.java`
+- 2026-10-14T15:15:40.046Z · changed · `apps/backend/src/main/java/com/relayops/cdp/PersonalMasker.java`
+- 2026-10-14T15:17:25.125Z · changed · `apps/backend/src/test/java/com/relayops/cdp/CdpIntegrationTest.java`

@@ -8,6 +8,7 @@ import {
 import { FormEvent, ReactNode, useCallback, useEffect, useMemo, useState } from "react";
 import { api, setConsoleActor } from "@/lib/api";
 import { VocView } from "./voc-view";
+import { roleLabel } from "@/lib/contracts";
 import type {
   AgentAssist, Cancellation, ConsoleBootstrap, ConversationDetail, InquiryType, Member, Message, QueueKey, RejectionReasonCode,
 } from "@/lib/contracts";
@@ -81,7 +82,7 @@ function QueuePanel({ data, queue, setQueue, type, setType, selected, setSelecte
   return <aside className={`queue-panel ${className}`}>
     <header className="panel-title"><div><span>상담 운영</span><strong>상담함</strong></div><button onClick={reload} title="새로고침"><RefreshCw size={18} /></button></header>
     <label className="search-box">작업자<select value={actorId} onChange={e => setActorId(Number(e.target.value))}>
-      {(data?.members ?? []).map(member => <option key={member.id} value={member.id}>{member.display_name} · {member.role === "AGENT" ? "상담사" : "팀장"}</option>)}
+      {(data?.members ?? []).map(member => <option key={member.id} value={member.id}>{member.display_name} · {roleLabel[member.role] ?? member.role}</option>)}
     </select></label>
     <div className="queue-tabs" aria-label="행동 Queue">
       {queues.map(item => <button key={item.key} className={queue === item.key ? "active" : ""} onClick={() => setQueue(item.key)}>

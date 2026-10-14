@@ -3,6 +3,7 @@
 import { Check, CircleAlert, Download, MessageSquareQuote, Plus, RefreshCw, RotateCcw, Sparkles, X } from "lucide-react";
 import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, setConsoleActor } from "@/lib/api";
+import { roleLabel } from "@/lib/contracts";
 import type {
   Member, VocFilter, VocLabels, VocObservation, VocObservationPage, VocPolarity, VocRun, VocSource, VocTaxonomyView,
 } from "@/lib/contracts";
@@ -230,7 +231,7 @@ export function VocView({ onError }: { onError: (e: string) => void }) {
     <aside className={`voc-list ${mobilePane !== "list" ? "mobile-hidden" : ""}`}>
       <header className="panel-title"><div><span>종료 상담 분석</span><strong>고객 의견</strong></div><button onClick={() => void loadList()} title="새로고침"><RefreshCw size={18} /></button></header>
       <label className="search-box">작업자<select value={actorId} onChange={e => { setConsoleActor(Number(e.target.value)); setActorId(Number(e.target.value)); }}>
-        {members.map(member => <option key={member.id} value={member.id}>{member.display_name} · {member.role === "AGENT" ? "상담사" : "팀장"}</option>)}
+        {members.map(member => <option key={member.id} value={member.id}>{member.display_name} · {roleLabel[member.role] ?? member.role}</option>)}
       </select></label>
       {manager && <div className="voc-run-bar">
         <button disabled={busy} onClick={() => busyRun(async () => { const r = await api.vocCollect(); return `종료 상담 ${r.created}건을 새로 수집했습니다.`; })}><Download size={15} />종료 상담 수집</button>

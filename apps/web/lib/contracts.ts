@@ -71,6 +71,10 @@ export type Summary = {
 };
 
 export type Member = { id: number; display_name: string; role: string; available_for_assignment: boolean };
+// 역할 라벨 표 (CONTRACTS 10.4, 설계 v6 D3). 권한 검사는 Java가 한다
+export const roleLabel: Record<string, string> = {
+  ADMIN: "운영 관리자", MANAGER: "팀장", AGENT: "상담사", CX_MANAGER: "CS/CX 관리자", PLANNER: "기획자",
+};
 export type ConsoleBootstrap = {
   currentUser: Member;
   members: Member[];

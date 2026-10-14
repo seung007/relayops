@@ -170,6 +170,37 @@ const scenarios = [
     expect(viaConsoleApp.status === 404, `콘솔 앱이 고객 경로 전달 ${viaConsoleApp.status}`);
     return "403 SURFACE_MISMATCH 2건, 서로 다른 앱의 경로 404 2건";
   }],
+  ["CDP-01", "단계 1: 콘솔 앱 경유 수집 → 식별 연결·검토 → Customer 360, 기획자 상담 목록 없음", async () => {
+    const m = { "X-Actor-Id": String(MANAGER) };
+    const email = `e2e-${run}@example.com`;
+    const first = await call("POST", "/console/cdp/ingestions", m, { sourceSystem: "CRM", batchKey: `e2e-${run}-crm`,
+      customers: [{ sourceCustomerId: `m-${run}`, recordKind: "MEMBER", displayName: "이공용", email, phone: "010-7000-0001" }] });
+    expect(first.status === 200 && first.json.identity.newProfiles === 1, `CRM 수집 ${first.status} ${JSON.stringify(first.json)}`);
+    const again = await call("POST", "/console/cdp/ingestions", m, { sourceSystem: "CRM", batchKey: `e2e-${run}-crm`, customers: [] });
+    expect(again.status === 409, `같은 묶음 재전송 ${again.status}`);
+    const second = await call("POST", "/console/cdp/ingestions", m, { sourceSystem: "COMMERCE", batchKey: `e2e-${run}-com`,
+      products: [{ sku: `P-${run}`, name: "미니 블렌더", category: "HOME_APPLIANCE" }],
+      customers: [{ sourceCustomerId: `c-${run}`, recordKind: "MEMBER", displayName: "이가족", email, phone: "010-7000-0002" }],
+      orders: [{ sourceOrderId: `o-${run}`, sourceCustomerId: `c-${run}`, orderedAt: "2026-02-03T10:00:00+09:00",
+        items: [{ sku: `P-${run}`, quantity: 1, unitPrice: 39000 }] }] });
+    expect(second.json.identity.reviewRequired === 1, `충돌 검토 ${JSON.stringify(second.json.identity)}`);
+    const reviews = await call("GET", "/console/identity/reviews?status=PENDING&size=200", { "X-Actor-Id": "3" });
+    const group = reviews.json.items.find((g) => g.records.some((r) => r.sourceCustomerId === `c-${run}`));
+    const rec = group.records.find((r) => r.sourceCustomerId === `c-${run}`);
+    expect(rec.maskedEmail && !JSON.stringify(reviews.json).includes(email), "검토 화면에 원문 이메일");
+    const decided = await call("POST", `/console/identity/reviews/records/${rec.recordId}/decision`, { "X-Actor-Id": "3" },
+      { decision: "SAME_CUSTOMER", targetCustomerId: rec.candidateCustomerIds[0], reason: "E2E 같은 가구" });
+    expect(decided.status === 200 && decided.json.linkRule === "MANUAL", `결정 ${decided.status}`);
+    const profile = await call("GET", `/console/customers/${rec.candidateCustomerIds[0]}/profile`, m);
+    expect(profile.json.sourceRecords.length === 2 && profile.json.orders.length === 1, `Customer 360 ${JSON.stringify(profile.json).slice(0, 200)}`);
+    const agentView = await call("GET", `/console/customers/${rec.candidateCustomerIds[0]}/profile`, { "X-Actor-Id": String(AGENT) });
+    expect(agentView.status === 200 && !("value" in agentView.json), "상담사 응답에 가치 필드");
+    const planner = await call("GET", "/console/bootstrap?queue=ALL", { "X-Actor-Id": "4" });
+    expect(planner.status === 200 && planner.json.conversations.length === 0, `기획자 상담 목록 ${planner.json.conversations?.length}`);
+    const plannerProfile = await call("GET", `/console/customers/${rec.candidateCustomerIds[0]}/profile`, { "X-Actor-Id": "4" });
+    expect(plannerProfile.status === 403, `기획자 Customer 360 ${plannerProfile.status}`);
+    return "수집 2묶음·409, 검토→같은 고객(별칭), 360에 원천 2·주문 1, 상담사 가치 없음, 기획자 목록 빈 배열·360 403";
+  }],
   ["E2E-11", "고객이 해결되지 않음 선택 → 진행중 재개, 자동 답변 재생성 없음", async () => {
     const { customerId, caseId } = await autoAnswered("e11");
     const before = aiPublicCount(caseId);

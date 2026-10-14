@@ -4,6 +4,15 @@
 
 ## Unreleased
 
+### 기반과 고객 식별 연결 구현 (MVP 2~3 구현 단계 1, V15)
+
+- V15(2026-10-14 사용자 승인한 MVP 1 테이블 변경 포함): 역할 `CX_MANAGER`·`PLANNER`와 데모 사용자 3·4, 조직 설정 `planner_can_approve_improvements`·`analysis_as_of_default`·`synthetic_world`, `products`, `orders`의 `ordered_at`·`canceled_at`·원천 열, `order_items`의 상품·원가, `fulfillments.delivered_at`, `order_returns`의 사유 코드·환불액·반품 상품, `source_customer_records`(원문 없이 해시·가린 값, 변경 금지), `identity_links`·후보·검토 묶음·모호 식별자·`customer_aliases`(추가만), `product_reviews`, `cdp_ingestion_runs`. 기존 행 채우기는 `*_estimated = true`와 `data_backfill_records`에 건수를 남김(데이터가 있는 시험 DB에서 주문 37건 `ordered_at`, 취소 4건 `canceled_at` 채움 확인).
+- Java `cdp` 패키지: 수집 `POST /api/console/cdp/ingestions`(상품·고객·주문·후기. 외부 상담 기록은 단계 2로 미루고 `CHAT_INGESTION_NOT_AVAILABLE`로 거절), 정규화·HMAC 해시·가림(D4·D5, 키 `RELAYOPS_IDENTITY_HASH_KEY`), 식별 규칙과 반대 근거 (a)~(e)·검토 묶음·임시 프로필·별칭(DOMAIN 10-4, D9~D13), 수집 기록 조회, 고객 검색, Customer 360, 원천 레코드 목록, 식별 충돌 검토·결정, 작업자 목록 `GET /api/console/members`.
+- 설계에 없어 구현에서 정한 값: 거절 사유 `CUSTOMER_RECORD_MISSING`·`INVALID_ORDER_ITEMS`·`INVALID_ORDERED_AT`·`INVALID_PAYMENT`·`INVALID_FULFILLMENT_STATUS`·`INVALID_RETURN_REASON`·`INVALID_PRODUCT`·`INVALID_CUSTOMER_RECORD`·`INVALID_REVIEW`, 같은 묶음 409 코드 `INGESTION_BATCH_DUPLICATE`, 후보가 아닌 대상 400 `TARGET_NOT_CANDIDATE`. Customer 360의 `vipCriteriaMet`은 가치 스냅샷(단계 4) 전까지 `customers.tier = VIP`로 대신함.
+- MVP 1 권한(10.4): 기획자는 상담 목록 빈 배열, 상담 상세·Queue·운영 지표 403, VOC 원문·조각은 이메일·전화 형태와 고객 이름 일치를 같은 길이 `*`로 가린 값. CS/CX 관리자는 VOC 교정 허용(수집·분석 실행은 팀장만 유지). 콘솔 작업자 선택에 역할 라벨 표.
+- 시험(2026-10-14, Docker PostgreSQL 17, Local Baseline): Java 전체 153건 통과(`CdpIntegrationTest` 10건: AC-VOC-05·수용 위험·(c)(e)·20·21·33·검증 연결 대상 없음·RelayOps 키·기획자 권한, `IdentityHasherTest` 4건 포함), 세 스택 API E2E 15개(새 `CDP-01` 포함)·E2E-07·08 통과, 고객 화면·콘솔 역할·고객 의견 브라우저 E2E 통과.
+- 미구현: Customer 360·식별 충돌 검토·수집 기록 콘솔 화면, 합성 세계 생성기와 `npm run world:reset`(설계 v6 D6), 배포 구성의 `RELAYOPS_IDENTITY_HASH_KEY` 필수화.
+
 ### 고객 화면 앱 분리 구현 (ADR-055, MVP 2~3 구현 단계 0)
 
 - 새 고객 화면 앱 `apps/customer`(Next.js, 3001): 문의 접수·처리 상태·답변·추가 회신·해결 여부·만족도. `/backend/customer/…`만 Java `/api/customer/…`로 전달. 시험 고객은 앱 설정 `DEMO_CUSTOMER_IDS`(쉼표 구분, 기본 1)에서 고르고 1번 고정을 없앰. 고객 목록 API는 만들지 않음.
