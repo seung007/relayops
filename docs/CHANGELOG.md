@@ -4,6 +4,13 @@
 
 ## Unreleased
 
+### 단계 3 남은 것 (2026-10-15, 순서 3)
+
+- 탐지 재계산 `POST /api/console/issues/detections/{runId}/recalculations`: 그 실행의 asOf·기록 시점·규칙 설정으로 다시 판정해 저장 결과와 비교(읽기 전용, D30). 반려·종결 키 판정도 기록 시점 기준으로 되돌려 읽음(AC-VOC-23 후반).
+- 작업 의견 `POST·GET /api/console/comments`(D45, 10.4 권한, 10.8.4 P4 받는 쪽 대신 기록), V21 `comments`(추가만). Issue·제안·과제 화면에 작업 의견 칸.
+- D32: Issue 상세 `resolution`(RelayOps 상담 근거의 고객 해결 확인 비율·관련 재문의 7일 비율, M-12와 다름 표시).
+- 시험: `Stage3IntegrationTest` 5건 추가(경계값: 5원천·2명, 한 고객 5건, 직전 평균 0 SURGE, 속성 기본 HIGH 제외 / 재계산 동일 / 작업 의견·D32).
+
 ### PC 시연 모드 (2026-10-15, 순서 2)
 
 - `npm run demo:up` / `npm run demo:down`(`scripts/demo.mjs`, Node만 사용해 Windows PowerShell에서도 동작): `deploy/compose.prod.yaml` 위에 `deploy/compose.demo.yaml`을 덧씌워 postgres·ai·backend·web·customer·caddy를 Docker Compose로 띄움. 서버용 설정은 그대로.
