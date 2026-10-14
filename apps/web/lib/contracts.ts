@@ -306,3 +306,5 @@ export const targetLabel: Record<string, string> = {
   PRODUCT: "상품", LOGISTICS: "물류", SERVICE_PROCESS: "서비스 절차", SUPPORT_POLICY: "상담 정책", AI_EVALUATION: "AI 평가",
 };
 export const segmentLabel: Record<string, string> = { HIGH_VALUE: "고가치", AT_RISK: "이탈 위험", NEW: "신규", REGULAR: "일반" };
+export type CommentView = { commentId: number; targetType: "ISSUE" | "PROPOSAL" | "ACTION"; body: string; author: string; authorRole: string; onBehalfOfTarget: string | null; createdAt: string };
+export type Recalculation = { runId: number; asOf: string; cutoff: string; same: boolean; items: Array<{ subjectType: string; attribute: string; productId: number | null; rules: string[]; same: boolean }> };

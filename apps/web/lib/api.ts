@@ -3,7 +3,7 @@ import type {
   ConsoleBootstrap, ConversationDetail, InquiryType, QueueKey, RejectionReasonCode,
   VocFilter, VocLabels, VocObservation, VocObservationPage, VocRun, VocSource, VocTaxonomyView,
   ActionView, DetectionResult, EvidenceItem, ImpactView, InboxItem, IssueEvidence, IssuePage, IssueView, ProposalContent,
-  ProposalView, ReportView, ValueLatest, ValueSnapshot,
+  ProposalView, ReportView, ValueLatest, ValueSnapshot, CommentView, Recalculation,
 } from "./contracts";
 
 // 데모 콘솔의 작업자. 역할별 결정(ADR-038)을 화면에서 시연하려고 바꿀 수 있게 한다. 권한 검사는 Java가 한다.
@@ -135,4 +135,9 @@ export const api = {
   valueSnapshots: (runId: number) => request<{ items: ValueSnapshot[]; total: number }>(`/console/customer-values/runs/${runId}/snapshots?size=50`, { headers: consoleHeaders() }),
   evidenceItems: () => request<{ items: EvidenceItem[] }>("/console/evidence-items", { headers: consoleHeaders() }),
   addEvidence: (body: Record<string, unknown>) => request<EvidenceItem>("/console/evidence-items", { method: "POST", headers: consoleHeaders(), body: JSON.stringify(body) }),
+  comments: (targetType: string, targetId: number) => request<{ items: CommentView[] }>(`/console/comments?targetType=${targetType}&targetId=${targetId}`, { headers: consoleHeaders() }),
+  addComment: (targetType: string, targetId: number, body: string, onBehalfOfTarget?: string) => request<CommentView>("/console/comments", {
+    method: "POST", headers: consoleHeaders(), body: JSON.stringify({ targetType, targetId, body, onBehalfOfTarget: onBehalfOfTarget || undefined }),
+  }),
+  recalculate: (runId: number) => request<Recalculation>(`/console/issues/detections/${runId}/recalculations`, { method: "POST", headers: consoleHeaders() }),
 };

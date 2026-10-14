@@ -51,6 +51,7 @@ class Stage3IntegrationTest {
     @Autowired VocService voc;
     @Autowired IssueService issues;
     @Autowired JdbcTemplate db;
+    @Autowired com.relayops.improvement.CommentService comments;
     int seq;
 
     @BeforeEach
@@ -170,5 +171,66 @@ class Stage3IntegrationTest {
     void usualRateThresholdFollowsPoisson_D29() {
         assertThat(IssueService.poissonThreshold(1.5, 0.001)).as("설계 예: 평소 28일 1.5건 → 7건부터").isEqualTo(7);
         assertThat(IssueService.poissonThreshold(0, 0.001)).isEqualTo(1);
+    }
+
+    /** TEST-PLAN 4.5 단계 3 경계값: 상품 키 5원천이어도 고객 2명이면 후보 아님, 한 고객 5건도 후보 아님. */
+    @Test
+    void repeatNeedsThreeCustomersNotJustFiveSources() throws Exception {
+        for (int i = 0; i < 5; i++) review(1 + i % 2, "포장 터짐 " + i, daysAgo(10 + i), "PACKAGING", "DAMAGE", "NEGATIVE");
+        assertThat(items(issues.detect(1, 1, Instant.now().toString(), true))).as("5원천·2명").isEmpty();
+        reset();
+        for (int i = 0; i < 5; i++) review(7, "포장 또 터짐 " + i, daysAgo(10 + i), "PACKAGING", "DAMAGE", "NEGATIVE");
+        assertThat(items(issues.detect(1, 1, Instant.now().toString(), true))).as("한 고객 5건").isEmpty();
+    }
+
+    /** 급증(SURGE): 직전 8주 평균이 0이면 건수·고객 조건만(D29). 상품 무관 키라 REPEAT의 평소 대비 하한 5에는 못 미침. */
+    @Test
+    void surgeWithZeroPriorAverageUsesCountAndCustomersOnly() throws Exception {
+        for (int i = 0; i < 4; i++) review(1 + i % 3, "배송이 너무 늦어요 " + i, daysAgo(1 + i), "DELIVERY", "DELAY", "NEGATIVE");
+        List<Map<String, Object>> hits = items(issues.detect(1, 1, Instant.now().toString(), true));
+        assertThat(hits).hasSize(1);
+        assertThat(hits.get(0).get("rules")).isEqualTo(List.of("SURGE"));
+    }
+
+    /** 고위험 규칙은 올린 심각도만 센다: 속성 기본 HIGH(결제) 2건은 후보 아님(D29). */
+    @Test
+    void attributeDefaultHighAloneIsNotHighSeverity() throws Exception {
+        review(1, "결제 화면이 불편해요", daysAgo(2), "ORDER", "PAYMENT", "NEGATIVE");
+        review(2, "결제 단계가 복잡해요", daysAgo(3), "ORDER", "PAYMENT", "NEGATIVE");
+        assertThat(db.queryForList("SELECT DISTINCT severity FROM voc_observation_axes", String.class)).containsExactly("HIGH");
+        assertThat(items(issues.detect(1, 1, Instant.now().toString(), true))).isEmpty();
+    }
+
+    /** AC-VOC-23 후반: 탐지 뒤 교정이 있어도 그 실행의 재계산 결과는 그대로(기록 시점 이후 교정은 보지 않음). */
+    @Test
+    void recalculationOfPastRunIgnoresLaterCorrections_AC_VOC_23() throws Exception {
+        review(1, "먹고 나서 배탈이 났어요", daysAgo(2), "PRODUCT", "QUALITY", "NEGATIVE");
+        Map<String, Object> run = issues.detect(1, 1, Instant.now().toString(), false);
+        long runId = ((Number) run.get("runId")).longValue();
+        long observation = db.queryForObject("SELECT max(id) FROM voc_observations", Long.class);
+        voc.correct(1, 1, observation, "DISMISS", null, null, null, "의견 아님");
+        Map<String, Object> again = issues.recalculate(1, 3, runId);
+        assertThat(again.get("same")).isEqualTo(true);
+        assertThat(items(again)).hasSize(1);
+        assertThat(items(issues.detect(1, 1, Instant.now().toString(), true))).as("지금 다시 탐지하면 근거가 빠져 후보 없음").isEmpty();
+        assertThatThrownBy(() -> issues.recalculate(1, 2, runId)).isInstanceOf(ApiException.class);
+    }
+
+    /** 작업 의견(D45, 10.4): 상담사는 제안에만, 나머지는 Issue에도. D32 지표는 RelayOps 상담 근거가 없으면 비율 없음. */
+    @Test
+    void commentsFollowPermissionTableAndResolutionMetricIsEmptyWithoutCases() throws Exception {
+        review(1, "먹고 나서 배탈이 났어요", daysAgo(2), "PRODUCT", "QUALITY", "NEGATIVE");
+        long issueId = ((Number) items(issues.detect(1, 1, Instant.now().toString(), false)).get(0).get("issueId")).longValue();
+        assertThatThrownBy(() -> comments.create(1, 2, "ISSUE", issueId, "상담사 의견", null)).isInstanceOf(ApiException.class);
+        comments.create(1, 4, "ISSUE", issueId, "기획 검토 필요", null);
+        comments.create(1, 3, "ISSUE", issueId, "상품팀 회신: 로트 확인 중", "PRODUCT");
+        assertThatThrownBy(() -> comments.create(1, 3, "ISSUE", issueId, "x", "WAREHOUSE")).isInstanceOf(ApiException.class);
+        List<?> list = (List<?>) comments.list(1, 2, "ISSUE", issueId).get("items");
+        assertThat(list).hasSize(2);
+        assertThat(((Map<?, ?>) list.get(1)).get("onBehalfOfTarget")).isEqualTo("PRODUCT");
+        assertThatThrownBy(() -> db.update("UPDATE comments SET body='x'")).hasMessageContaining("append-only");
+        Map<?, ?> resolution = (Map<?, ?>) issues.get(1, 1, issueId).get("resolution");
+        assertThat(resolution.get("relayopsCases")).isEqualTo(0);
+        assertThat(resolution.get("resolvedRate")).isNull();
     }
 }

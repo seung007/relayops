@@ -292,3 +292,6 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
   .report-sheet { max-width: none; padding: 0; }
   .report-sheet section { break-inside: avoid; }
 }
+.comments { margin-top: 8px; font-size: 13px; }
+.comments ul { margin: 4px 0; padding-left: 18px; }
+.comments input { min-width: 260px; }

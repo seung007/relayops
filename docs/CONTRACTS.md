@@ -1016,7 +1016,7 @@ SubjectType → Attribute
 
 | 구분 | 값 | 어디서 | 뜻·이유 |
 |---|---|---|---|
-| Issue 목록 | `GET /api/console/issues?status=OPEN\|ALL` 기본 `OPEN`, 응답에 `lastRun{runId, asOf, status, finishedAt}`·`inputCount`(조각 수)·`canDecide` | 반복 문제 목록 | 출력물 설계 1.3 기본 필터(열린 Issue)와 1.1 데이터 상태 |
+| Issue 목록 | `GET /api/console/issues?status=OPEN\|ALL` 기본 `OPEN`, 응답에 `lastRun{id, asOf, status, finishedAt}`(10.8.1 형식)·`inputCount`(조각 수)·`canDecide` | 반복 문제 목록 | 출력물 설계 1.3 기본 필터(열린 Issue)와 1.1 데이터 상태 |
 | Issue 상세 추가 필드 | `rules[]`, `maxSeverity`, `lastHit{runId, asOf, sourceCount, customerCount}` | `GET …/issues/{id}` | S3 "규칙 판정 근거"·최고 심각도 |
 | Issue 근거 목록 | `GET /api/console/issues/{id}/evidence` → `items[{ observationId, sourceId, sourceType, quote, masked, occurredAt, severity, valid }]` | S3 상세 | 기획자는 가린 발췌(`masked: true`), 교정으로 빠진 조각은 `valid: false` |
 | 영향 분석·제안 목록 | `GET /api/console/issues/{id}/impacts`(상담사 403), `GET …/issues/{id}/proposals`, `GET /api/console/proposals/{id}`(개정판 전체 `revisions[{revisionId, number, origin, …}]`, `decidedAt`, `decisionReason`) | S4·S5 | — |

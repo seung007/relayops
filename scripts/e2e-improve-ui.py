@@ -95,6 +95,12 @@ def main() -> int:
         page.get_by_label("결정 사유").fill("위험 표현 확인")
         page.get_by_role("button", name="확정", exact=True).click()
         expect(page.locator(".panel-title").filter(has_text=PRODUCT).get_by_text("확정")).to_be_visible()
+        page.get_by_label("작업 의견 ISSUE", exact=False).fill("상품팀 회신: 로트 확인 중")
+        page.get_by_label("받는 쪽 대신").first.select_option("PRODUCT")
+        page.get_by_role("button", name="남기기").first.click()
+        expect(page.get_by_text("상품 대신 기록", exact=False).first).to_be_visible()
+        page.get_by_role("button", name="재계산").click()
+        expect(page.get_by_text("재계산:", exact=False)).to_be_visible()
 
         actor(page, "1")  # 팀장: 고객 가치 실행
         page.get_by_role("button", name="고객 가치").click()

@@ -4,7 +4,7 @@ import { AlertTriangle, FileText, Printer, RefreshCw } from "lucide-react";
 import { FormEvent, useCallback, useEffect, useState } from "react";
 import { api, setConsoleActor } from "@/lib/api";
 import type {
-  ActionView, DetectionResult, EvidenceItem, ImpactView, InboxItem, IssueEvidence, IssuePage, IssueView, MemberView,
+  CommentView, ActionView, DetectionResult, EvidenceItem, ImpactView, InboxItem, IssueEvidence, IssuePage, IssueView, MemberView,
   ProposalContent, ProposalView, ReportView, ValueLatest, ValueSnapshot,
 } from "@/lib/contracts";
 import { ltvDriverLabel, metricLabel, roleLabel, segmentLabel, targetLabel } from "@/lib/contracts";
@@ -93,7 +93,11 @@ function IssueList({ selected, setSelected, onError }: { selected?: number; setS
       <button className={all ? "active" : ""} onClick={() => setAll(true)}>전체</button>
       <button onClick={load} title="새로고침"><RefreshCw size={14} /></button>
     </div>
-    {page && <p className="muted pad">{page.lastRun ? `마지막 저장 탐지 기준 ${day(page.lastRun.asOf)}` : "탐지를 실행하지 않았습니다 · 기준 시각을 정해 실행"}</p>}
+    {page && <p className="muted pad">{page.lastRun ? `마지막 저장 탐지 기준 ${day(page.lastRun.asOf)}` : "탐지를 실행하지 않았습니다 · 기준 시각을 정해 실행"}
+      {page?.lastRun && page.canDecide && <button onClick={async () => {
+        try { const r = await api.recalculate(page.lastRun!.id); setNotice(r.same ? `재계산: 기준 ${day(r.asOf)} 실행과 같음` : "재계산: 입력 변경됨(그 실행 결과와 다름)"); }
+        catch (e) { onError((e as Error).message); }
+      }}>재계산</button>}</p>}
     {page?.inputCount === 0 && <div className="empty-small">아직 들어온 자료가 없습니다</div>}
     {page?.lastRun && page.total === 0 && <div className="empty-small">{day(page.lastRun.asOf)} 기준 후보 없음</div>}
     <div className="case-list">{(page?.items ?? []).map(issue => <button key={issue.issueId} onClick={() => setSelected(issue.issueId)}
@@ -254,6 +258,7 @@ function ProposalSection({ issue, impacts, members, onOpenReport, onError }: {
       </>}
       {detail.status === "APPROVED" && <button onClick={() => onOpenReport(detail.proposalId)}><FileText size={14} /> 보고서</button>}
       {detail.status !== "DRAFT" && <p className="muted">결정 {when(detail.decidedAt)} · {detail.decisionReason}</p>}
+      <Comments targetType="PROPOSAL" targetId={detail.proposalId} onError={onError} />
     </div>}
   </section>;
 }
@@ -282,8 +287,30 @@ function IssueDetail({ id, members, onChanged, onOpenReport, onError }: {
         {day(e.occurredAt)} · {e.sourceType} · 원천 #{e.sourceId} · {e.severity ?? "-"} · &ldquo;{e.quote}&rdquo;{e.masked ? " (가린 값)" : ""}{e.valid ? "" : " · 교정으로 빠짐"}
       </li>)}</ul>
     </section>
+    <section className="context-section"><h2>작업 의견</h2><Comments targetType="ISSUE" targetId={issue.issueId} onError={onError} /></section>
     <ImpactSection issue={issue} impacts={impacts} reload={loadImpacts} onError={onError} />
     <ProposalSection issue={issue} impacts={impacts} members={members} onOpenReport={onOpenReport} onError={onError} />
+  </div>;
+}
+
+function Comments({ targetType, targetId, onError }: { targetType: "ISSUE" | "PROPOSAL" | "ACTION"; targetId: number; onError: OnError }) {
+  const [items, setItems] = useState<CommentView[]>([]);
+  const [body, setBody] = useState("");
+  const [onBehalf, setOnBehalf] = useState("");
+  const load = useCallback(async () => { try { setItems((await api.comments(targetType, targetId)).items); } catch { setItems([]); } }, [targetType, targetId]);
+  useEffect(() => { void load(); }, [load]);
+  async function add(event: FormEvent) {
+    event.preventDefault();
+    try { await api.addComment(targetType, targetId, body, onBehalf); setBody(""); setOnBehalf(""); await load(); } catch (e) { onError((e as Error).message); }
+  }
+  return <div className="comments">
+    <strong>작업 의견 {items.length}</strong>
+    <ul>{items.map(c => <li key={c.commentId}><span className="muted">{when(c.createdAt)} · {c.author}{c.onBehalfOfTarget ? ` · ${targetLabel[c.onBehalfOfTarget]} 대신 기록` : ""}</span><br />{c.body}</li>)}</ul>
+    <form className="inline-form" onSubmit={add}>
+      <input aria-label={`작업 의견 ${targetType} ${targetId}`} value={body} onChange={e => setBody(e.target.value)} placeholder="작업 의견" />
+      <select aria-label="받는 쪽 대신" value={onBehalf} onChange={e => setOnBehalf(e.target.value)}><option value="">본인 의견</option>{targets.map(t => <option key={t} value={t}>{targetLabel[t]} 대신 기록</option>)}</select>
+      <button type="submit" disabled={!body.trim()}>남기기</button>
+    </form>
   </div>;
 }
 
@@ -367,6 +394,7 @@ function ActionsTab({ onError }: { onError: OnError }) {
         <label>사유<input aria-label={`과제 사유 ${a.actionId}`} value={reason[a.actionId] ?? ""} onChange={e => setReason({ ...reason, [a.actionId]: e.target.value })} /></label>
         {nextAction[a.status].map(s => <button key={s} onClick={() => move(a.actionId, s)}>{statusLabel[s]}</button>)}
       </div>}
+      <Comments targetType="ACTION" targetId={a.actionId} onError={onError} />
     </section>)}
   </div>;
 }
