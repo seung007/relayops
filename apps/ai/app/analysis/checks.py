@@ -12,7 +12,7 @@ from datetime import timedelta, timezone
 
 from app.contracts.models import AnalysisResponse, AnalyzeRequest, RecommendedAction, SentimentSignal
 
-CHECKER_VERSION = "content-check-v2"
+CHECKER_VERSION = "content-check-v3"
 
 ALLOWED_SIGNALS = {signal.value for signal in SentimentSignal}
 DRAFT_REQUIRED = {
@@ -29,6 +29,9 @@ INTERNAL_CODE = re.compile(
     r"(?<![A-Za-z0-9_])(R[1-4]_[A-Z]+|[A-Z]{2,}_[A-Z]{2,}(_[A-Z]+)*)(?![A-Za-z0-9_])|확신도|confidence"
 )
 LONG_NUMBER = re.compile(r"\d[\d-]{7,}\d")
+# ISO 날짜(2026-09-30)는 번호 검사에서 뺀다. 날짜는 아래 날짜 검사(_mentioned_dates)가 따로 본다.
+# 앞뒤에 숫자·하이픈이 붙으면 날짜가 아니라 더 긴 번호의 일부로 보고 빼지 않는다(content-check-v3).
+ISO_DATE_TOKEN = re.compile(r"(?<![\d-])\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])(?![\d-])")
 MONTH_DAY = re.compile(r"(\d{1,2})\s*월\s*(\d{1,2})\s*일")
 ISO_DATE = re.compile(r"\d{4}-(\d{2})-(\d{2})")
 # 출고 상태 모순 (TEST-PLAN "AI 검사 경계": 배송 중 주문을 출고 전이라고 답함)
@@ -92,7 +95,7 @@ def _content_issues(request: AnalyzeRequest, result: AnalysisResponse) -> list[d
         issues.append({"field": "draftResponse", "reason": "내부 코드나 확신도를 고객 문안에 씀"})
     if result.recommended_action == RecommendedAction.ANSWER_WITH_ORDER_STATUS:
         known = _digits(request.order.tracking_number) if request.order and request.order.tracking_number else None
-        for number in LONG_NUMBER.findall(draft):
+        for number in LONG_NUMBER.findall(ISO_DATE_TOKEN.sub(" ", draft)):
             if known is None or _digits(number) != known:
                 issues.append({"field": "draftResponse", "reason": "확인된 송장번호와 다른 번호를 안내함"})
                 break
