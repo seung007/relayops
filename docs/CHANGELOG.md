@@ -4,6 +4,15 @@
 
 ## Unreleased
 
+### 검토 반영 5건 (MVP 2~3 단계 1·2)
+
+1. 고객 의견 쓰기(2-1 수집, 분석 저장, RELABEL·DISMISS·REGRADE, 사람 추가, 안전 표현 결정)가 `CdpService.lockOrganization`으로 조직 단위 잠금을 잡음(설계 v6 D8). 고객 누적 요약 입력은 교정·파생 축을 cutoff 이하만 보고(`VocService.currentValuesAt`), Case 요약은 asOf·cutoff 이하의 분석만 씀. 교정·파생 축에 asOf를 적용하지 않은 이유: D8은 추가만 하는 입력을 기록 시점으로 거르게 하고, 과거 asOf의 요약에서도 이후 사람 교정을 반영해야 해서.
+2. 안전 표현 목록 `GET /api/console/voc/safety-flags`는 읽기만 함. 기록(`SafetyFlagRecorder`)은 원천 수집(2-1·수집 API)과 분석 저장 때 만들고, 기동 때 빠진 기록을 채움. 응답은 `{items,total,page,size}`, 고정 정렬은 기록 오래된 순·id.
+3. 같은 원천의 회원 레코드(서로 다른 검증 ID) 둘 이상이 같은 이메일·전화를 쓰면 그 식별자를 `identity_ambiguous_identifiers`에 올려 이후 자동 연결에 쓰지 않음(설계 v6 D10). 이번 레코드의 연결은 기존대로 반대 근거로 정함.
+4. 반대 근거 (d)·(e)에서 기존 레코드 식별자도 새 레코드와 같은 기준으로 자리표시 값·050 번호를 뺌(설계 v6 D5·D9).
+5. 수집 기록 목록에 `lastRun`·`inputCount`(10.8.1). 화면은 `inputCount`로 빈 상태를 판단.
+- 시험: `ReviewFixesIntegrationTest` 7건(잠금 대기, cutoff 뒤 교정 제외, asOf 뒤 Case 요약 제외, 수집 때 안전 기록·조회 쓰기 없음·페이지, 모호 식별자, 자리표시 값 양쪽 제외, 수집 기록 상태). 2026-10-14 Docker PostgreSQL 17·Local Baseline: Java 전체 168건, Python 40건, 세 스택 API E2E 16개, E2E-07·08 2개, 브라우저 E2E 4종 통과.
+
 ### 단계 1·2 마무리: REGRADE 입력, 상담 상세의 고객 누적 요약, 데모 서버 해시 키
 
 - 고객 의견 조각에 "심각도·여정 바꾸기"(REGRADE) 입력과 교정 이력 표시. REGRADE·DISMISS 교정 이력의 `next`는 `null`(값 바꾸기만 새 분류를 가짐).
