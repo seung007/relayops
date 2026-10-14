@@ -630,6 +630,8 @@ SubjectType → Attribute
 - 응답: `{ runId, created{products, customers, orders, reviews, vocSources}, duplicates{…}, rejected[{kind, sourceId, reason}], identity{matched, newProfiles, reviewRequired} }`.
 - 원문 이메일·전화는 저장·기록하지 않는다(D4). 비회원 주문자는 `recordKind: GUEST`, `sourceCustomerId: guest:{sourceOrderId}`다.
 - 한 번에 한 원천의 한 묶음을 받고, 같은 `batchKey`를 다시 보내면 409다. 검증 연결 대상 레코드가 아직 없으면 그 레코드를 `VERIFIED_LINK_TARGET_MISSING`으로 거절한다(D13).
+- 레코드별 형식 거절 사유(`rejected[].reason`): `CUSTOMER_RECORD_MISSING`, `INVALID_ORDER`, `INVALID_ORDER_ITEMS`, `INVALID_ORDERED_AT`, `INVALID_PAYMENT`, `INVALID_FULFILLMENT_STATUS`, `INVALID_RETURN_REASON`, `INVALID_PRODUCT`, `INVALID_CUSTOMER_RECORD`, `INVALID_REVIEW`, `INVALID_CHAT`. 묶음 전체 오류는 10.8.5(2026-10-14 사용자 승인).
+- 수집한 외부 상담 기록(`chats`)으로 만든 VOC 원천의 `message_segments`는 RelayOps 메시지 ID가 없으므로 묶음 안 메시지 순번 `messageIndex`로 위치를 남긴다(2026-10-14 사용자 승인).
 
 ### 10.2 Next.js → Java (단계별)
 
@@ -660,8 +662,8 @@ SubjectType → Attribute
 
 | 경로 | 내용 |
 |---|---|
-| `POST /ai/voc/observations` | 9.2에 더해: `sourceType` 4종, `context.rating`·`productName`·`returnReasonCode` 선택, `taxonomy.severities`·`severityGuide`. 응답 조각에 `severity` 선택(AI 제안, 올리기만 반영). 보내는 원문 범위는 2-1과 같음(가린 값 아님). AI에 보내기 전 개인정보를 가릴지(ADR-051 보류 4)는 실데이터를 받기 전에 다시 결정 |
-| `POST /ai/customers/summary` 새 | 요청 `{ customerRef(가린 값), asOf, cases[{caseId, closedAt, summary, resolution}], observations[{sourceId, sourceType, quote(가린 원문), subject, attribute, sentiment}] }`, 응답 `{ situation[], needs[], problems[], actions[], outcomes[] }` 각 줄 `{ text, citations[] }`. Java가 인용 범위를 검사(D59, 10.7) |
+| `POST /ai/voc/observations` | 9.2에 더해: `sourceType` 4종, `context.rating`·`productName`·`returnReasonCode` 선택, `taxonomy.severities`·`severityGuide`. 응답 조각에 `severity` 선택(AI 제안, 올리기만 반영). 보내는 원문 범위는 2-1과 같음(가린 값 아님). AI에 보내기 전 개인정보를 가릴지(ADR-051 보류 4)는 실데이터를 받기 전에 다시 결정. 요청 `taxonomy.version`은 `voc-taxonomy-v1`을 유지하고(v2의 대상·속성·감정 값은 v1과 같음), v2에서 더한 축은 Java가 결정론으로 파생해 `voc_observation_axes.derivation_version`(`voc-taxonomy-v2+severity-dictionary-v1`)과 `voc_safety_flags.dictionary_version`(`severity-dictionary-v1`)에 따로 남긴다. v2 요청 전환은 남은 일(2026-10-14 사용자 승인) |
+| `POST /ai/customers/summary` 새 | 요청 `{ customerRef(가린 값), asOf, cases[{caseId, closedAt, summary, resolution}], observations[{sourceId, sourceType, quote(가린 원문), subject, attribute, sentiment}] }`, 응답 `{ situation[], needs[], problems[], actions[], outcomes[] }` 각 줄 `{ text, citations[] }`, 인용 표기는 10.7. 응답 `promptVersion`은 Local Baseline `summary-rules-v1`, Gemini `customer-summary-v1`. 형식 오류 422, 장애 503. Java가 인용 범위를 검사(D59, 10.7) |
 | `POST /ai/improvements/proposals` 새 | 요청 `{ issue{subjectType, attribute, productName?, title, sourceCount, customerCount, window{from,to}, sourceBreakdown, severityMax}, excerpts[{observationId, quote, sourceType}] (가린 원문 + 고객 이름의 원문 일치(D4 범위)도 같은 길이 `*`, ≤20), impact{complainants{count, segmentShares, observedValueSum}, exposed{…}}, evidence[{id, type, title, claim}], ltvDrivers[], metrics[{code, name, definition}] }` → `{ provider, model, promptVersion, problem, scope, rootCauseHypothesis, proposedAction, ltvDrivers[], businessImpactHypothesis, metricCode, citedObservationIds[], citedEvidenceIds[] }`. 규칙 기반 기준선은 근거 상위 3개를 인용한 템플릿 초안. 형식 오류 422, 장애 503 |
 | 정답 분석기 `world-gold` | `VOC_AI_PROVIDER=world-gold`(D55), `WORLD_GOLD_PATH`: 원문 SHA-256으로 세계 정답 조각을 찾아 돌려줌(심각도 제안 포함). 의견 추출에만 쓰고 MVP 1 상담 분석(`AI_PROVIDER`)과 개선 보고서 초안에는 쓰지 않음. 운영 경로에서 쓰지 않음 |
 
@@ -782,8 +784,9 @@ SubjectType → Attribute
 
 - 입력: 한 기준 고객의 `asOf`까지 종료된 Case(최근 AI 상담 요약과 해결 결과)와 그 고객에게 이어진 VOC 원천의 현재 값 의견 조각(의견 아님 제외). 최근 것부터 최대 Case 20건·조각 60개다. 고객 가치·세그먼트·VIP 기준 충족은 입력에 넣지 않는다.
 - 출력: 5칸(`situation`·`needs`·`problems`·`actions`·`outcomes`) 각 0~5줄, 줄마다 `citations`(Case ID 또는 VOC 원천 ID) 1개 이상. Java는 준 입력 밖 ID 인용과 빈 인용을 저장 거부하고 실행 기록에 사유를 남긴다.
+- 인용 표기는 Case `case:{id}`, VOC 원천 `source:{id}`이며 Java가 준 입력 목록과 문자열로 대조한다. 실패 사유(`customer_summary_runs.failure_reason`, 응답 `failureReason`)는 입력 밖 인용 `SUMMARY_CITATION_OUT_OF_INPUT`, 빈 인용 `SUMMARY_EMPTY_CITATION`, 형식 오류 `INVALID_AI_OUTPUT`, 장애 `PROVIDER_FAILURE`, AI 꺼짐 `PROVIDER_DISABLED`다(2026-10-14 사용자 승인).
 - 생성은 사람이 요청할 때만 한다(`POST …/summary-runs`). `customer_summary_runs`(추가만)에 쌓고, 조회(`GET …/summary`)는 최신 성공 실행과 함께 현재 입력 지문이 다르면 `inputChanged`를 돌려준다. 새 입력이 생겨도 저절로 다시 만들지 않는다.
-- 분석기 설정은 `VOC_AI_PROVIDER`(D55)다. Local Baseline은 `summary-rules-v1`이다.
+- 분석기 설정은 `VOC_AI_PROVIDER`(D55)다. Local Baseline은 `summary-rules-v1`, Gemini는 프롬프트 버전 `customer-summary-v1`이다(2026-10-14 사용자 승인).
 - 보이는 곳은 상담 상세 업무 패널(그 Case 고객의 기준 고객)과 Customer 360이다. 권한은 10.4가 기준이며 PLANNER는 403이다.
 - 처리 경로·승인·법정 기한·자동 전송·고객 응답에 넣지 않는다(패키지 의존 검사, D40과 같은 방식). 요약을 MVP 1 `POST /ai/analyze` 입력에 넣지 않는다(4.1은 바뀌지 않는다).
 
@@ -886,6 +889,7 @@ SubjectType → Attribute
 
 - `linkEvidence`는 `VERIFIED_ID`·`EMAIL_ONLY`·`PHONE_ONLY`·`EMAIL_AND_PHONE`·`MANUAL`. `linkStatus`는 `LINKED`·`REVIEW_REQUIRED`.
 - `cases[].origin`은 `RELAYOPS`(MVP 1에서 처리한 상담)·`IMPORTED`(수집한 외부 상담 기록). 화면은 둘을 나눠 보여 주고, 수집한 기록은 "수집 원천(과거 시각)"으로 표시한다(U1).
+- `value.vipCriteriaMet`(D40)은 기준 고객과 별칭 묶음의 주문 중 asOf 전 12개월(주문 시각): 순결제액은 취소 주문을 빼고 반품 환불은 `refund_amount`(없으면 주문 금액), 결제 `REFUNDED`는 주문 금액을 뺀 값이며, 완료 주문은 취소 아님·배송 완료(`DELIVERED`)·환불 없음이다(2026-10-14 사용자 승인). 등급(`customers.tier`)은 읽지 않는다.
 - AGENT 응답에는 `value` 필드를 넣지 않는다(10.4, 고객 가치 사용 제한 설계 v6 D40). `summary`는 단계 2부터 채우고 그 전에는 `result.state: NONE`. PLANNER는 403.
 
 **원천 레코드** `GET /api/console/identity/records?sourceSystem=&linkStatus=&page=&size=` → items `{ recordId, sourceSystem, sourceCustomerId, recordKind, customerId, linkRule, linkStatus, reviewGroupId }`.
@@ -921,25 +925,29 @@ SubjectType → Attribute
 | `REPORT_NOT_APPROVED` | 409 | 10.7 전달 | 승인 뒤 전달 |
 | `NOT_MEASURABLE` | 409 | 결과 기록(설계 v6 D46·D47) | 사유 표시, 과제 유지 |
 | `REVIEW_THRESHOLDS_NOT_SET` | 409 | 10.7 검수 단계 | 기준값 설정 뒤 변경 |
+| `INVALID_SOURCE_SYSTEM`, `INVALID_BATCH_KEY` | 400 | 10.1 (원천 시스템 값 밖, 묶음 키 없음·120자 초과) | 요청 수정 |
+| `INVALID_DECISION`, `TARGET_CUSTOMER_REQUIRED`, `TARGET_NOT_CANDIDATE`, `INVALID_STATUS` | 400 | 10.8.3 식별 충돌 결정·목록 (결정 값 밖, 같은 고객 결정에 대상 없음, 후보 아닌 대상, 목록 `status` 값 밖. 사유 없음은 기존 `REASON_REQUIRED`) | 요청 수정 |
+| `QUERY_REQUIRED` | 400 | 10.8.3 기준 고객 검색 | 검색어 입력 |
+| `AS_OF_REQUIRED`, `INVALID_AS_OF`, `AS_OF_IN_FUTURE` | 400 | 10.7 `POST …/summary-runs` (asOf 없음·형식 오류·지금보다 늦음) | asOf 수정 |
+| `VOC_SAFETY_FLAG_DECIDED` | 409 | 안전 표현 결정(9.1 확장) | 목록 새로 고침 |
+| `SURFACE_MISMATCH` | 403 | ADR-055 화면 신원 혼용(고객 경로에 작업자 신원, 콘솔 경로에 고객 신원) | 맞는 화면에서 다시 |
 
-본문 형식은 기존 `{ code, message }`(`ApiExceptionHandler`)다. `INGESTION_BATCH_DUPLICATE`·`IDENTITY_RECORD_NOT_PENDING`·`REGRADE_NOT_ALLOWED`·`ISSUE_HAS_NO_EVIDENCE`·`REPORT_NOT_APPROVED`는 설계 v6에 409로만 있던 것에 이번에 이름을 붙였다.
+본문 형식은 기존 `{ code, message }`(`ApiExceptionHandler`)다. `INGESTION_BATCH_DUPLICATE`·`IDENTITY_RECORD_NOT_PENDING`·`REGRADE_NOT_ALLOWED`·`ISSUE_HAS_NO_EVIDENCE`·`REPORT_NOT_APPROVED`는 설계 v6에 409로만 있던 것에 이번에 이름을 붙였다. 표의 400·403 행과 `VOC_SAFETY_FLAG_DECIDED`는 구현 단계 1·2에서 정해 2026-10-14 사용자 승인으로 옮겼다(10.8.6).
 
-#### 10.8.6 구현에서 정한 공유 값 (구현에서 정함, 사용자 승인 대기)
+#### 10.8.6 구현에서 정한 공유 값 (확정(2026-10-14 사용자 승인))
 
-> **상태: 구현에서 정함, 사용자 승인 대기.** 아래 값은 설계 v6·ADR-053·ADR-054에 이름이나 형식이 없어 구현 단계 1·2(작업 브랜치 `claude/exciting-mendel-08utyf`, 2026-10-14)에서 정했다. 확정 계약이 아니다. 승인 전에는 화면·외부 연동이 이 이름에 기대지 않게 하고, 승인되면 해당 절(10.1·10.3·10.7·10.8.5)로 옮긴다. 바꾸면 Java·Python·Next.js와 시험을 함께 고친다.
+구현 단계 1·2에서 정한 값 13줄을 2026-10-14 사용자 승인으로 확정하고 아래 절로 옮겼다.
 
-| 구분 | 값 | 어디서 | 뜻·이유 |
-|---|---|---|---|
-| 인용 표기 | `case:{id}`, `source:{id}` | 10.3·10.7 고객 누적 요약 `citations[]` | Case ID와 VOC 원천 ID를 한 배열에 섞어 쓰므로 접두어로 구분. Java가 준 입력 목록과 문자열로 대조 |
-| 요약 실패 사유 | `SUMMARY_CITATION_OUT_OF_INPUT`, `SUMMARY_EMPTY_CITATION` | `customer_summary_runs.failure_reason`, 실행 응답 `failureReason` | 10.7의 "입력 밖 ID 인용·빈 인용은 저장 거부(실행 기록에 사유)"의 사유 이름. 형식 오류는 기존 `INVALID_AI_OUTPUT`, 장애는 `PROVIDER_FAILURE`, AI 꺼짐은 `PROVIDER_DISABLED` |
-| 요약 요청 오류 | 400 `AS_OF_REQUIRED`, 400 `INVALID_AS_OF`, 400 `AS_OF_IN_FUTURE` | `POST …/summary-runs { asOf }` | asOf 없음·형식 오류·지금보다 늦음 |
-| 요약 프롬프트 버전 | `customer-summary-v1` (Gemini), `summary-rules-v1` (Local Baseline, 10.7에 있음) | `/ai/customers/summary` 응답 `promptVersion` | Gemini 요약 분석기의 버전 이름 |
-| 외부 상담 기록 구간 | `message_segments[].messageIndex` | 수집 외부 상담 기록(INTERACTION)으로 만든 VOC 원천 | RelayOps 메시지 ID가 없어 수집 묶음 안 메시지 순번으로 위치를 남김 |
-| 수집 레코드별 거절 사유 | `CUSTOMER_RECORD_MISSING`, `INVALID_ORDER`, `INVALID_ORDER_ITEMS`, `INVALID_ORDERED_AT`, `INVALID_PAYMENT`, `INVALID_FULFILLMENT_STATUS`, `INVALID_RETURN_REASON`, `INVALID_PRODUCT`, `INVALID_CUSTOMER_RECORD`, `INVALID_REVIEW`, `INVALID_CHAT` | 10.1 수집 응답 `rejected[].reason` | 10.8.5의 `VERIFIED_LINK_TARGET_MISSING`·`RETURN_RECEIVED_AT_REQUIRED` 밖의 형식 거절 |
-| 수집 요청 오류 | 400 `INVALID_SOURCE_SYSTEM`, 400 `INVALID_BATCH_KEY` | `POST /api/console/cdp/ingestions` | 원천 시스템 값·묶음 키 없음(120자 초과 포함) |
-| 식별 검토 오류 | 400 `INVALID_DECISION`, 400 `TARGET_CUSTOMER_REQUIRED`, 400 `TARGET_NOT_CANDIDATE`, 400 `INVALID_STATUS` | 10.8.3 식별 충돌 결정·목록 | 결정 값 밖, 같은 고객 결정에 대상 없음, 후보 아닌 대상, 목록 `status` 값 밖. 사유 없음은 기존 `REASON_REQUIRED` |
-| 고객 검색 오류 | 400 `QUERY_REQUIRED` | `GET /api/console/customers?q=` | 검색어 없음 |
-| 안전 표현 결정 중복 | 409 `VOC_SAFETY_FLAG_DECIDED` | `POST /api/console/voc/safety-flags/{id}/decision` | 이미 결정한 안전 표현 |
-| 분류 요청 버전 | 분석 요청 `taxonomy.version`은 `voc-taxonomy-v1` 유지, 파생 축 행 `derivation_version`은 `voc-taxonomy-v2+severity-dictionary-v1`, 안전 표현 기록 `dictionary_version`은 `severity-dictionary-v1` | 9.2·10.3 분석 요청, `voc_observation_axes`, `voc_safety_flags` | 기존 정답셋·시험이 v1 기준이라 Python에 보내는 분류 값 목록은 v1 그대로(v2의 대상·속성 값은 v1과 같음). v2에서 더한 여정·심각도·LTV 요소는 Java 결정론 파생이라 버전을 따로 남김. v2 요청 전환은 남은 일 |
-| 화면 신원 혼용 | 403 `SURFACE_MISMATCH` | ADR-055 `SurfaceGuardFilter` | 고객 경로에 작업자 신원, 콘솔 경로에 고객 신원 |
-| VIP 기준의 "완료 주문" | 취소 아님·배송 완료(`DELIVERED`)·환불 없음, 주문 시각이 asOf 전 12개월. 순결제액은 취소 주문 제외, 반품 환불은 `refund_amount`(없으면 주문 금액), 결제 `REFUNDED`는 주문 금액을 뺌 | Customer 360 `value.vipCriteriaMet`(D40) | DOMAIN 10-1의 "완료 주문"·"취소·환불 제외"를 데이터 열에 맞춘 해석 |
+- 인용 표기 `case:{id}`·`source:{id}` → 10.7 고객 누적 요약
+- 요약 실패 사유 `SUMMARY_CITATION_OUT_OF_INPUT`·`SUMMARY_EMPTY_CITATION` → 10.7 고객 누적 요약
+- 요약 요청 오류 `AS_OF_REQUIRED`·`INVALID_AS_OF`·`AS_OF_IN_FUTURE` → 10.8.5
+- 요약 프롬프트 버전 `customer-summary-v1` → 10.3 `POST /ai/customers/summary` 행, 10.7
+- 외부 상담 기록 구간 `messageIndex` → 10.1
+- 수집 레코드별 거절 사유 11개 → 10.1
+- 수집 요청 오류 `INVALID_SOURCE_SYSTEM`·`INVALID_BATCH_KEY` → 10.8.5
+- 식별 검토 오류 `INVALID_DECISION`·`TARGET_CUSTOMER_REQUIRED`·`TARGET_NOT_CANDIDATE`·`INVALID_STATUS` → 10.8.5
+- 고객 검색 오류 `QUERY_REQUIRED` → 10.8.5
+- 안전 표현 결정 중복 `VOC_SAFETY_FLAG_DECIDED` → 10.8.5
+- 분류 요청 버전(v1 유지, 파생·사전 버전 따로) → 10.3 `POST /ai/voc/observations` 행
+- 화면 신원 혼용 `SURFACE_MISMATCH` → 10.8.5
+- VIP 기준의 완료 주문·순결제액 해석 → 10.8.3 Customer 360

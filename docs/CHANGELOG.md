@@ -4,6 +4,11 @@
 
 ## Unreleased
 
+### CONTRACTS 10.8.6 사용자 승인과 PR 준비 (2026-10-14)
+
+- 사용자가 CONTRACTS 10.8.6의 구현에서 정한 값 13줄을 모두 승인(2026-10-14). 값을 10.1(수집 거절 사유·`messageIndex`), 10.3(분류 요청 버전·요약 프롬프트 버전), 10.7(인용 표기·요약 실패 사유), 10.8.3(VIP 기준 해석), 10.8.5(400·403·409 코드 9개)로 옮기고 10.8.6에는 옮긴 곳만 남김. 설계 결정(D 번호·ADR)은 바꾸지 않음.
+- `apps/web`·`apps/customer` 타입 검사(`npx tsc --noEmit`)·빌드(`npm run build`) 실행: 둘 다 통과(대상 커밋 `f9061f6`, 검토 수정 5 `084ea1a`의 웹 변경 확인).
+
 ### 단계 1·2 보완 A~F (MVP 2~3, 2026-10-14)
 
 - A. 합성 세계 v1 생성기 `scripts/synthetic/world.py`(설계 v6 D6): 시드 하나로 수집 API 형식 묶음 3개(CRM·COMMERCE·INTERACTION)와 정답 파일(`answers/identity.json`·`injected.json`·`gold.json`), `manifest.json`(건수·파일 SHA-256)을 만든다. 개발 시드 사본 `scripts/synthetic/manifests/world-v1-20261006.json`. `npm run world:reset`(D54): 별도 compose 프로젝트 `relayops-world`(포트 54330, 볼륨 `relayops-world-data`)를 지우고 다시 만들어 생성 → 수집 → `synthetic_world = true`. 한계: I3·안전 동음이의 문장을 별도 작성자가 아닌 생성기 작성자가 씀(D6의 "사전을 모르는 별도 작성자" 미충족, 모듈 설명에 적음).
