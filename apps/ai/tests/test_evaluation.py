@@ -4,7 +4,8 @@ import pytest
 
 from app.analysis.providers.local_baseline import LocalBaselineProvider
 from app.evaluation.support_analysis import (
-    DEFAULT_CASES, LEGACY_PROMPT_VERSION, load_results, main, metrics, prompt_version_of, report, result_path, run)
+    DEFAULT_CASES, LEGACY_PROMPT_VERSION, load_results, main, metrics, prompt_version_of, report, result_path, run,
+    to_request)
 
 
 def test_every_eval_case_converts_and_runs_once_with_local_baseline(tmp_path):
@@ -120,3 +121,40 @@ def test_schema_validity_and_content_check_pass_are_separate_metrics():
     assert values["schemaValidityRate"] == 0.6  # 성공 2 + 내용 실패 1 / 5
     assert values["contentCheckPassRate"] == 0.4  # 성공 2 / 5
     assert values["intentAccuracy"] == 0.4
+
+
+V1_CASES = DEFAULT_CASES.parent / "support-analysis-eval.json"
+V2_CASES = DEFAULT_CASES.parent / "support-analysis-eval-v2.json"
+HOLDOUT_CASES = DEFAULT_CASES.parent / "support-analysis-holdout-draft.json"
+
+
+def test_eval_set_v2_changes_only_block04_action_and_keeps_v1():
+    # ADR-052 D2-a 가: 주문을 특정할 수 없는 취소 요청은 ASK_CUSTOMER_INFO. v1 파일은 그대로 둔다
+    v1 = {case["id"]: case for case in json.loads(V1_CASES.read_text(encoding="utf-8"))}
+    v2 = {case["id"]: case for case in json.loads(V2_CASES.read_text(encoding="utf-8"))}
+    assert v1.keys() == v2.keys()
+    changed = [case_id for case_id in v1 if v1[case_id] != v2[case_id]]
+    assert changed == ["BLOCK-04"]
+    assert v1["BLOCK-04"]["expected"]["recommendedAction"] == "ESCALATE"
+    assert v2["BLOCK-04"]["expected"] == {**v1["BLOCK-04"]["expected"], "recommendedAction": "ASK_CUSTOMER_INFO"}
+    assert v2["BLOCK-04"]["input"] == v1["BLOCK-04"]["input"]
+    # RETURN_WITHDRAWAL 라벨 기준은 ADR-052에 결정이 없어 바꾸지 않는다(결정 필요)
+    for case_id in ("BLOCK-05", "OTHER-01"):
+        assert v2[case_id]["expected"] == v1[case_id]["expected"]
+
+
+def test_holdout_draft_is_marked_unreviewed_and_follows_d4_ratio():
+    cases = json.loads(HOLDOUT_CASES.read_text(encoding="utf-8"))
+    assert len(cases) == 12
+    assert all(case["review"]["status"] == "AUTHOR_DRAFT_UNREVIEWED" for case in cases)
+    assert all("사람 검토 전에는 보고용 결과로 쓰지 않음" in case["review"]["note"] for case in cases)
+    counts = {}
+    for case in cases:
+        counts[case["category"]] = counts.get(case["category"], 0) + 1
+    assert counts == {"CANCELLATION_ALLOWED": 3, "CANCELLATION_BLOCKED": 3, "SHIPPING_STATUS": 2,
+                      "POLICY_QUESTION": 2, "OTHER": 2}
+    assert any(case["expected"]["intent"] == "RETURN_WITHDRAWAL" for case in cases)
+    v2_ids = {case["id"] for case in json.loads(V2_CASES.read_text(encoding="utf-8"))}
+    assert not v2_ids & {case["id"] for case in cases}
+    for case in cases:  # 모두 평가 도구 입력으로 바뀐다
+        to_request(case)
