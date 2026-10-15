@@ -23,3 +23,6 @@ apps/customer/.next/
 
 # 개인 산출물(설계 사본·백업 묶음·패치). 저장소에 올리지 않는다
 Claude outputs/
+
+# 시연 모드 상태·비밀번호(scripts/demo.mjs)
+data/demo/
