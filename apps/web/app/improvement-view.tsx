@@ -243,7 +243,8 @@ function ProposalSection({ issue, impacts, members, onOpenReport, onError }: {
   }
   async function revise(c: ProposalContent) {
     if (!detail) return;
-    try { setDetail(await api.revise(detail.proposalId, c, impactId)); await reload(); setOpen(undefined); setOpen(detail.proposalId); } catch (e) { onError((e as Error).message); }
+    // 개정 응답에는 개정판 목록이 없다. 저장 뒤 상세를 다시 읽어야 열린 제안이 사라지지 않는다
+    try { await api.revise(detail.proposalId, c, impactId); setDetail(await api.proposal(detail.proposalId)); await reload(); } catch (e) { onError((e as Error).message); }
   }
   async function requestApproval() {
     if (!detail) return;

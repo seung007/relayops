@@ -288,13 +288,18 @@ class World:
         blender, cream, tee = by_name["미니 블렌더"], by_name["수분 크림"], by_name["기본 티셔츠"]
         # I1 반복: 생활가전 1종 불량 2026-02-01~04-14 원천 14·고객 10+
         i1_people = self.rng.sample(self.persons[:260], 11)
+        # 같은 뜻의 다른 표현을 돌려 쓴다(같은 문장 반복을 피함). 정답 라벨은 같고, 무작위 순서에 영향을 주지 않게 k로 고른다.
+        i1_texts = ["전원이 안 켜져요", "버튼을 눌러도 아무 반응이 없어요", "두 번 쓰고 나서 전원이 안 들어와요",
+                    "충전했는데도 작동을 안 해요", "받자마자 켜지지 않아서 실망했어요", "어제까지 되다가 갑자기 안 켜져요"]
         for k in range(14):
             at = datetime(2026, 2, 1, 10, tzinfo=KST) + timedelta(days=k * 5)
-            self.injected_review("I1", blender, at, [("전원이 안 켜져요", "PRODUCT", "DEFECT", "NEGATIVE")], i1_people[k % 11])
+            self.injected_review("I1", blender, at, [(i1_texts[k % 6], "PRODUCT", "DEFECT", "NEGATIVE")], i1_people[k % 11])
         # I2 급증: 배송 지연 2026-06-08~06-14 10건·고객 8+
+        i2_texts = ["배송이 일주일째 안 와요", "주문한 지 열흘인데 아직 못 받았어요", "배송 조회가 며칠째 그대로예요",
+                    "출고됐다는데 도착을 안 해요", "언제 오는지 안내도 없이 늦어지네요", "배송이 너무 늦어서 기다리다 지쳤어요"]
         for k in range(10):
             at = datetime(2026, 6, 8, 11, tzinfo=KST) + timedelta(hours=k * 15)
-            self.injected_review("I2", self.rng.choice(self.products), at, [("배송이 일주일째 안 와요", "DELIVERY", "DELAY", "NEGATIVE")])
+            self.injected_review("I2", self.rng.choice(self.products), at, [(i2_texts[k % 6], "DELIVERY", "DELAY", "NEGATIVE")])
         # I3 고위험: 화장품 1종 피부 이상 2건(사전 표현 1, 사전에 없는 표현 1)
         self.injected_review("I3", cream, datetime(2026, 7, 10, 9, tzinfo=KST),
                              [("바르고 나서 두드러기가 났어요", "PRODUCT", "DEFECT", "NEGATIVE")])
