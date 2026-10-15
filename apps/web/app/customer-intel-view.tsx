@@ -2,11 +2,11 @@
 
 import { AlertTriangle, RefreshCw, Search, ShieldAlert, UserRound } from "lucide-react";
 import { FormEvent, useCallback, useEffect, useState } from "react";
-import { api, setConsoleActor } from "@/lib/api";
+import { api, getConsoleActor, setConsoleActor } from "@/lib/api";
 import type {
   CustomerProfile, CustomerSearchItem, IngestionRun, LastRun, MemberView, ReviewGroup, SafetyFlag, SummaryView,
 } from "@/lib/contracts";
-import { memberLabel, segmentLabel } from "@/lib/contracts";
+import { memberLabel, segmentLabel, sourceTypeLabel } from "@/lib/contracts";
 
 // MVP 2~3 단계 1·2 콘솔 화면 (출력물 설계 S1·S2·S3 앞 단계, CONTRACTS 10.8). 권한은 Java가 검사하고 화면은 결과만 보인다.
 type Tab = "customers" | "reviews" | "safety" | "ingestions";
@@ -86,7 +86,7 @@ function Customer360({ id, onError }: { id: number; onError: (e: string) => void
       {!imported.length && <p className="muted">없음</p>}
     </section>
     <section className="context-section"><h2>고객 의견 원천</h2>
-      <p>{profile.vocSources.count}건 {Object.entries(profile.vocSources.byType).map(([k, v]) => `${k} ${v}`).join(" · ")}</p>
+      <p>{profile.vocSources.count}건 {Object.entries(profile.vocSources.byType).map(([k, v]) => `${sourceTypeLabel[k] ?? k} ${v}`).join(" · ")}</p>
     </section>
     {profile.value && <section className="context-section"><h2>고객 가치</h2>
       {profile.value.latestSnapshot
@@ -165,7 +165,7 @@ function SafetyTab({ onError }: { onError: (e: string) => void }) {
     <header className="panel-title"><div><span>안전 표현 검토</span><strong>{total}건</strong></div><button onClick={load} title="새로고침"><RefreshCw size={18} /></button></header>
     <p className="muted">원문에 위험 표현이 있는데 의견 조각이 덮지 않은 곳. 의견을 추가했으면 &quot;의견 추가함&quot;, 안전 문제가 아니면 &quot;안전 문제 아님&quot;</p>
     {!flags.length && <div className="empty-small">검토할 안전 표현 없음</div>}
-    {flags.map(f => <section key={f.id} className="context-section warning"><h2><ShieldAlert size={14} /> {f.expression} · 원천 #{f.sourceId} ({f.sourceType})</h2>
+    {flags.map(f => <section key={f.id} className="context-section warning"><h2><ShieldAlert size={14} /> {f.expression} · 원천 #{f.sourceId} ({sourceTypeLabel[f.sourceType] ?? f.sourceType})</h2>
       <blockquote>{f.context}</blockquote>
       <label>사유<input aria-label={`안전 사유 ${f.id}`} value={reason[f.id] ?? ""} onChange={e => setReason({ ...reason, [f.id]: e.target.value })} /></label>
       <div><button disabled={!reason[f.id]?.trim()} onClick={() => decide(f.id, "ADDED_OBSERVATION")}>의견 추가함</button>
@@ -197,7 +197,7 @@ function IngestionsTab({ onError }: { onError: (e: string) => void }) {
 export function CustomerIntelView({ onError }: { onError: (e: string) => void }) {
   const [tab, setTab] = useState<Tab>("customers");
   const [members, setMembers] = useState<MemberView[]>([]);
-  const [actorId, setActorId] = useState(1);
+  const [actorId, setActorId] = useState(getConsoleActor);
   useEffect(() => { void (async () => { try { setMembers(await api.members()); } catch (e) { onError((e as Error).message); } })(); }, [onError]);
   setConsoleActor(actorId);
   const tabs: Array<[Tab, string]> = [["customers", "고객 한눈에(360)"], ["reviews", "식별 충돌 검토"], ["safety", "안전 표현 검토"], ["ingestions", "수집 기록"]];

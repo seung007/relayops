@@ -2,8 +2,8 @@
 
 import { Check, CircleAlert, Download, MessageSquareQuote, Plus, RefreshCw, RotateCcw, Sparkles, X } from "lucide-react";
 import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { api, setConsoleActor } from "@/lib/api";
-import { memberLabel } from "@/lib/contracts";
+import { api, getConsoleActor, setConsoleActor } from "@/lib/api";
+import { memberLabel, sourceTypeLabel } from "@/lib/contracts";
 import type {
   Member, VocFilter, VocLabels, VocObservation, VocObservationPage, VocPolarity, VocRun, VocSource, VocTaxonomyView,
 } from "@/lib/contracts";
@@ -22,7 +22,8 @@ function time(value?: string) {
   return new Intl.DateTimeFormat("ko-KR", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }).format(new Date(value));
 }
 
-function useNames(taxonomy: VocTaxonomyView | null) {
+// 분류 코드 → 한글 이름. 개선 화면의 평가 후보에서도 쓴다.
+export function useNames(taxonomy: VocTaxonomyView | null) {
   return useMemo(() => {
     const subjects = new Map<string, string>();
     const attributes = new Map<string, string>();
@@ -159,14 +160,16 @@ function ObservationCard({ item, selected, taxonomy, names, members, onPick, onC
       <label>여정 단계<select aria-label="여정 단계" value={journey} onChange={e => setJourney(e.target.value)}>
         <option value="">바꾸지 않음</option>{["DISCOVERY", "ORDER", "PAYMENT", "FULFILLMENT", "DELIVERY", "USE", "RETURN", "SUPPORT", "UNKNOWN"].map(v => <option key={v} value={v}>{v}</option>)}</select></label>
       <label>사유<input required maxLength={300} value={reason} onChange={e => setReason(e.target.value)} placeholder="예: 반복 불량이라 위험도를 올림" /></label>
+      <p className="muted voc-form-note">심각도·여정은 분류(대상·속성·감정)가 아니라서 AI 평가 후보가 되지 않습니다. 평가 후보로 남기려면 &ldquo;값 바꾸기&rdquo;나 &ldquo;의견 아님&rdquo;을 쓰세요.</p>
       <div className="voc-form-actions"><button type="button" onClick={() => setMode("none")}>취소</button><button className="primary" disabled={busy || (!severity && !journey)}>저장</button></div>
     </form>}
     {selected && mode === "relabel" && <div onClick={e => e.stopPropagation()}><LabelForm taxonomy={taxonomy} initial={item.current}
       submitLabel={item.dismissed ? "되돌리고 저장" : "교정 저장"} onCancel={() => setMode("none")}
-      onSubmit={(labels, why) => run(() => api.vocRelabel(item.id, labels, why))} /></div>}
+      onSubmit={(labels, why) => run(() => api.vocRelabel(item.id, labels, why))} /><p className="muted voc-form-note">이 교정은 AI 분류 평가 후보가 됩니다(개선 과제 → 평가 후보).</p></div>}
     {selected && mode === "dismiss" && <form className="voc-form" onClick={e => e.stopPropagation()}
       onSubmit={e => { e.preventDefault(); void run(() => api.vocDismiss(item.id, reason)); }}>
       <label>사유<input required maxLength={300} value={reason} onChange={e => setReason(e.target.value)} placeholder="예: 인사말이라 의견 아님" /></label>
+      <p className="muted voc-form-note">이 교정은 AI 분류 평가 후보가 됩니다(개선 과제 → 평가 후보).</p>
       <div className="voc-form-actions"><button type="button" onClick={() => setMode("none")}>취소</button><button className="primary" disabled={busy}>의견 아님으로 저장</button></div>
     </form>}
   </article>;
@@ -185,7 +188,7 @@ function RunList({ runs }: { runs: VocRun[] }) {
 
 export function VocView({ onError }: { onError: (e: string) => void }) {
   const [members, setMembers] = useState<Member[]>([]);
-  const [actorId, setActorId] = useState(1);
+  const [actorId, setActorId] = useState(getConsoleActor);
   const [taxonomy, setTaxonomy] = useState<VocTaxonomyView | null>(null);
   const [filter, setFilter] = useState<VocFilter>({ includeDismissed: false });
   const [page, setPage] = useState(0);
@@ -270,7 +273,7 @@ export function VocView({ onError }: { onError: (e: string) => void }) {
           onClick={() => { setSourceId(item.sourceId); setSelected(item.id); setMobilePane("source"); }}>
           <q>{item.quote}</q>
           <LabelChips labels={item.current} names={names} />
-          <small>Case #{item.conversationId ?? "-"} · {time(item.occurredAt)}{item.corrected ? " · 교정됨" : ""}{item.origin === "HUMAN" ? " · 사람 추가" : ""}</small>
+          <small>{item.conversationId ? `Case #${item.conversationId}` : (sourceTypeLabel[item.sourceType] ?? item.sourceType)} · {time(item.occurredAt)}{item.corrected ? " · 교정됨" : ""}{item.origin === "HUMAN" ? " · 사람 추가" : ""}</small>
         </button>)}
         {list && !list.items.length && <div className="empty-small">조건에 맞는 의견이 없습니다. 팀장은 종료 상담 수집과 의견 분석을 먼저 실행합니다.</div>}
       </div>
@@ -281,7 +284,7 @@ export function VocView({ onError }: { onError: (e: string) => void }) {
     </aside>
     <main className={`voc-source ${mobilePane !== "source" ? "mobile-hidden" : ""}`}>
       {!source || !taxonomy ? <div className="empty"><MessageSquareQuote /><strong>의견을 고르면 원문과 근거 구간이 보입니다</strong></div> : <>
-        <header className="conversation-head"><div><span>원천 #{source.id} · Case #{source.conversationId ?? "-"}{source.orderId ? ` · 주문 #${source.orderId}` : ""}</span><h1>종료 상담 고객 글</h1></div><small>{time(source.occurredAt)}</small></header>
+        <header className="conversation-head"><div><span>원천 #{source.id}{source.conversationId ? ` · Case #${source.conversationId}` : ""}{source.orderId ? ` · 주문 #${source.orderId}` : ""}</span><h1>{source.sourceType === "SUPPORT_REQUEST" ? "종료 상담 고객 글" : (sourceTypeLabel[source.sourceType] ?? source.sourceType)}</h1></div><small>{time(source.occurredAt)}</small></header>
         <section className="voc-section">
           <Highlighted text={source.originalText} observations={source.observations} selected={selected} onPick={setSelected} onSelectSpan={setSpan} />
           <p className="voc-hint">색: 초록 긍정 · 빨강 부정 · 회색 중립. 원문을 드래그하면 AI가 놓친 의견을 추가할 수 있습니다.</p>

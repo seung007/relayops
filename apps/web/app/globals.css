@@ -266,6 +266,8 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 .intel-workspace { display: flex; flex-direction: column; }
 .intel-bar { display: flex; align-items: center; gap: 12px; padding: 8px 14px; border-bottom: 1px solid var(--line); background: var(--paper); flex-wrap: wrap; }
 .intel-bar .search-box { margin: 0; }
+.intel-bar .search-box select { min-width: 150px; }
+.voc-form-note { margin: 6px 0 0; font-size: 12px; }
 .intel-body { flex: 1; min-height: 0; overflow: auto; }
 .intel-body .voc-grid { height: 100%; }
 .intel-pane, .intel-360 { padding: 0 0 30px; max-width: 980px; }
@@ -286,8 +288,11 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 .intel-pane button:disabled, .intel-360 button:disabled, .inline-form button:disabled, .stack-form button:disabled { opacity: .5; cursor: not-allowed; }
 .inline-form input, .inline-form select, .stack-form input, .stack-form select, .stack-form textarea, .intel-pane input:not([type="checkbox"]):not([type="radio"]), .intel-360 input:not([type="checkbox"]):not([type="radio"]), .intel-pane select, .intel-360 select, .intel-pane textarea, .intel-360 textarea { min-height: 34px; padding: 4px 8px; border: 1px solid var(--line); border-radius: 4px; background: white; font-size: 13px; }
 .stack-form textarea { padding: 8px; }
-.intel-360 .context-section label { margin-bottom: 8px; max-width: 520px; }
-.intel-360 .context-section label input, .intel-360 .context-section label textarea { color: var(--ink); }
+.intel-pane button, .intel-360 button, .report-actions button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; align-self: flex-start; }
+.intel-pane .panel-title > button, .intel-360 .panel-title > button { min-height: 0; padding: 0; border: 0; }
+.intel-pane .context-section label:not(.search-box), .intel-360 .context-section label:not(.search-box) { display: flex; flex-direction: row; align-items: center; gap: 8px; margin: 8px 0; color: var(--muted); font-size: 12px; }
+.intel-pane .context-section label input, .intel-360 .context-section label input, .intel-pane .context-section label select, .intel-360 .context-section label select { flex: 1; max-width: 420px; color: var(--ink); }
+.intel-pane .context-section label textarea, .intel-360 .context-section label textarea { flex: 1; max-width: 520px; color: var(--ink); }
 .intel-pane .filter-chips button, .intel-360 .filter-chips button { min-height: 28px; padding: 0 10px; border-radius: 14px; font-size: 12px; font-weight: 400; color: #4d5853; }
 .intel-pane .filter-chips button.active, .intel-360 .filter-chips button.active { color: var(--green); font-weight: 700; }
 .intel-pane .muted button, .intel-360 .muted button { min-height: 26px; padding: 0 8px; font-size: 12px; font-weight: 400; margin-left: 6px; }
@@ -298,6 +303,14 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 .intel-pane > p { margin-top: 6px; margin-bottom: 6px; }
 .intel-pane > .inline-form, .intel-pane > .stack-form { margin-top: 12px; margin-bottom: 8px; }
 .intel-pane > table.plain-table { width: calc(100% - 36px); }
+
+/* 세로 폼(stack-form): 라벨 위, 칸 아래, 왼쪽 정렬. 위 절 안 라벨 한 줄 규칙보다 앞서도록 선택자를 길게 쓴다 */
+.intel-pane .stack-form label:not(.search-box), .intel-360 .context-section .stack-form label:not(.search-box), .intel-pane .context-section .stack-form label:not(.search-box) { flex-direction: column; align-items: stretch; gap: 4px; margin: 0; max-width: 520px; color: var(--muted); font-size: 12px; }
+.intel-pane .stack-form label:has(> input[type="checkbox"]), .intel-360 .context-section .stack-form label:has(> input[type="checkbox"]) { flex-direction: row; align-items: center; gap: 6px; }
+.intel-pane .stack-form > label > select, .intel-360 .stack-form > label > select { align-self: flex-start; }
+.intel-pane .stack-form .inline-form, .intel-360 .stack-form .inline-form { align-items: flex-end; flex-wrap: nowrap; max-width: 620px; margin: 0; }
+.intel-pane .stack-form .inline-form > label:first-child, .intel-360 .stack-form .inline-form > label:first-child { flex: 1; }
+.intel-pane .stack-form .inline-form > label:has(> input[type="checkbox"]) { padding-bottom: 8px; white-space: nowrap; }
 
 /* MVP 2~3 단계 3~5b 화면 */
 .pad { padding: 0 14px; }

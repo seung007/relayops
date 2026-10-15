@@ -9,6 +9,8 @@ import type {
 // 데모 콘솔의 작업자. 역할별 결정(ADR-038)을 화면에서 시연하려고 바꿀 수 있게 한다. 권한 검사는 Java가 한다.
 let consoleActorId = 1;
 export function setConsoleActor(id: number) { consoleActorId = id; }
+// 왼쪽 메뉴를 옮겨도 고른 작업자를 유지한다(메뉴마다 팀장으로 되돌아가지 않게).
+export function getConsoleActor() { return consoleActorId; }
 const consoleHeaders = () => ({ "Content-Type": "application/json", "X-Organization-Id": "1", "X-Actor-Id": String(consoleActorId) });
 
 async function request<T>(url: string, init?: RequestInit): Promise<T> {

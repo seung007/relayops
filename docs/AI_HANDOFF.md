@@ -1,6 +1,6 @@
 # RelayOps AI 인수인계
 
-마지막 갱신: 2026-10-15 (PR #1 합침 뒤 작업 브랜치 `claude/exciting-mendel-08utyf` 재시작, PR #2. 순서 1 콘솔 화면 완료, 이어서 PC 시연 모드·단계 3~6 남은 일)
+마지막 갱신: 2026-10-15 (PR #1·#3·#2 main 합침 뒤, PC 시연 모드 외부 점검과 화면 수정. main 직접 커밋)
 현재 단계: **MVP 1 핵심 흐름 구현, 잔여 구현·검증 있음 + MVP 2~3 구현 단계 0~2 구현, 단계 3·4 API·DB와 콘솔 화면, 단계 5a·5b 일부(V19·V20)와 콘솔 화면. ADR-056으로 Gemini 측정 전 단계 3을 시작했고 측정 전이라 탐지 성능을 주장하지 않는다. 단계 6은 시작 전. Gemini 확인용 측정은 남아 있다.**
 
 ## 구현 진행 기록 (작업 브랜치 `claude/exciting-mendel-08utyf`, 검토 전 main에 합치지 않음)
@@ -179,6 +179,10 @@
 | 2 | Python 맥락·`severity` | 요청 선택 맥락, 응답 `severity` | Java가 보내는 맥락(`productName`·`rating`)은 Stage2 시험, Python 응답 `severity`는 `test_voc.py` | — |
 | 2 | Python 요약 계약·Local Baseline | `summary-rules-v1`, Gemini `customer-summary-v1` | `test_summary_and_gold.py`, `test_summary_gemini.py` 9건(가짜 모델) | 실제 Gemini 미호출(지시) |
 
+### 2026-10-15 PC 시연 모드 외부 점검 (main, 커밋 `d9635de`·`ff593e4` 뒤)
+
+PC에서 `demo:up`으로 띄운 콘솔·고객 화면을 Cloudflare 빠른 터널 주소로 열어 DEPLOYMENT 11절 1~12번을 화면에서 따라갔다(Local Baseline·world-gold, 실제 Gemini 미호출). 모두 동작했고, 화면 문제만 고쳤다: 글자 규격·단추·여백, 작업자 이름 중복, `NaN%`, 메뉴를 옮기면 작업자가 팀장으로 되돌아가던 문제, 원천 유형·분류·근거 유형 코드가 영어로 보이던 곳, 보고서 7칸의 외부 근거 네 칸·"미확인", 상담사에게 영향 분석·계보가 "없음"처럼 보이던 것, 근거 자료 폼 배치, 승인 전 근거 인용과 평가 후보 조건 안내. 실행한 검사: web 타입 검사(`npm run lint`), `docs:all`. 미실행: Java·Python·E2E 시험(이번 변경은 web 화면과 문서뿐), 수정분 이미지 빌드는 `demo:down -- --reset` 뒤 `demo:up`에서 확인 예정.
+
 ## 0. 현재 상태
 
 설계 확정·구현·테스트 통과·실측을 나눠 적는다. 테스트 수는 아래 날짜에 기록된 실행 결과이며 이 문서를 고칠 때 다시 실행한 값이 아니다. 구현 지원 현황의 원본은 [구현 격차](IMPLEMENTATION_GAP_AUDIT.md), 측정 결과의 원본은 [METRICS](METRICS.md)와 각 평가 문서다.
@@ -203,7 +207,7 @@
 
 ## 2. 다음 한 단계
 
-작업 브랜치 `claude/exciting-mendel-08utyf`의 단계 0~2(위 구현 진행 기록)는 main으로 가는 PR로 올렸고 사용자 검토·합치기를 기다린다(직접 합치지 않는다). CONTRACTS 10.8.6의 구현에서 정한 값 13줄은 2026-10-14 사용자가 승인해 10.1·10.3·10.7·10.8.3·10.8.5로 옮겼다. 그다음은 Gemini 확인용 측정(M-41~M-46)이다. 남은 작은 일: 분류 요청 버전 v2 전환, 대조표의 세부 시험 보류 3건, 생성기 고위험 문장 교체(D6). 단계 3(반복 문제)은 측정 뒤 사용자 지시로 시작한다(ADR-053). MVP 1의 ADR-052 구현도 사용자 지시 뒤 병행한다. 구현 기간에는 새 설계를 하지 않는다(WORK_METHOD 6단계).
+PR #1·#3·#2는 main에 합쳐졌다. 지금은 PC 시연 모드로 외부 검토를 받는 중이다: `demo:down -- --reset` → `demo:up`으로 처음 상태를 만들고 DEPLOYMENT 11절 순서로 보여 준다. 시연 뒤 순서는 Gemini 측정 1차(SHIP-03·SHIP-05·POL-04·OTHER-03·BLOCK-01·BLOCK-04, 사용자 "Gemini 측정 승인" 뒤) → CONTRACTS 10.8.11~10.8.13 사용자 승인 → 번호 짧은 이름 목록 승인 → 남은 구현(evaluate-world.py, 결과 보고 전달, 분류 요청 v2, M-59 되돌림). 아래 1절의 "main 미반영" 표기는 합치기 전 기록이다.
 
 ## 3. 읽는 순서와 실행 환경
 

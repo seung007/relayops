@@ -6,7 +6,7 @@ import {
   Trash2, UsersRound, X,
 } from "lucide-react";
 import { FormEvent, ReactNode, useCallback, useEffect, useMemo, useState } from "react";
-import { api, setConsoleActor } from "@/lib/api";
+import { api, getConsoleActor, setConsoleActor } from "@/lib/api";
 import { VocView } from "./voc-view";
 import { CustomerIntelView, SummaryCard } from "./customer-intel-view";
 import { ImprovementView } from "./improvement-view";
@@ -373,7 +373,7 @@ function ConsoleView({ onError }: { onError: (e: string) => void }) {
   const [detail, setDetail] = useState<ConversationDetail | null>(null);
   const [draftInsert, setDraftInsert] = useState<{ text: string; nonce: number }>();
   const [mobilePane, setMobilePane] = useState<"list" | "conversation" | "context">("list");
-  const [actorId, setActorId] = useState(1);
+  const [actorId, setActorId] = useState(getConsoleActor);
   const loadList = useCallback(async () => {
     setConsoleActor(actorId);
     try { const next = await api.consoleBootstrap(queue, type); setData(next); setSelected(current => current ?? next.conversations[0]?.id); }

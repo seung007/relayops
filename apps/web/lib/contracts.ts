@@ -75,6 +75,10 @@ export type Member = { id: number; display_name: string; role: string; available
 export const roleLabel: Record<string, string> = {
   ADMIN: "운영 관리자", MANAGER: "팀장", AGENT: "상담사", CX_MANAGER: "CS/CX 관리자", PLANNER: "기획자",
 };
+// 고객 의견 원천 유형(CONTRACTS VocSourceType). 2-1은 종료 상담만 있었고, 2-2부터 수집 원천 4종이 섞인다.
+export const sourceTypeLabel: Record<string, string> = {
+  SUPPORT_REQUEST: "상담 고객 글", PRODUCT_REVIEW: "상품 후기", CANCELLATION_REASON: "취소 사유", RETURN_REASON: "반품 사유",
+};
 // 작업자 표시 이름. 시연 계정처럼 이름이 직책과 같으면 직책만 보여 "팀장 · 팀장"으로 겹치지 않게 한다.
 export function memberLabel(displayName: string, role: string): string {
   const label = roleLabel[role] ?? role;

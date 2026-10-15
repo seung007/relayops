@@ -2,12 +2,13 @@
 
 import { AlertTriangle, FileText, Printer, RefreshCw } from "lucide-react";
 import { FormEvent, useCallback, useEffect, useState } from "react";
-import { api, setConsoleActor } from "@/lib/api";
+import { api, getConsoleActor, setConsoleActor } from "@/lib/api";
 import type {
   CommentView, DraftRun, EvaluationCandidate, EvaluationSet, LineageView, OutcomeView, ActionView, DetectionResult, EvidenceItem, ImpactView, InboxItem, IssueEvidence, IssuePage, IssueView, MemberView,
   ProposalContent, ProposalView, ReportView, ValueLatest, ValueSnapshot,
 } from "@/lib/contracts";
-import { ltvDriverLabel, memberLabel, metricLabel, segmentLabel, targetLabel } from "@/lib/contracts";
+import { ltvDriverLabel, memberLabel, metricLabel, segmentLabel, sourceTypeLabel, targetLabel } from "@/lib/contracts";
+import { useNames } from "./voc-view";
 
 // MVP 2~3 단계 3~5b 콘솔 화면 (설계 v6 D53, 출력물 설계 S3~S7·5절, CONTRACTS 10.8.1·10.8.2).
 // 권한은 Java가 검사한다. 버튼은 편의로만 숨기고 403은 오류 막대로 보인다(출력물 설계 1.4).
@@ -265,11 +266,16 @@ function ProposalSection({ issue, impacts, members, onOpenReport, onError }: {
       <p>[제안] {last.proposedAction}</p><p>[가설] {last.businessImpactHypothesis} · {last.ltvDrivers.map(d => ltvDriverLabel[d]).join(", ")} · {metricLabel[last.metricCode]}</p>
       {!!last.evidenceIds?.length && <p className="muted">인용 근거: {last.evidenceIds.map(id => `#${id}`).join(", ")}</p>}
       {detail.status === "DRAFT" && <>
+        {/* 승인된 제안은 고칠 수 없다(ADR-054 P7). 근거 인용·수정은 승인 전에만 된다는 것을 화면에서 먼저 알린다 */}
+        <p className={last.evidenceIds?.length ? "muted" : "refund-due overdue"}>
+          인용 근거 {last.evidenceIds?.length ?? 0}건 · 승인되면 내용과 인용 근거를 바꿀 수 없습니다. 근거 자료를 붙이려면 승인 전에 &ldquo;개정판 추가&rdquo;에서 고르세요.
+        </p>
         <details><summary>개정판 추가</summary><ProposalForm initial={last} submitLabel="개정판 저장" onSubmit={revise} /></details>
         <button onClick={requestApproval} disabled={detail.approvalRequested}>{detail.approvalRequested ? "승인 요청됨" : "승인 요청"}</button>
         <details><summary>승인·반려(팀장)</summary><ApprovalForm proposal={detail} members={members} onDone={async () => { await reload(); setDetail(await api.proposal(detail.proposalId)); }} onError={onError} /></details>
       </>}
       {detail.status === "APPROVED" && <button onClick={() => onOpenReport(detail.proposalId)}><FileText size={14} /> 보고서</button>}
+      {detail.status === "APPROVED" && <p className="muted">승인된 제안은 고칠 수 없습니다(개정판·인용 근거 추가 불가). 결정 당시 내용이 보고서와 결과 비교의 기준이 됩니다.</p>}
       {detail.status !== "DRAFT" && <p className="muted">결정 {when(detail.decidedAt)} · {detail.decisionReason}</p>}
       <Comments targetType="PROPOSAL" targetId={detail.proposalId} onError={onError} />
     </div>}
@@ -307,7 +313,7 @@ function LineagePanel({ from, id, onError }: { from: "OUTCOME" | "ISSUE" | "SOUR
       <li>제안 {view.proposals.map(p => `#${p.proposalId} ${statusLabel[p.status] ?? p.status}`).join(", ") || "-"}</li>
       <li>반복 문제 {view.issues.map(i => `#${i.issueId} ${i.title}`).join(", ")}</li>
       <li>근거 조각 {view.observations.length}개: {view.observations.slice(0, 3).map(o => `“${o.quote}”`).join(" · ")}</li>
-      <li>VOC 원천 {view.sources.map(s => `#${s.sourceId} ${s.sourceType}`).join(", ")}</li>
+      <li>VOC 원천 {view.sources.map(s => `#${s.sourceId} ${sourceTypeLabel[s.sourceType] ?? s.sourceType}`).join(", ")}</li>
       <li>원천 레코드 {view.sourceRecords.map(r => `${r.sourceSystem}:${r.sourceCustomerId}`).join(", ") || "-"} · 주문 {view.orders.map(o => o.orderNumber).join(", ") || "-"}</li>
     </ol>
   </div>;
@@ -358,14 +364,20 @@ function IssueDetail({ id, members, onChanged, onOpenReport, onError }: {
   const [issue, reloadIssue] = useLoad(() => api.issue(id), onError);
   const [evidence] = useLoad(() => api.issueEvidence(id), onError);
   const [impacts, setImpacts] = useState<ImpactView[]>([]);
-  const loadImpacts = useCallback(async () => { try { setImpacts((await api.impacts(id)).items); } catch { setImpacts([]); } }, [id]);
+  // 상담사는 고객 가치가 담긴 영향 분석·계보를 볼 수 없다(Java가 거부). "없음"이 아니라 권한 때문임을 보여준다
+  const [impactDenied, setImpactDenied] = useState(false);
+  const [lineageOpen, setLineageOpen] = useState(false); // 계보는 펼칠 때만 불러온다(상담사가 닫힌 채로 403 오류를 보지 않게)
+  const loadImpacts = useCallback(async () => {
+    try { setImpacts((await api.impacts(id)).items); setImpactDenied(false); }
+    catch (e) { setImpacts([]); setImpactDenied((e as Error).message.includes("볼 수 없습니다")); }
+  }, [id]);
   useEffect(() => { void loadImpacts(); }, [loadImpacts]);
   if (!issue) return <div className="empty-small">Issue를 볼 수 없습니다.</div>;
   return <div className="intel-360">
     <header className="panel-title"><div><span>Issue #{issue.issueId} · {statusLabel[issue.status]} · {issue.rules.map(r => ruleLabel[r] ?? r).join("·")}</span><strong>{issue.title}</strong></div></header>
     <section className="context-section"><h2>지표</h2>
       <p>원천 {issue.sourceCount}건 · 기준 고객 {issue.customerCount}명 · 최고 심각도 {issue.maxSeverity ?? "-"} · 유효 근거 {issue.validEvidenceCount}건</p>
-      <p className="muted">원천 유형별 {Object.entries(issue.sourceBreakdown).map(([k, v]) => `${k} ${v}`).join(" · ")}</p>
+      <p className="muted">원천 유형별 {Object.entries(issue.sourceBreakdown).map(([k, v]) => `${sourceTypeLabel[k] ?? k} ${v}`).join(" · ")}</p>
       {issue.lastHit && <p className="muted">규칙 판정: 기준 {day(issue.lastHit.asOf)} 탐지에서 원천 {issue.lastHit.sourceCount}건 · 고객 {issue.lastHit.customerCount}명</p>}
       {issue.resolution && <p className="muted">RelayOps 상담 근거 {issue.resolution.relayopsCases}건 중 고객 해결 확인 {issue.resolution.resolvedRate == null ? "-" : `${Math.round(issue.resolution.resolvedRate * 100)}%`} · 관련 재문의(7일 안) {issue.resolution.recontactRate == null ? "-" : `${Math.round(issue.resolution.recontactRate * 100)}%`} · {issue.resolution.note}</p>}
       <p className="muted">탐지 뒤 새로 생긴 원천은 다음 탐지 때 연결됩니다.</p>
@@ -373,12 +385,16 @@ function IssueDetail({ id, members, onChanged, onOpenReport, onError }: {
     <IssueDecision issue={issue} onChanged={() => { void reloadIssue(); onChanged(); }} onError={onError} />
     <section className="context-section"><h2>근거 원천 {evidence?.items.length ?? 0}건</h2>
       <ul>{(evidence?.items ?? []).map((e: IssueEvidence) => <li key={e.observationId} className={e.valid ? "" : "muted"}>
-        {day(e.occurredAt)} · {e.sourceType} · 원천 #{e.sourceId} · {e.severity ?? "-"} · &ldquo;{e.quote}&rdquo;{e.masked ? " (가린 값)" : ""}{e.valid ? "" : " · 교정으로 빠짐"}
+        {day(e.occurredAt)} · {sourceTypeLabel[e.sourceType] ?? e.sourceType} · 원천 #{e.sourceId} · {e.severity ?? "-"} · &ldquo;{e.quote}&rdquo;{e.masked ? " (가린 값)" : ""}{e.valid ? "" : " · 교정으로 빠짐"}
       </li>)}</ul>
     </section>
     <section className="context-section"><h2>작업 의견</h2><Comments targetType="ISSUE" targetId={issue.issueId} onError={onError} /></section>
-    <details className="context-section"><summary>계보 보기</summary><LineagePanel from="ISSUE" id={issue.issueId} onError={onError} /></details>
-    <ImpactSection issue={issue} impacts={impacts} reload={loadImpacts} onError={onError} />
+    {impactDenied
+      ? <section className="context-section"><h2>영향 분석 · 계보</h2><p className="muted">상담사에게는 보이지 않습니다(고객 가치·세그먼트 포함). 결정·영향 분석·제안은 CS/CX 관리자나 팀장이 합니다.</p></section>
+      : <>
+        <details className="context-section" onToggle={e => setLineageOpen(e.currentTarget.open)}><summary>계보 보기</summary>{lineageOpen && <LineagePanel from="ISSUE" id={issue.issueId} onError={onError} />}</details>
+        <ImpactSection issue={issue} impacts={impacts} reload={loadImpacts} onError={onError} />
+      </>}
     <ProposalSection issue={issue} impacts={impacts} members={members} onOpenReport={onOpenReport} onError={onError} />
   </div>;
 }
@@ -449,14 +465,22 @@ export function ReportPanel({ id, onClose, onError }: { id: number; onClose: () 
       {r.syntheticData && <p className="refund-due overdue">합성 데이터 시연 결과(실제 상품·물류 변경 없음)</p>}</header>
     <section><h2>1. 필요한 결정 <small>[승인된 결정]</small></h2><p>담당 {r.decision.owner} · 측정 시작 {day(r.decision.measureFrom)} · 기간 {r.decision.periodDays}일 · 주 {targetLabel[r.decision.primaryTarget]}{r.decision.secondaryTargets.length ? ` · 보조 ${r.decision.secondaryTargets.map(t => targetLabel[t]).join(", ")}` : ""}</p></section>
     <section><h2>2. 관측된 문제 <small>[관측]</small></h2><p>기간 {day(r.observed.from)}~{day(r.observed.to)} · 원천 {r.observed.sourceCount}건</p></section>
-    <section><h2>3. 고객이 한 말 <small>[관측]</small></h2><ul>{r.excerpts.map(e => <li key={e.observationId}>&ldquo;{e.quote}&rdquo; ({e.sourceType}){e.correctedAfterApproval ? " · 이후 교정됨" : ""}</li>)}</ul></section>
+    <section><h2>3. 고객이 한 말 <small>[관측]</small></h2><ul>{r.excerpts.map(e => <li key={e.observationId}>&ldquo;{e.quote}&rdquo; ({sourceTypeLabel[e.sourceType] ?? e.sourceType}){e.correctedAfterApproval ? " · 이후 교정됨" : ""}</li>)}</ul></section>
     <section><h2>4. 비교 정보와 해석 한계 <small>[관측]</small></h2>
       {r.comparison.complainants && r.comparison.exposed ? <p>의견 고객군 {r.comparison.complainants.count}명(관측 가치 합 {won(r.comparison.complainants.observedValueSum)}) / 같은 기간 구매 고객군 {r.comparison.exposed.count}명(관측 가치 합 {won(r.comparison.exposed.observedValueSum)})</p> : <p>영향 분석 없음</p>}
       {r.impactAnalysis?.newerExists && <p className="muted">이후 분석 있음</p>}
       <p className="muted">{r.comparison.fixedNote}</p></section>
     <section><h2>5. 원인 가설 <small>[가설]</small></h2><p>{r.hypothesis}</p></section>
     <section><h2>6. 제안 조치 <small>[승인된 결정]</small></h2><p>{r.proposedAction}</p><p className="muted">[가설] {r.businessImpactHypothesis} · {r.ltvDrivers.map(d => ltvDriverLabel[d] ?? d).join(", ")}</p></section>
-    <section><h2>7. 외부 근거</h2>{r.evidence.length ? <ul>{r.evidence.map(e => <li key={e.evidenceId}>{e.type} · {e.title} · {e.claim}</li>)}</ul> : <p className="muted">연결된 근거 자료 없음</p>}</section>
+    <section><h2>7. 외부 근거</h2>{r.evidence.length ? <ul>{r.evidence.map(e => <li key={e.evidenceId}>
+      {evidenceTypeLabel[e.type] ?? e.type} · {e.title} · 주장: {e.claim}
+      {internalTypes.includes(e.type)
+        ? <div className="muted">내부 근거 · {e.internalConversationId ? `Case #${e.internalConversationId}` : e.policyVersionId ? `정책 버전 #${e.policyVersionId}` : `지표 ${metricLabel[e.internalMetricCode ?? ""] ?? e.internalMetricCode}`}</div>
+        : <>
+          <div className="muted">출처 {e.url} · 수집 {day(e.collectedAt)} · 게시 {e.publishedAtUnknown ? "모름" : day(e.publishedAt)}{e.applicability ? ` · 적용 조건: ${e.applicability}` : ""}</div>
+          <div className="muted">{fourLabel.map(([key, label]) => { const cell = e[key as "similarities"]; return `${label}: ${cell?.text || "-"}${!cell || cell.status === "UNVERIFIED" ? "(미확인)" : ""}`; }).join(" · ")}</div>
+        </>}
+    </li>)}</ul> : <p className="muted">연결된 근거 자료 없음</p>}</section>
     <section><h2>8. 확인할 지표</h2><p>{metricLabel[r.metric.code] ?? r.metric.code} · 기준 기간 {day(r.metric.baseline.from)}~{day(r.metric.baseline.to)} · 측정 기간 {day(r.metric.measurement.from)}~{day(r.metric.measurement.to)} · 성숙 지연 {r.metric.maturationDays}일</p></section>
   </article>;
 }
@@ -570,6 +594,8 @@ function EvaluationTab({ onError }: { onError: OnError }) {
     try { setList(await api.evaluationCandidates(decided ? "DECIDED" : undefined)); } catch (e) { onError((e as Error).message); setList(null); }
   }, [decided, onError]);
   const [sets, reloadSets] = useLoad(() => api.evaluationSets(), onError);
+  const [taxonomy] = useLoad(() => api.vocTaxonomy(), onError);
+  const names = useNames(taxonomy ?? null);
   const [reasons, setReasons] = useState<Record<number, string>>({});
   const [label, setLabel] = useState("");
   const [exported, setExported] = useState<string>();
@@ -599,7 +625,7 @@ function EvaluationTab({ onError }: { onError: OnError }) {
     {(list?.items ?? []).map(c => <section key={c.candidateId} className="context-section">
       <h2>후보 #{c.candidateId} · {candidateReasonLabel[c.reason] ?? c.reason}{c.actionId ? ` · 과제 #${c.actionId}` : ""}</h2>
       <p>{c.maskedText}</p>
-      <ul className="plain-list">{c.observations.map((o, i) => <li key={i}>「{o.quote}」 {o.subjectType}·{o.attribute}·{o.polarity}</li>)}</ul>
+      <ul className="plain-list">{c.observations.map((o, i) => <li key={i}>「{o.quote}」 {(n => [n.subject, n.attribute, n.polarity].join("·"))(names(o as Parameters<typeof names>[0]))}</li>)}</ul>
       {c.decision ? <p className="muted">{c.decision.decision === "APPROVED" ? "승인" : "제외"}{c.decision.reason ? ` · ${c.decision.reason}` : ""}</p>
         : <div className="inline-form">
           <label>제외 사유<input aria-label={`제외 사유 ${c.candidateId}`} value={reasons[c.candidateId] ?? ""} onChange={e => setReasons({ ...reasons, [c.candidateId]: e.target.value })} /></label>
@@ -607,7 +633,7 @@ function EvaluationTab({ onError }: { onError: OnError }) {
           <button onClick={() => decide(c, "REJECTED")} disabled={!reasons[c.candidateId]?.trim()}>제외</button>
         </div>}
     </section>)}
-    {!list?.items.length && <p className="muted">후보 없음</p>}
+    {!list?.items.length && <p className="muted">후보 없음 · 후보는 고객 의견에서 &ldquo;값 바꾸기&rdquo;·&ldquo;의견 아님&rdquo;으로 교정한 원천, 사람이 추가한 의견, 완료된 AI 평가 과제의 근거 원천에서 생깁니다. 심각도·여정 바꾸기는 후보가 되지 않습니다.</p>}
     <section className="context-section"><h2>평가셋 버전</h2>
       <form className="inline-form" onSubmit={create}>
         <label>버전 이름<input aria-label="평가셋 이름" value={label} onChange={e => setLabel(e.target.value)} placeholder="feedback-2026-10" /></label>
@@ -637,7 +663,7 @@ function StageTab({ onError }: { onError: OnError }) {
 
 export function ImprovementView({ mode, onError }: { mode: ImproveMode; onError: OnError }) {
   const [members, setMembers] = useState<MemberView[]>([]);
-  const [actorId, setActorId] = useState(1);
+  const [actorId, setActorId] = useState(getConsoleActor);
   const [issueTab, setIssueTab] = useState<IssueTab>("list");
   const [actionTab, setActionTab] = useState<ActionTab>("actions");
   const [selected, setSelected] = useState<number>();
