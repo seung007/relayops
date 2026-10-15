@@ -175,7 +175,11 @@ class Stage5aRemainingIntegrationTest {
         assertThat(revisions.get(0).get("evidenceIds")).isEqualTo(List.of(evidence));
         improvements.decide(1, 1, proposal, new ImprovementService.Approval("APPROVED", "검토", 3L, "PRODUCT", List.of(), "PRODUCT_RETURN_RATE", 28,
                 ago(150).toString(), ago(198).toString()));
-        assertThat((List<?>) improvements.report(1, 1, proposal).get("evidence")).hasSize(1);
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> cited = (List<Map<String, Object>>) improvements.report(1, 1, proposal).get("evidence");
+        assertThat(cited).hasSize(1);
+        assertThat(cited.get(0).get("internalMetricCode")).as("보고서 7칸에 내부 근거가 가리키는 지표가 온다(지표 undefined 회귀)").isEqualTo("PRODUCT_RETURN_RATE");
+        assertThat(cited.get(0)).as("근거 자료 목록과 같은 모양").containsKeys("similarities", "differences", "sideEffects", "limitations", "publishedAtUnknown");
     }
 
     @Test

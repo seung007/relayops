@@ -475,7 +475,7 @@ export function ReportPanel({ id, onClose, onError }: { id: number; onClose: () 
     <section><h2>7. 외부 근거</h2>{r.evidence.length ? <ul>{r.evidence.map(e => <li key={e.evidenceId}>
       {evidenceTypeLabel[e.type] ?? e.type} · {e.title} · 주장: {e.claim}
       {internalTypes.includes(e.type)
-        ? <div className="muted">내부 근거 · {e.internalConversationId ? `Case #${e.internalConversationId}` : e.policyVersionId ? `정책 버전 #${e.policyVersionId}` : `지표 ${metricLabel[e.internalMetricCode ?? ""] ?? e.internalMetricCode}`}</div>
+        ? <div className="muted">내부 근거{e.internalConversationId ? ` · Case #${e.internalConversationId}` : e.policyVersionId ? ` · 정책 버전 #${e.policyVersionId}` : e.internalMetricCode ? ` · 지표 ${metricLabel[e.internalMetricCode] ?? e.internalMetricCode}` : ""}</div>
         : <>
           <div className="muted">출처 {e.url} · 수집 {day(e.collectedAt)} · 게시 {e.publishedAtUnknown ? "모름" : day(e.publishedAt)}{e.applicability ? ` · 적용 조건: ${e.applicability}` : ""}</div>
           <div className="muted">{fourLabel.map(([key, label]) => { const cell = e[key as "similarities"]; return `${label}: ${cell?.text || "-"}${!cell || cell.status === "UNVERIFIED" ? "(미확인)" : ""}`; }).join(" · ")}</div>

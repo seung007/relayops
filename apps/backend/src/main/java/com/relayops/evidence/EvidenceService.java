@@ -106,7 +106,8 @@ public class EvidenceService {
         return Map.of("items", items);
     }
 
-    Map<String, Object> view(long org, long id) {
+    /** 근거 자료 한 건의 응답 모양. 근거 자료 목록과 개선 보고서 7칸이 같은 모양을 쓴다(CONTRACTS 10.8.13). */
+    public Map<String, Object> view(long org, long id) {
         Map<String, Object> r = db.queryForMap("SELECT * FROM evidence_items WHERE organization_id=? AND id=?", org, id);
         Map<String, Object> v = new LinkedHashMap<>();
         v.put("evidenceId", r.get("id"));

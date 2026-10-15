@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.relayops.api.Actor;
 import com.relayops.api.ApiException;
 import com.relayops.cdp.CdpService;
+import com.relayops.evidence.EvidenceService;
 import com.relayops.voc.VocService;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -37,14 +38,16 @@ public class ImprovementService {
     private final ObjectMapper json;
     private final VocService voc;
     private final DraftAnalyzer drafts;
+    private final EvidenceService evidenceItems;
 
-    public ImprovementService(JdbcTemplate db, TransactionTemplate tx, CdpService cdp, ObjectMapper json, VocService voc, DraftAnalyzer drafts) {
+    public ImprovementService(JdbcTemplate db, TransactionTemplate tx, CdpService cdp, ObjectMapper json, VocService voc, DraftAnalyzer drafts, EvidenceService evidenceItems) {
         this.db = db;
         this.tx = tx;
         this.cdp = cdp;
         this.json = json;
         this.voc = voc;
         this.drafts = drafts;
+        this.evidenceItems = evidenceItems;
     }
 
     /** 제안 본문(개정판 한 개). */
@@ -651,20 +654,13 @@ public class ImprovementService {
         report.put("proposedAction", rev.get("proposedAction"));
         report.put("businessImpactHypothesis", rev.get("businessImpactHypothesis"));
         report.put("ltvDrivers", rev.get("ltvDrivers"));
-        report.put("evidence", db.query("""
-                SELECT e.id, e.evidence_type, e.title, e.url, e.collected_at, e.claim, e.applicability FROM proposal_revision_citations c
-                JOIN evidence_items e ON e.id=c.evidence_id WHERE c.organization_id=? AND c.revision_id=? ORDER BY e.id""", (rs, n) -> {
-            Map<String, Object> m = new LinkedHashMap<>();
-            m.put("evidenceId", rs.getLong(1));
-            m.put("type", rs.getString(2));
-            m.put("title", rs.getString(3));
-            m.put("url", rs.getString(4));
-            java.sql.Timestamp collected = rs.getTimestamp(5); // 내부 근거는 수집 시각이 없다
-            m.put("collectedAt", collected == null ? null : collected.toInstant().toString());
-            m.put("claim", rs.getString(6));
-            m.put("applicability", rs.getString(7));
-            return m;
-        }, org, rev.get("revisionId")));
+        // 7칸 근거: 근거 자료 목록과 같은 모양(내부 근거의 Case·지표·정책 참조, 외부 근거의 같은 점·다른 점·부작용·한계와 미확인)
+        List<Map<String, Object>> cited = new ArrayList<>();
+        for (Long id : db.queryForList("SELECT e.id FROM proposal_revision_citations c JOIN evidence_items e ON e.id=c.evidence_id "
+                + "WHERE c.organization_id=? AND c.revision_id=? ORDER BY e.id", Long.class, org, rev.get("revisionId"))) {
+            cited.add(evidenceItems.view(org, id));
+        }
+        report.put("evidence", cited);
         Integer maturation = db.queryForObject("SELECT outcome_maturation_days FROM organization_settings WHERE organization_id=?", Integer.class, org);
         report.put("metric", Map.of("code", action.get("metric_code"),
                 "baseline", Map.of("from", approvedAsOf.minus(java.time.Duration.ofDays(period)).toString(), "to", approvedAsOf.toString()),
