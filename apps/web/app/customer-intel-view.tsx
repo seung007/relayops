@@ -6,7 +6,7 @@ import { api, setConsoleActor } from "@/lib/api";
 import type {
   CustomerProfile, CustomerSearchItem, IngestionRun, LastRun, MemberView, ReviewGroup, SafetyFlag, SummaryView,
 } from "@/lib/contracts";
-import { roleLabel, segmentLabel } from "@/lib/contracts";
+import { memberLabel, segmentLabel } from "@/lib/contracts";
 
 // MVP 2~3 단계 1·2 콘솔 화면 (출력물 설계 S1·S2·S3 앞 단계, CONTRACTS 10.8). 권한은 Java가 검사하고 화면은 결과만 보인다.
 type Tab = "customers" | "reviews" | "safety" | "ingestions";
@@ -108,12 +108,12 @@ function CustomersTab({ onError }: { onError: (e: string) => void }) {
   }
   return <div className="voc-grid">
     <aside className="voc-list">
-      <form onSubmit={search} className="search-box"><Search size={16} /><input aria-label="고객 검색" value={q} onChange={e => setQ(e.target.value)} placeholder="가린 이름(김*수) 또는 원천 고객 ID" /></form>
+      <form onSubmit={search} className="search-box"><Search size={16} /><input aria-label="고객 검색" value={q} onChange={e => setQ(e.target.value)} placeholder="정확히 일치하는 가린 이름(김*수) 또는 원천 고객 ID" /></form>
       <div className="case-list">{items.map(item => <button key={item.customerId} className={`case-row ${selected === item.customerId ? "selected" : ""}`} onClick={() => setSelected(item.customerId)}>
         <span className="case-top"><strong>{item.maskedName}</strong><time>{when(item.lastOrderedAt)}</time></span>
         <span className="case-subject">{item.sourceRefs.map(r => `${r.sourceSystem}:${r.sourceCustomerId}`).join(" · ") || "원천 레코드 없음"}</span>
       </button>)}
-        {!items.length && <div className="empty-small">검색어를 넣어 고객을 찾으세요.</div>}</div>
+        {!items.length && <div className="empty-small">가린 이름(예: 설*아) 또는 원천 고객 ID(예: m-P004)를 정확히 넣고 엔터. 개인정보 보호를 위해 전체 목록은 보여주지 않습니다.</div>}</div>
     </aside>
     <main className="voc-source">{selected ? <Customer360 key={selected} id={selected} onError={onError} /> : <div className="empty"><UserRound /><strong>고객을 고르세요</strong></div>}</main>
   </div>;
@@ -200,11 +200,11 @@ export function CustomerIntelView({ onError }: { onError: (e: string) => void })
   const [actorId, setActorId] = useState(1);
   useEffect(() => { void (async () => { try { setMembers(await api.members()); } catch (e) { onError((e as Error).message); } })(); }, [onError]);
   setConsoleActor(actorId);
-  const tabs: Array<[Tab, string]> = [["customers", "고객 360"], ["reviews", "식별 충돌 검토"], ["safety", "안전 표현 검토"], ["ingestions", "수집 기록"]];
+  const tabs: Array<[Tab, string]> = [["customers", "고객 한눈에(360)"], ["reviews", "식별 충돌 검토"], ["safety", "안전 표현 검토"], ["ingestions", "수집 기록"]];
   return <div className="workspace intel-workspace">
     <div className="intel-bar">
       <label className="search-box">작업자<select aria-label="작업자" value={actorId} onChange={e => { setConsoleActor(Number(e.target.value)); setActorId(Number(e.target.value)); }}>
-        {members.map(m => <option key={m.id} value={m.id}>{m.displayName} · {roleLabel[m.role] ?? m.role}</option>)}</select></label>
+        {members.map(m => <option key={m.id} value={m.id}>{memberLabel(m.displayName, m.role)}</option>)}</select></label>
       <div className="filter-chips">{tabs.map(([key, label]) => <button key={key} className={tab === key ? "active" : ""} onClick={() => setTab(key)}>{label}</button>)}</div>
     </div>
     {/* 작업자를 바꾸면 권한이 달라지므로 화면을 새로 만든다 */}

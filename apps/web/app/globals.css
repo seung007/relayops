@@ -47,7 +47,8 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 .filter-chips button { min-height: 28px; padding: 0 10px; border: 1px solid var(--line); border-radius: 14px; background: white; color: #4d5853; font-size: 12px; }
 .filter-chips button.active { border-color: var(--green); background: var(--green-soft); color: var(--green); font-weight: 700; }
 .search-box { height: 42px; margin: 10px; padding: 0 10px; display: flex; align-items: center; gap: 8px; border: 1px solid var(--line); border-radius: 4px; color: var(--muted); }
-.search-box input { min-width: 0; flex: 1; border: 0; outline: 0; background: transparent; }
+.search-box { white-space: nowrap; }
+.search-box input, .search-box select { min-width: 0; flex: 1; border: 0; outline: 0; background: transparent; color: var(--ink); }
 .case-list { border-top: 1px solid var(--line); }
 .case-row { width: 100%; min-height: 96px; padding: 13px 14px; border: 0; border-bottom: 1px solid var(--line); background: white; text-align: left; display: flex; flex-direction: column; gap: 8px; position: relative; }
 .case-row:hover { background: #fafcfb; }
@@ -272,6 +273,31 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 .intel-pane label { display: flex; gap: 8px; align-items: center; font-size: 13px; }
 .intel-pane button, .intel-360 button { margin-right: 6px; }
 .intel-contact { padding: 0 18px; }
+/* MVP 1 맥락 패널과 같은 글자 규격: 소제목은 굵게, 본문·목록은 13px */
+.intel-360 .context-section h2, .intel-pane .context-section h2 { font-weight: 700; }
+.intel-360 .context-section p, .intel-360 .context-section li, .intel-pane .context-section p, .intel-pane .context-section li { margin: 0; font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }
+.intel-360 .context-section ul, .intel-pane .context-section ul { margin: 0 0 10px; padding: 0; display: grid; gap: 4px; }
+.intel-360 .context-section p.muted, .intel-pane .context-section p.muted { font-size: 12px; }
+.intel-360 .context-section h2 + h2, .intel-pane .context-section h2 + h2, .intel-360 .context-section p + h2, .intel-360 .context-section ul + h2, .intel-pane .context-section p + h2, .intel-pane .context-section ul + h2 { margin-top: 14px; }
+
+/* MVP 2~3 화면 공통: 단추·입력칸은 MVP 1과 같은 테두리 규격 */
+.intel-pane button, .intel-360 button, .inline-form button, .stack-form button, .report-actions button { min-height: 34px; padding: 0 12px; border: 1px solid var(--line); border-radius: 4px; background: white; font-size: 13px; font-weight: 600; color: var(--ink); }
+.intel-pane button[type="submit"], .inline-form button[type="submit"], .stack-form button[type="submit"] { background: var(--green); border-color: var(--green); color: white; }
+.intel-pane button:disabled, .intel-360 button:disabled, .inline-form button:disabled, .stack-form button:disabled { opacity: .5; cursor: not-allowed; }
+.inline-form input, .inline-form select, .stack-form input, .stack-form select, .stack-form textarea, .intel-pane input:not([type="checkbox"]):not([type="radio"]), .intel-360 input:not([type="checkbox"]):not([type="radio"]), .intel-pane select, .intel-360 select, .intel-pane textarea, .intel-360 textarea { min-height: 34px; padding: 4px 8px; border: 1px solid var(--line); border-radius: 4px; background: white; font-size: 13px; }
+.stack-form textarea { padding: 8px; }
+.intel-360 .context-section label { margin-bottom: 8px; max-width: 520px; }
+.intel-360 .context-section label input, .intel-360 .context-section label textarea { color: var(--ink); }
+.intel-pane .filter-chips button, .intel-360 .filter-chips button { min-height: 28px; padding: 0 10px; border-radius: 14px; font-size: 12px; font-weight: 400; color: #4d5853; }
+.intel-pane .filter-chips button.active, .intel-360 .filter-chips button.active { color: var(--green); font-weight: 700; }
+.intel-pane .muted button, .intel-360 .muted button { min-height: 26px; padding: 0 8px; font-size: 12px; font-weight: 400; margin-left: 6px; }
+
+/* MVP 2~3 화면 공통: 제목·절 밖의 내용도 좌우 18px 여백을 둔다 */
+.intel-pane > :not(.panel-title):not(.context-section):not(.report-sheet):not(.filter-chips) { margin-left: 18px; margin-right: 18px; }
+.intel-pane > .pad { padding-left: 0; padding-right: 0; }
+.intel-pane > p { margin-top: 6px; margin-bottom: 6px; }
+.intel-pane > .inline-form, .intel-pane > .stack-form { margin-top: 12px; margin-bottom: 8px; }
+.intel-pane > table.plain-table { width: calc(100% - 36px); }
 
 /* MVP 2~3 단계 3~5b 화면 */
 .pad { padding: 0 14px; }

@@ -75,6 +75,11 @@ export type Member = { id: number; display_name: string; role: string; available
 export const roleLabel: Record<string, string> = {
   ADMIN: "운영 관리자", MANAGER: "팀장", AGENT: "상담사", CX_MANAGER: "CS/CX 관리자", PLANNER: "기획자",
 };
+// 작업자 표시 이름. 시연 계정처럼 이름이 직책과 같으면 직책만 보여 "팀장 · 팀장"으로 겹치지 않게 한다.
+export function memberLabel(displayName: string, role: string): string {
+  const label = roleLabel[role] ?? role;
+  return displayName === label ? label : `${displayName} · ${label}`;
+}
 export type ConsoleBootstrap = {
   currentUser: Member;
   members: Member[];

@@ -7,7 +7,7 @@ import type {
   CommentView, DraftRun, EvaluationCandidate, EvaluationSet, LineageView, OutcomeView, ActionView, DetectionResult, EvidenceItem, ImpactView, InboxItem, IssueEvidence, IssuePage, IssueView, MemberView,
   ProposalContent, ProposalView, ReportView, ValueLatest, ValueSnapshot,
 } from "@/lib/contracts";
-import { ltvDriverLabel, metricLabel, roleLabel, segmentLabel, targetLabel } from "@/lib/contracts";
+import { ltvDriverLabel, memberLabel, metricLabel, segmentLabel, targetLabel } from "@/lib/contracts";
 
 // MVP 2~3 단계 3~5b 콘솔 화면 (설계 v6 D53, 출력물 설계 S3~S7·5절, CONTRACTS 10.8.1·10.8.2).
 // 권한은 Java가 검사한다. 버튼은 편의로만 숨기고 403은 오류 막대로 보인다(출력물 설계 1.4).
@@ -93,7 +93,7 @@ function IssueList({ selected, setSelected, onError }: { selected?: number; setS
       <button className={all ? "active" : ""} onClick={() => setAll(true)}>전체</button>
       <button onClick={load} title="새로고침"><RefreshCw size={14} /></button>
     </div>
-    {page && <p className="muted pad">{page.lastRun ? `마지막 저장 탐지 기준 ${day(page.lastRun.asOf)}` : "탐지를 실행하지 않았습니다 · 기준 시각을 정해 실행"}
+    {page && <p className="muted pad">{page.lastRun ? `마지막 저장 탐지 기준 ${day(page.lastRun.asOf)} ` : "탐지를 실행하지 않았습니다 · 기준 시각을 정해 실행"}
       {page?.lastRun && page.canDecide && <button onClick={async () => {
         try { const r = await api.recalculate(page.lastRun!.id); setNotice(r.same ? `재계산: 기준 ${day(r.asOf)} 실행과 같음` : "재계산: 입력 변경됨(그 실행 결과와 다름)"); }
         catch (e) { onError((e as Error).message); }
@@ -213,7 +213,7 @@ function ApprovalForm({ proposal, members, onDone, onError }: { proposal: Propos
     } catch (e) { onError((e as Error).message); }
   }
   return <div className="stack-form">
-    <label>담당자<select aria-label="담당자" value={owner} onChange={e => setOwner(Number(e.target.value))}>{owners.map(m => <option key={m.id} value={m.id}>{m.displayName} · {roleLabel[m.role] ?? m.role}</option>)}</select></label>
+    <label>담당자<select aria-label="담당자" value={owner} onChange={e => setOwner(Number(e.target.value))}>{owners.map(m => <option key={m.id} value={m.id}>{memberLabel(m.displayName, m.role)}</option>)}</select></label>
     <label>주 반영 대상<select aria-label="주 반영 대상" value={primary} onChange={e => setPrimary(e.target.value)}>{targets.map(t => <option key={t} value={t}>{targetLabel[t]}</option>)}</select></label>
     <div className="filter-chips">보조 {targets.filter(t => t !== primary).map(t => <button type="button" key={t} className={secondary.includes(t) ? "active" : ""}
       onClick={() => setSecondary(secondary.includes(t) ? secondary.filter(x => x !== t) : [...secondary, t])}>{targetLabel[t]}</button>)}</div>
@@ -367,7 +367,7 @@ function IssueDetail({ id, members, onChanged, onOpenReport, onError }: {
       <p>원천 {issue.sourceCount}건 · 기준 고객 {issue.customerCount}명 · 최고 심각도 {issue.maxSeverity ?? "-"} · 유효 근거 {issue.validEvidenceCount}건</p>
       <p className="muted">원천 유형별 {Object.entries(issue.sourceBreakdown).map(([k, v]) => `${k} ${v}`).join(" · ")}</p>
       {issue.lastHit && <p className="muted">규칙 판정: 기준 {day(issue.lastHit.asOf)} 탐지에서 원천 {issue.lastHit.sourceCount}건 · 고객 {issue.lastHit.customerCount}명</p>}
-      {issue.resolution && <p className="muted">RelayOps 상담 근거 {issue.resolution.relayopsCases}건 중 고객 해결 확인 {issue.resolution.resolvedRate === null ? "-" : `${Math.round(issue.resolution.resolvedRate * 100)}%`} · 관련 재문의(7일 안) {issue.resolution.recontactRate === null ? "-" : `${Math.round(issue.resolution.recontactRate * 100)}%`} · {issue.resolution.note}</p>}
+      {issue.resolution && <p className="muted">RelayOps 상담 근거 {issue.resolution.relayopsCases}건 중 고객 해결 확인 {issue.resolution.resolvedRate == null ? "-" : `${Math.round(issue.resolution.resolvedRate * 100)}%`} · 관련 재문의(7일 안) {issue.resolution.recontactRate == null ? "-" : `${Math.round(issue.resolution.recontactRate * 100)}%`} · {issue.resolution.note}</p>}
       <p className="muted">탐지 뒤 새로 생긴 원천은 다음 탐지 때 연결됩니다.</p>
     </section>
     <IssueDecision issue={issue} onChanged={() => { void reloadIssue(); onChanged(); }} onError={onError} />
@@ -650,7 +650,7 @@ export function ImprovementView({ mode, onError }: { mode: ImproveMode; onError:
   return <div className="workspace intel-workspace">
     <div className="intel-bar no-print">
       <label className="search-box">작업자<select aria-label="작업자" value={actorId} onChange={e => { setConsoleActor(Number(e.target.value)); setActorId(Number(e.target.value)); }}>
-        {members.map(m => <option key={m.id} value={m.id}>{m.displayName} · {roleLabel[m.role] ?? m.role}</option>)}</select></label>
+        {members.map(m => <option key={m.id} value={m.id}>{memberLabel(m.displayName, m.role)}</option>)}</select></label>
       <div className="filter-chips">{mode === "issues"
         ? issueTabs.map(([key, label]) => <button key={key} className={issueTab === key ? "active" : ""} onClick={() => { setIssueTab(key); setReport(undefined); }}>{label}</button>)
         : actionTabs.map(([key, label]) => <button key={key} className={actionTab === key ? "active" : ""} onClick={() => { setActionTab(key); setReport(undefined); }}>{label}</button>)}</div>
