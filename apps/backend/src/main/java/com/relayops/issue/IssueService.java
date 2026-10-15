@@ -6,6 +6,7 @@ import com.relayops.api.ApiException;
 import com.relayops.cdp.CdpService;
 import com.relayops.voc.VocAxes;
 import com.relayops.voc.VocService;
+import com.relayops.voc.VocTaxonomy;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
@@ -26,6 +27,7 @@ import java.util.*;
 public class IssueService {
     static final Set<String> OPEN = Set.of("CANDIDATE", "CONFIRMED");
     static final Set<String> PRODUCT_SUBJECTS = Set.of("PRODUCT", "PACKAGING");
+    static final Map<String, String> RULE_LABEL = Map.of("REPEAT", "반복", "SURGE", "급증", "HIGH_SEVERITY", "고위험");
 
     private final JdbcTemplate db;
     private final TransactionTemplate tx;
@@ -33,14 +35,17 @@ public class IssueService {
     private final VocAxes axes;
     private final ObjectMapper json;
     private final VocService voc;
+    private final VocTaxonomy taxonomy;
 
-    public IssueService(JdbcTemplate db, TransactionTemplate tx, CdpService cdp, VocAxes axes, ObjectMapper json, VocService voc) {
+    public IssueService(JdbcTemplate db, TransactionTemplate tx, CdpService cdp, VocAxes axes, ObjectMapper json, VocService voc,
+                        VocTaxonomy taxonomy) {
         this.db = db;
         this.tx = tx;
         this.cdp = cdp;
         this.axes = axes;
         this.json = json;
         this.voc = voc;
+        this.taxonomy = taxonomy;
     }
 
     /** 규칙 설정(D29). */
@@ -362,7 +367,10 @@ public class IssueService {
     private long createIssue(long org, Hit hit, long runId, long actorId) {
         String product = hit.key().productId() == null ? null
                 : db.queryForObject("SELECT name FROM products WHERE id=?", String.class, hit.key().productId());
-        String title = (product == null ? hit.key().subject() : product) + " · " + hit.key().attribute() + " " + String.join("·", hit.rules());
+        // 제목은 사람이 읽는 이름으로 만든다(예: "미니 블렌더 · 불량·파손 반복"). 코드는 subject_type·attribute·rules 열에 따로 남는다
+        String subjectLabel = product == null ? taxonomy.subjectName(hit.key().subject()) : product;
+        String title = subjectLabel + " · " + taxonomy.attributeName(hit.key().subject(), hit.key().attribute()) + " "
+                + String.join("·", hit.rules().stream().map(r -> RULE_LABEL.getOrDefault(r, r)).toList());
         Long id = db.queryForObject("""
                 INSERT INTO issues(organization_id, subject_type, attribute, product_id, title, status, rules, created_run_id)
                 VALUES (?,?,?,?,?, 'CANDIDATE', CAST(? AS varchar[]), ?) RETURNING id""", (rs, n) -> rs.getLong(1),

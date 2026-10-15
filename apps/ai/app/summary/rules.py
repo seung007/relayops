@@ -9,6 +9,8 @@ import os
 from collections import OrderedDict
 from typing import Protocol
 
+from app.labels import attribute_name, subject_name
+
 from .models import SummaryLine, SummaryRequest, SummaryResponse
 
 RESOLUTION_LABEL = {
@@ -35,7 +37,7 @@ class RuleSummary:
         for o in request.observations:
             if o.sentiment == "NEGATIVE":
                 grouped.setdefault((o.subject, o.attribute), []).append(o.source_id)
-        problems = [SummaryLine(text=f"{subject}/{attribute} 불만 {len(ids)}건",
+        problems = [SummaryLine(text=f"{subject_name(subject)}: {attribute_name(subject, attribute)} 불만 {len(ids)}건",
                                 citations=[f"source:{i}" for i in dict.fromkeys(ids)])
                     for (subject, attribute), ids in list(grouped.items())[:5]]
         actions = [SummaryLine(text=f"처리: {c.summary}", citations=[f"case:{c.case_id}"]) for c in cases if c.summary][:5]

@@ -82,6 +82,18 @@ public class VocTaxonomy {
                 && polarity != null && POLARITIES.contains(polarity);
     }
 
+    /** 화면·제목용 한글 이름. 목록에 없는 코드는 코드 그대로 돌려준다. */
+    public String subjectName(String subjectType) {
+        Subject subject = subjectType == null ? null : subjects.get(subjectType);
+        return subject == null ? String.valueOf(subjectType) : subject.name();
+    }
+
+    public String attributeName(String subjectType, String attribute) {
+        Subject subject = subjectType == null ? null : subjects.get(subjectType);
+        Attribute value = subject == null || attribute == null ? null : subject.attributes().get(attribute);
+        return value == null ? String.valueOf(attribute) : value.name();
+    }
+
     public int attributeCount() {
         return subjects.values().stream().mapToInt(subject -> subject.attributes().size()).sum();
     }

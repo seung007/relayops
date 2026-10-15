@@ -9,6 +9,8 @@ from typing import Protocol
 
 from pydantic import BaseModel, Field
 
+from app.labels import attribute_name, subject_name
+
 from .models import ProposalDraftRequest, ProposalDraftResponse
 
 
@@ -23,16 +25,17 @@ class TemplateDraft:
     def draft(self, request: ProposalDraftRequest) -> ProposalDraftResponse:
         issue = request.issue
         cited = [e.observation_id for e in request.excerpts[:3]]
-        target = issue.product_name or issue.subject_type
+        target = issue.product_name or subject_name(issue.subject_type)
+        attribute = attribute_name(issue.subject_type, issue.attribute)
         drivers = [d for d in request.ltv_drivers if d in ("RETENTION", "SERVICE_COST")] or request.ltv_drivers[:1]
         metric = "PRODUCT_RETURN_RATE" if issue.product_name and any(m.code == "PRODUCT_RETURN_RATE" for m in request.metrics) else \
             (request.metrics[0].code if request.metrics else "ISSUE_SOURCES_PER_1000_ORDERS")
         window = f"{issue.window.from_[:10]}~{issue.window.to[:10]} " if issue.window else ""
         return ProposalDraftResponse(
             provider="local-baseline", model="proposal-template-v1", prompt_version="proposal-template-v1",
-            problem=f"{window}{target} {issue.attribute} 관련 의견 원천 {issue.source_count}건·고객 {issue.customer_count}명",
-            scope=f"{target}의 {issue.attribute}",
-            root_cause_hypothesis=f"{target}의 {issue.attribute} 문제가 반복되는 원인은 아직 확인되지 않았다(사람 확인 필요)",
+            problem=f"{window}{target} {attribute} 관련 의견 원천 {issue.source_count}건·고객 {issue.customer_count}명",
+            scope=f"{target}의 {attribute}",
+            root_cause_hypothesis=f"{target}의 {attribute} 문제가 반복되는 원인은 아직 확인되지 않았다(사람 확인 필요)",
             proposed_action=f"{target} 담당이 근거 원문을 확인하고 원인 확인 계획을 세운다",
             ltv_drivers=drivers,
             business_impact_hypothesis="문제를 줄이면 의견을 남긴 고객의 재구매 감소와 상담 비용을 줄일 수 있다는 가설",

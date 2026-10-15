@@ -3,7 +3,7 @@
 import { Check, CircleAlert, Download, MessageSquareQuote, Plus, RefreshCw, RotateCcw, Sparkles, X } from "lucide-react";
 import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, getConsoleActor, setConsoleActor } from "@/lib/api";
-import { memberLabel, sourceTypeLabel } from "@/lib/contracts";
+import { journeyLabel, memberLabel, severityLabel, sourceTypeLabel } from "@/lib/contracts";
 import type {
   Member, VocFilter, VocLabels, VocObservation, VocObservationPage, VocPolarity, VocRun, VocSource, VocTaxonomyView,
 } from "@/lib/contracts";
@@ -139,7 +139,7 @@ function ObservationCard({ item, selected, taxonomy, names, members, onPick, onC
   return <article className={`voc-card ${selected ? "selected" : ""} ${item.dismissed ? "dismissed" : ""}`} onClick={onPick}>
     <header><q>{item.quote}</q><span className="voc-badges">
       {item.origin === "HUMAN" && <i>사람 추가</i>}{item.corrected && !item.dismissed && <i>사람 교정</i>}{item.dismissed && <i>의견 아님</i>}
-      {item.severity && <i>심각도 {item.severity}</i>}{item.journeyStage && <i>여정 {item.journeyStage}</i>}{item.dictionaryMatches?.length ? <i>사전 일치 {item.dictionaryMatches.join("·")}</i> : null}
+      {item.severity && <i>심각도 {severityLabel[item.severity] ?? item.severity}</i>}{item.journeyStage && <i>여정 {journeyLabel[item.journeyStage] ?? item.journeyStage}</i>}{item.dictionaryMatches?.length ? <i>사전 일치 {item.dictionaryMatches.join("·")}</i> : null}
     </span></header>
     <LabelChips labels={item.current} names={names} />
     {item.corrected && <p className="voc-original">AI 원래 값: <LabelChips labels={item.original} names={names} /></p>}
@@ -156,9 +156,9 @@ function ObservationCard({ item, selected, taxonomy, names, members, onPick, onC
     {selected && mode === "regrade" && <form className="voc-form" onClick={e => e.stopPropagation()}
       onSubmit={e => { e.preventDefault(); void run(() => api.vocRegrade(item.id, severity || undefined, journey || undefined, reason)); }}>
       <label>심각도<select aria-label="심각도" value={severity} onChange={e => setSeverity(e.target.value)}>
-        <option value="">바꾸지 않음</option>{["NONE", "LOW", "MEDIUM", "HIGH", "CRITICAL"].map(v => <option key={v} value={v}>{v}</option>)}</select></label>
+        <option value="">바꾸지 않음</option>{["NONE", "LOW", "MEDIUM", "HIGH", "CRITICAL"].map(v => <option key={v} value={v}>{severityLabel[v] ?? v}</option>)}</select></label>
       <label>여정 단계<select aria-label="여정 단계" value={journey} onChange={e => setJourney(e.target.value)}>
-        <option value="">바꾸지 않음</option>{["DISCOVERY", "ORDER", "PAYMENT", "FULFILLMENT", "DELIVERY", "USE", "RETURN", "SUPPORT", "UNKNOWN"].map(v => <option key={v} value={v}>{v}</option>)}</select></label>
+        <option value="">바꾸지 않음</option>{["DISCOVERY", "ORDER", "PAYMENT", "FULFILLMENT", "DELIVERY", "USE", "RETURN", "SUPPORT", "UNKNOWN"].map(v => <option key={v} value={v}>{journeyLabel[v] ?? v}</option>)}</select></label>
       <label>사유<input required maxLength={300} value={reason} onChange={e => setReason(e.target.value)} placeholder="예: 반복 불량이라 위험도를 올림" /></label>
       <p className="muted voc-form-note">심각도·여정은 분류(대상·속성·감정)가 아니라서 AI 평가 후보가 되지 않습니다. 평가 후보로 남기려면 &ldquo;값 바꾸기&rdquo;나 &ldquo;의견 아님&rdquo;을 쓰세요.</p>
       <div className="voc-form-actions"><button type="button" onClick={() => setMode("none")}>취소</button><button className="primary" disabled={busy || (!severity && !journey)}>저장</button></div>

@@ -323,6 +323,11 @@ export const targetLabel: Record<string, string> = {
   PRODUCT: "상품", LOGISTICS: "물류", SERVICE_PROCESS: "서비스 절차", SUPPORT_POLICY: "상담 정책", AI_EVALUATION: "AI 평가",
 };
 export const segmentLabel: Record<string, string> = { HIGH_VALUE: "고가치", AT_RISK: "이탈 위험", NEW: "신규", REGULAR: "일반" };
+/** 의견 조각의 심각도·여정 단계 표시 이름(VocAxes). 모르는 코드는 코드 그대로 */
+export const severityLabel: Record<string, string> = { NONE: "없음", LOW: "낮음", MEDIUM: "보통", HIGH: "높음", CRITICAL: "위급" };
+export const journeyLabel: Record<string, string> = {
+  DISCOVERY: "탐색", ORDER: "주문", PAYMENT: "결제", FULFILLMENT: "출고", DELIVERY: "배송", USE: "사용", RETURN: "반품", SUPPORT: "상담", UNKNOWN: "미상",
+};
 export type CommentView = { commentId: number; targetType: "ISSUE" | "PROPOSAL" | "ACTION"; body: string; author: string; authorRole: string; onBehalfOfTarget: string | null; createdAt: string };
 export type Recalculation = { runId: number; asOf: string; cutoff: string; same: boolean; items: Array<{ subjectType: string; attribute: string; productId: number | null; rules: string[]; same: boolean }> };
 export type OutcomeView = {

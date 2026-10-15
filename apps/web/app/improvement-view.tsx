@@ -7,7 +7,7 @@ import type {
   CommentView, DraftRun, EvaluationCandidate, EvaluationSet, LineageView, OutcomeView, ActionView, DetectionResult, EvidenceItem, ImpactView, InboxItem, IssueEvidence, IssuePage, IssueView, MemberView,
   ProposalContent, ProposalView, ReportView, ValueLatest, ValueSnapshot,
 } from "@/lib/contracts";
-import { ltvDriverLabel, memberLabel, metricLabel, segmentLabel, sourceTypeLabel, targetLabel } from "@/lib/contracts";
+import { ltvDriverLabel, memberLabel, metricLabel, segmentLabel, severityLabel, sourceTypeLabel, targetLabel } from "@/lib/contracts";
 import { useNames } from "./voc-view";
 
 // MVP 2~3 단계 3~5b 콘솔 화면 (설계 v6 D53, 출력물 설계 S3~S7·5절, CONTRACTS 10.8.1·10.8.2).
@@ -386,7 +386,7 @@ function IssueDetail({ id, members, onChanged, onOpenReport, onError }: {
     <IssueDecision issue={issue} onChanged={() => { void reloadIssue(); onChanged(); }} onError={onError} />
     <section className="context-section"><h2>근거 원천 {evidence?.items.length ?? 0}건</h2>
       <ul>{(evidence?.items ?? []).map((e: IssueEvidence) => <li key={e.observationId} className={e.valid ? "" : "muted"}>
-        {day(e.occurredAt)} · {sourceTypeLabel[e.sourceType] ?? e.sourceType} · 원천 #{e.sourceId} · {e.severity ?? "-"} · &ldquo;{e.quote}&rdquo;{e.masked ? " (가린 값)" : ""}{e.valid ? "" : " · 교정으로 빠짐"}
+        {day(e.occurredAt)} · {sourceTypeLabel[e.sourceType] ?? e.sourceType} · 원천 #{e.sourceId} · 심각도 {e.severity ? severityLabel[e.severity] ?? e.severity : "-"} · &ldquo;{e.quote}&rdquo;{e.masked ? " (가린 값)" : ""}{e.valid ? "" : " · 교정으로 빠짐"}
       </li>)}</ul>
     </section>
     <section className="context-section"><h2>작업 의견</h2><Comments targetType="ISSUE" targetId={issue.issueId} onError={onError} /></section>
