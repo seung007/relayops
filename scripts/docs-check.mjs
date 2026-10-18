@@ -3,6 +3,7 @@ import { dirname, join, relative, resolve } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { isSourceChange, parsePorcelainZ } from './docs-check-paths.mjs';
+import { checkDefinition } from './product-definition.mjs';
 
 const projectRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const requiredDocs = [
@@ -32,6 +33,8 @@ function requireText(file, values) {
 requireText('docs/AI_HANDOFF.md', ['현재 단계:', '다음 한 단계', '작업 종료 체크리스트']);
 requireText('docs/CHANGELOG.md', ['## Unreleased', '### Verified']);
 requireText('AGENTS.md', ['## 작업 시작 순서', '## 변경 완료 조건']);
+// 고정 정의 잠금(ADR-058): 제품 정의·중심과 접점·문제 정의가 원본과 인용처에 글자 그대로 있어야 한다.
+errors.push(...checkDefinition(projectRoot));
 
 function changedFilesFromGit() {
   try {

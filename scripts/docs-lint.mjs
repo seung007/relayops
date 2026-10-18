@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // docs-lint — 문서 정합성 검사
 // 기준: docs/UBIQUITOUS-LANGUAGE.md (용어·정의 단일 소스), docs/METRICS.md 5절 (쓰면 안 되는 표현)
+//       style/* — 기계가 쓴 티가 나는 한국어 문체(연결어미 쉼표 연쇄, ~을 통해, 상투어, 3항 나열, 굵은 글씨·이모지 과다). 전부 경고
 //
 // 실행:  node scripts/docs-lint.mjs
 //        node scripts/docs-lint.mjs --warn   (경고까지 종료 코드에 반영)
@@ -100,7 +101,35 @@ const RULES = [
     message: '구현하지 않았다. 만들지 않는 범위다' },
   { id: 'claim/time-reduction', severity: 'warn', pattern: /처리\s*시간\s*(을|를)?\s*\d+\s*%\s*(단축|감소)/,
     message: 'As-Is 측정이 없다' },
+
+  // ── 문체 (2026-10-15) ────────────────────────────────────────────
+  // 기계가 쓴 티가 나는 한국어 패턴. 전부 경고이고, 코드 블록 안은 보지 않는다.
+  // NEGATION 면제를 받지 않는다(정정 이력 줄도 문체는 본다).
+  { id: 'style/comma-after-connective', severity: 'warn',
+    pattern: /(?:[가-힣](?:고|며|면서|으며|지만|거나|든지),\s[^.。]*){2}/,
+    message: '한 문장에 연결어미 뒤 쉼표가 2번 이상(~하고, ~하며, ~한다). 문장을 끊는다' },
+  { id: 'style/through', severity: 'warn', pattern: /[을를]\s*통해/,
+    message: '`~을 통해` → `~로`, `~에서`, `~가` 등 조사로 바꾼다' },
+  { id: 'style/in-terms-of', severity: 'warn', pattern: /에\s*있어서?(?=[\s,.])|함에\s*있어/,
+    message: '`~에 있어서` → `~에서`, `~할 때`' },
+  { id: 'style/not-only', severity: 'warn',
+    pattern: /뿐만\s*아니라|단순(히|한)\s*[^,.]{1,20}(이|가)\s*아니라/,
+    message: '`뿐만 아니라`·`단순히 X가 아니라 Y` 대조 틀. 두 문장으로 나누거나 Y만 쓴다' },
+  { id: 'style/cliche', severity: 'warn',
+    pattern: /다양한|효과적(으로|인)|혁신적|원활(한|하게)|핵심적인|획기적|강력한\s*도구|한\s*단계\s*더|근본적으로\s*바꾼|한층/,
+    message: '상투어. 무엇이 몇 개인지, 무엇이 어떻게 되는지로 바꾼다' },
+  { id: 'style/bold-heavy', severity: 'warn', pattern: /(\*\*[^*\n]+\*\*[^*\n]*){5,}/,
+    message: '한 문단에 굵은 글씨 5개 이상. 하나만 남긴다' },
+  { id: 'style/emoji', severity: 'warn',
+    pattern: /[\u{1F300}-\u{1FAFF}\u{2705}\u{274C}\u{2728}\u{2B50}]/u,
+    message: '이모지. 문서에서는 쓰지 않는다' },
 ];
+
+// 3항 나열(A, B, C)이 한 문단에 3회 이상이면 경고한다. 표 행·제목·목록 항목(값 나열)은 세지 않는다.
+const TRIPLET = /[가-힣]+,\s*[가-힣]+,\s*[가-힣]+/g;
+const TRIPLET_SKIP_LINE = /^\s*([-*+]|\d+\.)\s/;
+const TRIPLET_LIMIT = 3;
+const STYLE_SKIP_LINE = /^\s*(\||#|>|```|<!--|\s*$)/;
 
 // ── 파일 수집 ──────────────────────────────────────────────────────
 function collect(dir, out = []) {
@@ -124,10 +153,28 @@ for (const rel of files) {
   const lines = text.split('\n');
 
   // 규칙별 라인 검사
+  let inFence = false;
+  let tripletRun = 0; // 현재 문단의 3항 나열 횟수
   lines.forEach((line, i) => {
+    if (/^\s*```/.test(line)) { inFence = !inFence; return; }
     if (line.includes('lint-ok:')) return;
-    if (NEGATION.test(line)) return;
+    const negated = NEGATION.test(line);
+    const prose = !inFence && !STYLE_SKIP_LINE.test(line);
+
+    // 3항 나열: 빈 줄에서 문단이 끝난다
+    if (/^\s*$/.test(line)) tripletRun = 0;
+    else if (prose && !TRIPLET_SKIP_LINE.test(line)) {
+      const before = tripletRun;
+      tripletRun += (line.match(TRIPLET) ?? []).length;
+      if (before < TRIPLET_LIMIT && tripletRun >= TRIPLET_LIMIT) {
+        findings.push({ file: rel, line: i + 1, id: 'style/triplet', severity: 'warn',
+          message: '한 문단에 세 개 나열(A, B, C)이 3번 이상. 하나는 수로, 하나는 문장으로 푼다', text: line.trim().slice(0, 100) });
+      }
+    }
+
     for (const rule of RULES) {
+      const style = rule.id.startsWith('style/');
+      if (style ? !prose : negated) continue;
       if (!rule.pattern.test(line)) continue;
       if (rule.allow && rule.allow.test(line)) continue;
       const raw = RAW_SOURCE.test(rel) && DOWNGRADE_IN_RAW.test(rule.id) && rule.severity === 'error';

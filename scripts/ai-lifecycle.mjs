@@ -2,6 +2,7 @@ import { appendFileSync, mkdirSync, readFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { definitionBlock } from './product-definition.mjs';
 
 const projectRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const mode = process.argv[2] || 'saas-enter';
@@ -47,7 +48,8 @@ if (mode === 'saas-enter') {
 } else if (mode === 'session-start') {
   logRuntime('ai.session.started');
   const handoff = readFileSync(join(projectRoot, 'docs', 'AI_HANDOFF.md'), 'utf8');
-  console.log(`RelayOps 프로젝트 문맥입니다. AGENTS.md 규칙을 준수하세요.\n\n${handoff}`);
+  // 고정 정의를 인수인계보다 먼저 주입한다(ADR-058). 모든 판단은 이 정의를 기준으로 한다.
+  console.log(`${definitionBlock(projectRoot)}\n\nRelayOps 프로젝트 문맥입니다. AGENTS.md 규칙을 준수하세요.\n\n${handoff}`);
 } else if (mode === 'file-changed') {
   const input = await readStdinJson();
   const filePath = input?.tool_input?.file_path || input?.tool_input?.path || 'unknown';
