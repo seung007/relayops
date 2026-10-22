@@ -4,6 +4,16 @@
 
 ## Unreleased
 
+### AI 작업 규칙 체계 (2026-10-22, ADR-059, 결정사항 D12~D16)
+
+- 매 턴 핵심 규칙 `.claude/rules/00-core.md`, 신호로 붙는 주제 규칙(`design-decisions`·`research-labels`, relayops-research `book-build`), 반론 검사관 `.claude/agents/crm-adversary.md`를 추가했다.
+- `scripts/rules-lib.mjs`·`scripts/rules-check.mjs`: 요청 단어로 규칙과 WORK_METHOD 1장 관련 줄 주입, 저장 전 9칸 흐름·결정 기록 10칸·근거 경로·본문 번호 검사, 같은 대상 결정 찾기, Cowork mod 사본 생성. `docs:check`가 규칙 형식과 mod 사본 지문을 확인한다.
+- `.claude/settings.json`: UserPromptSubmit·PreToolUse 훅 추가, 세션 시작 주입에서 AI_HANDOFF "구현 진행 기록" 절을 뺐다(사용자 결정: 중간안).
+- `CLAUDE.md`는 `@AGENTS.md`를 불러오고 중복 규칙을 지웠으며 2절을 설계 단계로 고쳤다. `AGENTS.md` 첫 줄과 설계 본질 문단, `WORK_METHOD.md` 1장(해결 기록 6칸, 13~15번)·2단계·3장·7장(결정 기록 10칸), `AI_WORKFLOW.md`, 결정사항 D12~D16을 고쳤다.
+- `tools/cowork-mod/relayops-rules/`: 같은 규칙을 Cowork에 거는 mod.
+- 제품 코드·계약·데이터는 바뀌지 않았다.
+- 검증(2026-10-22): `test/rules-lib.test.mjs` 10개 통과, Cowork mod 시험 4개·`claude plugin validate`·타입 검사 통과, 저장 전 검사가 "문의가 오면"으로 시작하는 흐름을 막는 것 확인. 전체 `node --test`는 이 PC 셸에 `@langchain/langgraph-checkpoint-sqlite` 패키지가 없어 8개 파일 실패(서버 모듈 불러오기 단계, 이번 변경과 무관). `docs:check`는 `.claude` 파일을 사용자가 복사한 뒤 다시 확인한다(원격 도구로는 `.claude`에 쓸 수 없음).
+
 ### 제품 정의 고정 (2026-10-16, ADR-058)
 
 - 사용자 결정: 서비스의 메인은 CRM이고 고객 서비스는 그 첫 접점이다. DOMAIN 1절 정의를 "RelayOps는 이커머스 팀이 고객과의 관계를 고객 단위로 관리하게 하는 B2B SaaS CRM이다."로 바꾸고 받치는 줄 "중심과 접점"을 추가. 이전 정의("… CS Intelligence AX 플랫폼")에서 CRM이 빠졌던 것을 바로잡음.

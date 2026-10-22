@@ -10,6 +10,37 @@
             "command": "node \"${CLAUDE_PROJECT_DIR}/scripts/ai-lifecycle.mjs\" session-start",
             "timeout": 15,
             "statusMessage": "RelayOps 인수인계 문맥을 불러오는 중"
+          },
+          {
+            "type": "command",
+            "command": "node \"${CLAUDE_PROJECT_DIR}/scripts/rules-check.mjs\" session-reset",
+            "timeout": 10,
+            "statusMessage": "규칙 주입 기록을 초기화하는 중"
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"${CLAUDE_PROJECT_DIR}/scripts/rules-check.mjs\" prompt",
+            "timeout": 10,
+            "statusMessage": "요청에 맞는 규칙을 붙이는 중"
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "Write|Edit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"${CLAUDE_PROJECT_DIR}/scripts/rules-check.mjs\" pre-write",
+            "timeout": 15,
+            "statusMessage": "저장할 문서를 규칙으로 검사하는 중"
           }
         ]
       }

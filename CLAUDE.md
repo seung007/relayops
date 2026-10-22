@@ -1,18 +1,17 @@
 # RelayOps Claude Code 작업 지침
 
-## 0. 고정 정의와 판단 규칙 (모든 작업보다 먼저)
+@AGENTS.md
+
+## 0. 고정 정의와 매 턴 규칙
 
 > **RelayOps는 이커머스 팀이 고객과의 관계를 고객 단위로 관리하게 하는 B2B SaaS CRM이다.**
 
-원본은 `docs/DOMAIN.md` 1절이고 문제 정의 원본은 `docs/PRODUCT_PLAN.md` 1절이다. 바꾸는 절차는 ADR-058이며, `SessionStart` Hook이 세션마다 두 정의와 아래 규칙을 주입한다.
-
-1. 설계·구현·설명·문서 작업 전에 결과가 이 정의에 맞는지 먼저 판단한다. 중심은 고객과의 관계(CRM)이고 고객 서비스는 그 첫 접점이다. 상담 처리 도구나 자동 응답 도구로 설명하거나 설계하지 않는다.
-2. 사용자의 요청이나 의견이 정의와 어긋나면 진행하기 전에 정의 원문을 인용해 어디가 어긋나는지 알리고, 요청을 조정할지 정의 변경을 결정할지 묻는다.
-3. 정의는 사용자가 변경을 명시적으로 결정했을 때만 바꾼다. 결정을 ADR로 남기고 `docs/DOMAIN.md` 1절·`AGENTS.md`·`CLAUDE.md`·`scripts/product-definition.mjs`를 함께 고친다. 하나라도 다르면 `npm run docs:check`가 실패한다.
+정의 원본·판단 규칙 셋·바꾸는 절차는 위에서 불러온 `AGENTS.md` "한 줄 정의" 절에 있다(ADR-058). 여기에 다시 적지 않는다.
+매 턴 지키는 핵심 규칙은 `.claude/rules/00-core.md`(자동 적용)이고, 주제 규칙은 파일 경로·요청 단어·저장 검문으로 붙는다(ADR-059, 5절).
 
 ## 1. 세션을 시작할 때
 
-1. 이 파일과 `AGENTS.md`를 따른다.
+1. 이 파일과 `AGENTS.md`(맨 위에서 불러옴), `.claude/rules/00-core.md`를 따른다.
 2. `SessionStart` Hook이 주입한 `docs/AI_HANDOFF.md`에서 현재 단계와 다음 한 단계를 확인한다.
 3. 문맥이 보이지 않으면 `docs/AI_HANDOFF.md`를 직접 읽는다.
 4. 요청과 관련된 기준 문서의 필요한 절만 읽는다. 저장소 전체와 과거 조사 자료를 먼저 읽지 않는다.
@@ -21,7 +20,8 @@
 
 - 용어: `docs/UBIQUITOUS-LANGUAGE.md`
 - 제품·도메인: `docs/DOMAIN.md`
-- 문제 정의(고정): `docs/PRODUCT_PLAN.md` 1절. 다루는 규칙은 `AGENTS.md` 한 줄 정의 절
+- 문제 정의: `docs/PRODUCT_PLAN.md` 1절(문장은 그대로, 설계는 시스템 중심 — 결정사항 D13). 다루는 규칙은 `AGENTS.md` 한 줄 정의 절
+- 설계 작업 규칙: `.claude/rules/design-decisions.md`
 - 기획 결정(D 번호): `research/relayops-expansion/자료실/01_결정사항.md`
 - 기획·조사·설계 작업 순서: `docs/WORK_METHOD.md`
 - 스택 간 입출력: `docs/CONTRACTS.md`
@@ -35,17 +35,12 @@
 
 ## 2. 현재 집중 범위
 
-현재 우선순위는 **RelayOps MVP 1**이다. 배송·정책 안내와 출고 전 전체 주문 취소가 접수부터 해결 확인까지 동작하도록 만든다.
+지금은 **설계 단계**다(2026-10-17 전체 재설계, 10-20 MVP 재정의, 10-22 "설계의 본질은 시스템" — 결정사항 D12~D15).
 
-- AI: 문의 의도·위험 신호 제안, 상담 요약, 정책 검색·설명, 답변 초안
-- Java·RDB: Case와 상태 원장, 주문 사실·정책·권한 확인, 최종 처리 경로와 실행 통제
-- 상담사: 권한 안의 표준 거래 실행 확인과 고객 안내
-- 팀장: 정책이 허용한 예외·상담사 권한 초과 판단
-- 고객: 추가 정보 제공과 해결·미해결 확인
-
-AI 확신도와 검색 성공만으로 자동 발송하지 않는다. 사람 요청·근거 부족·낮은 확신도·오류·최신 맥락 변경이 있으면 자동 처리를 멈춘다. 부분 취소는 정책 문구와 별개로 MVP 1 Tool 범위 밖이다.
-
-MVP 2는 첫 조각(2-1 종료 상담 고객 의견 분석, ADR-051)까지 구현됐다. MVP 2-2~3 설계는 2026-10-12 확정했고(ADR-053) 구현은 단계마다 사용자 지시 뒤 시작하며, 그 밖의 Service CDP·VOC·고객 가치 범위는 사용자가 명시하지 않는 한 현재 구현에 섞지 않는다.
+- 설계 순서: ① 입장별 상황 → ② 해결 흐름 9칸 → ③ 묶기 → ④ 성과 정의 → ⑤ MVP → 그 뒤 AI·백엔드·대용량·인프라. 형식과 판정 기준은 `.claude/rules/design-decisions.md`.
+- 시범 대분류는 재구매·유지. 설계 새 판(v7 등)을 만들지 않고 결정 하나씩 기준 문서에 합친다.
+- 구현은 설계 결정과 사용자 지시 뒤에 시작한다. 이미 구현된 MVP 1 흐름과 MVP 2 첫 조각(현재 상태는 `AI_HANDOFF.md`)은 새 결정 전까지 코드에서 바꾸지 않는다.
+- 계속 유효한 안전 규칙: AI 확신도와 검색 성공만으로 자동 발송하지 않는다. 사람 요청·근거 부족·낮은 확신도·오류·최신 맥락 변경이 있으면 자동 처리를 멈춘다. 거래 상태를 바꾸는 업무는 사람 승인 아래 둔다.
 
 ## 3. 변경 원칙
 
@@ -76,13 +71,16 @@ git rev-parse --show-toplevel
 - Docker 명령이 설치되어 있어도 데몬·설정 파일·권한 문제로 테스트가 실패할 수 있다. 명령별 결과를 구분한다.
 - 명령을 실행하지 못했다면 “검증 완료”라고 쓰지 말고 미실행 사유를 남긴다.
 
-## 5. Hook의 역할
+## 5. Hook과 규칙의 역할
 
-`.claude/settings.json`의 프로젝트 Hook은 Claude Code에서만 실행된다.
+`.claude/settings.json`의 프로젝트 Hook은 Claude Code에서만 실행된다. Cowork에서는 같은 규칙을 mod(`tools/cowork-mod/relayops-rules/`)가 건다.
 
-- `SessionStart`: 시작·재개·초기화·압축·분기 후 `AI_HANDOFF.md` 문맥 주입
+- `SessionStart`: 고정 정의와 `AI_HANDOFF.md`(구현 진행 기록 절만 빼고) 주입, 규칙 주입 기록 초기화
+- `UserPromptSubmit`: 요청 단어로 주제 규칙과 `WORK_METHOD.md` 1장 관련 줄 주입(`scripts/rules-check.mjs prompt`)
+- `PreToolUse`(Write·Edit): 저장할 문서의 9칸 흐름·결정 기록·근거 경로·본문 번호 검사, 실패하면 저장을 막음
 - `PostToolUse`: Claude가 수정한 파일 경로를 `docs/AUTO_LOG.md`에 기록
 - `Stop`: 문서 최신성 구조 검사. 재호출 중에는 반복 차단하지 않음
+- 규칙 원본은 `.claude/rules/`. 고치면 `npm run rules:build`로 mod 사본을 다시 만든다(`docs:check`가 어긋남을 잡음)
 
 Hook은 문서 내용을 대신 작성하거나 전체 테스트를 대신하지 않는다. Claude Code에서 `/hooks`로 프로젝트 Hook이 인식됐는지 확인한다.
 

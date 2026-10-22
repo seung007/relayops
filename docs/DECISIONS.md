@@ -1325,3 +1325,35 @@ DOMAIN 1절·2-4·3절, `AGENTS.md`, `CLAUDE.md`, `scripts/product-definition.mj
 ### 영향
 
 정의를 바꾸려면 사용자 결정, 새 ADR, 원본·인용처·잠금 파일의 동시 수정이 모두 필요하다. MVP 1 동작과 코드 경로는 바뀌지 않는다.
+
+## ADR-059: AI 작업 규칙을 매 턴 핵심과 신호로 붙는 주제 규칙으로 나누고 프로그램으로 검사한다
+
+- 날짜: 2026-10-22
+- 상태: 채택(사용자 결정: "다 만들어", 기획 결정 D16)
+- 바꾸는 것: `CLAUDE.md`(AGENTS.md 불러오기, 2절 설계 단계, 5절), `AGENTS.md` 첫 줄과 설계 본질 한 문단, `docs/WORK_METHOD.md` 1·2·3·7장, `.claude/rules/`(신규), `.claude/agents/crm-adversary.md`(신규), `.claude/settings.json`(UserPromptSubmit·PreToolUse 추가), `scripts/rules-lib.mjs`·`scripts/rules-check.mjs`(신규), `scripts/ai-lifecycle.mjs`(세션 시작 주입에서 구현 진행 기록만 뺌), `scripts/docs-check.mjs`(규칙 확인 추가), `tools/cowork-mod/relayops-rules/`(신규)
+
+### 배경
+
+설계 대화에서 같은 실수가 반복됐다. 규칙("CRM이 본질")을 기억에 적어 두고도 예시·추천을 문의 사건에서 세 번 출발시켰고, 조사한 "결과 → 다음 상태 → 되먹임"을 틀에 쓰지 않았고, 결정 기록 틀을 내 제안에는 쓰지 않았다(`WORK_METHOD.md` 1장 13~15번). 규칙을 언제 읽을지를 AI 판단에 맡긴 것이 공통 원인이다. 한편 규칙 전부를 매 턴 넣으면 토큰이 크고, 공식 문서도 CLAUDE.md는 200줄 안을 권하며 강제는 Hook으로 하라고 한다(https://code.claude.com/docs/en/memory). 저장소 Hook은 Cowork에서 돌지 않는다.
+
+### 결정
+
+1. 층을 나눈다: 매 턴 핵심(`.claude/rules/00-core.md`, 약 40줄: 정의, 절대 하지 않을 것 5, 보내기 전 검사 5, 읽을 규칙 신호, 지도) / 주제 규칙(`design-decisions`, `research-labels`, relayops-research `book-build`) / 큰 원본은 해당 절만.
+2. 주제 규칙이 붙는 때를 AI가 정하지 않는다. 파일 경로(규칙 앞머리 `paths`), 요청 단어(`keywords`, UserPromptSubmit), 저장 검문(PreToolUse·Cowork `tool.call`), 직접 명령(Cowork `/rules`)이 정한다. 같은 규칙 전문은 15번 요청마다 또는 압축 뒤에 다시 넣는다.
+3. 설계 단어가 걸리면 `WORK_METHOD.md` 1장에서 관련 칸이 맞는 줄(최대 5줄)을 함께 넣는다(과거 실수 먼저 보기, Compound Engineering의 패턴).
+4. 프로그램 검사: 9칸 흐름(출발 칸 금지 문구·고객 상태 단어, 결과 갈래마다 다음 상태, 되먹임), 결정 기록 10칸, 근거 위치와 실제 경로, 읽는 사람용 문서의 본문 번호. 저장소에서는 실패하면 저장을 막고, Cowork에서는 저장 뒤 결과를 바로 알린다. 같은 대상의 기존 결정은 `rules-check.mjs conflicts`로 찾고 판단은 사용자가 한다.
+5. 큰 제안(틀·순서·MVP·묶기·결정·흐름)은 반론 검사관(`.claude/agents/crm-adversary.md`) 채점표로 한 번 검사한다. 지적은 제안 인용과 기준 줄 인용이 둘 다 있을 때만 인정한다.
+6. 새 장부를 만들지 않는다. 해결 기록은 `WORK_METHOD.md` 1장을 6칸(증상·시도·근본 원인·해결·재발 방지·관련)으로, 결정 기록은 7장을 10칸으로 넓힌다. 설계 새 판을 만들지 않고 결정 하나씩 기준 문서에 합친다(OpenSpec의 변경 단위 패턴).
+7. 규칙 원본은 `.claude/rules/` 하나다. Cowork mod 사본은 `npm run rules:build`로 만들고 `docs:check`가 지문으로 어긋남을 잡는다.
+8. `CLAUDE.md`는 `@AGENTS.md`를 불러오고 중복된 정의 우선 규칙을 지운다. 정의 인용 줄은 잠금 때문에 남긴다.
+
+### 기각한 안
+
+- 새 결정 폴더: 결정 장부가 셋이 된다(`WORK_METHOD.md` 1장 12번).
+- 규칙 전부를 CLAUDE.md에 넣음: 매 턴 토큰이 크고 길수록 덜 지킨다.
+- 스킬 자동 호출: 쓸지를 모델이 고르므로 같은 실수가 난다.
+- Compound Engineering·Superpowers·OpenSpec 설치: 장부가 겹치고 Cowork를 지원하지 않는다. 패턴 셋만 가져오고 Superpowers는 구현 단계에서 기능 하나로 시험한다.
+
+### 영향
+
+제품 코드·계약·데이터는 바뀌지 않는다. Claude Code 세션 시작 주입에서 `AI_HANDOFF.md`의 "구현 진행 기록" 절(날짜별 구현·시험 일지, 전체의 약 70%)이 빠진다. 현재 상태·남은 작업·다음 한 단계·확정한 구현 기준·승인 경계·기억할 결정은 그대로 들어간다(사용자 결정: 중간안, 2026-10-22). 결정 장부와 설계 문서에 새 형식(9칸 흐름, "다시 열 조건"이 있는 결정 기록)을 쓰면 검사를 통과해야 저장된다. 옛 형식 기록은 검사하지 않는다. 단어 목록은 놓친 경우가 생기면 1장에 기록하고 고친다.

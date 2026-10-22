@@ -17,6 +17,9 @@
     "test": "node --test \"test/*.test.mjs\"",
     "docs:lint": "node scripts/docs-lint.mjs",
     "docs:all": "npm run docs:check && npm run docs:lint",
+    "rules:check": "node scripts/rules-check.mjs file",
+    "rules:build": "node scripts/rules-check.mjs build-mod",
+    "rules:conflicts": "node scripts/rules-check.mjs conflicts",
     "world:reset": "node scripts/world-reset.mjs",
     "demo:up": "node scripts/demo.mjs up",
     "demo:down": "node scripts/demo.mjs down"

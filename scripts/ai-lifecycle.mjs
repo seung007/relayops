@@ -26,6 +26,13 @@ function runDocsCheck() {
   });
 }
 
+/** AI_HANDOFF.md에서 "## 구현 진행 기록" 절만 뺀다. 그 절이 없으면 전체를 돌려준다. */
+export function handoffNow(text) {
+  const t = text.replace(/\r\n/g, '\n');
+  const parts = t.split(/\n(?=## )/);
+  return parts.filter((p) => !p.startsWith('## 구현 진행 기록')).join('\n');
+}
+
 async function readStdinJson() {
   let input = '';
   for await (const chunk of process.stdin) input += chunk;
@@ -49,7 +56,8 @@ if (mode === 'saas-enter') {
   logRuntime('ai.session.started');
   const handoff = readFileSync(join(projectRoot, 'docs', 'AI_HANDOFF.md'), 'utf8');
   // 고정 정의를 인수인계보다 먼저 주입한다(ADR-058). 모든 판단은 이 정의를 기준으로 한다.
-  console.log(`${definitionBlock(projectRoot)}\n\nRelayOps 프로젝트 문맥입니다. AGENTS.md 규칙을 준수하세요.\n\n${handoff}`);
+  // 인수인계에서 "구현 진행 기록"(날짜별 구현·시험 일지)만 빼고 넣는다(ADR-059). 일지는 필요할 때 파일에서 읽는다.
+  console.log(`${definitionBlock(projectRoot)}\n\nRelayOps 프로젝트 문맥입니다. AGENTS.md 규칙을 준수하세요.\n\n${handoffNow(handoff)}\n\n(구현 진행 기록은 docs/AI_HANDOFF.md에서 필요할 때 읽음)`);
 } else if (mode === 'file-changed') {
   const input = await readStdinJson();
   const filePath = input?.tool_input?.file_path || input?.tool_input?.path || 'unknown';

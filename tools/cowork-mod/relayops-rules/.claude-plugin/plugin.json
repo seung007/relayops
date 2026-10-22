@@ -1,0 +1,9 @@
+{
+  "name": "relayops-rules",
+  "version": "0.1.0",
+  "description": "RelayOps 규칙 체계(ADR-059)를 Cowork에 건다: 매 턴 핵심 규칙, 단어로 붙는 주제 규칙, 저장 검문과 저장 뒤 검사, 답 끝 검사, 반론 검사관",
+  "author": {
+    "name": "hyun"
+  },
+  "license": "UNLICENSED"
+}
