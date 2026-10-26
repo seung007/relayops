@@ -1429,7 +1429,7 @@ LLM을 모든 일에 쓰면 비용·지연이 커요. 작은 모델부터 쓰고
 | 요청·대조 | 허용 모델 판(SHADOW·SUGGEST)이 없으면 부르지 않음. 응답의 요청 번호·모델 판(허용 목록 안)·입력 요약값·유형(27종+UNKNOWN)을 대조하고 안 맞으면 저장하지 않음. 저장 직전에 상담 행을 잠그고 원천 판이 바뀌었거나 요청 뒤 직원 확정이 생겼으면 STALE로 저장(제안으로 보이지 않음) |
 | 보기 | `GET /api/console/conversations/{id}/type-suggestion`(MANAGER, 담당 AGENT): 현재 원천 판, 현재 판의 SUGGESTED 제안(그림자는 숨김), 마지막 확정 |
 | 확정 | `POST /api/console/conversations/{id}/type-decisions` `{type, predictionId?, sourceRevision, reason?}`(MANAGER, 담당 AGENT, CSRF). 원천 판이 바뀌었으면 409 `STALE_REVISION`. 제안과 같으면 ACCEPTED, 다르면 MODIFIED, 제안 없이면 MANUAL. 처리 경로·권한·자동 발송은 바뀌지 않음 |
-| Python 호출 | 요청 쪽은 서비스와 시험용 분류기로만 확인. `f0` 설정의 AI 호출 0 조건 때문에 실제 호출 연결과 그림자 실행 작업은 검색·분석 경로를 열 때 함께 |
+| Python 호출 | 순수 `f0`·`f0,crm`에서는 부르지 않음. `crm-synthetic` 설정에서만 `LocalPythonClient`(연결 3초·응답 5초, 넘으면 기존 경로)로 `/ai/classify`를 부르고, 그림자 실행(`ShadowClassifications`: 고객 글이 있는데 현재 원천 판 예측이 없는 상담, 회사당 200건)이 하루 예약 tick과 `POST /api/console/crm/type-shadow-runs`(ADMIN)에서 돎. 모델 단계는 바꾸지 않음(2026-10-27) |
 
 ### 파인튜닝 (미룸)
 
@@ -2093,7 +2093,7 @@ teams·team_members(용량·응대 상태·마지막 배정), saved_views(검증
 | 삭제 | `DELETE /ai/policies/{organizationId}/{policyId}`로 바꿈(회사 범위). Java에서 부르는 곳은 없음 |
 | 색인 파일 | 파생 자료라 칸이 없는 옛 표는 지우고 새로 만듦(다음 동기화가 다시 채움) |
 | 응답 | 근거(evidence)에 `organizationId`를 넣지 않음(지금 계약 유지). Java 최종 검사(회사·정책 판·시행·색인 판 ACTIVE 대조)는 그대로 |
-| 남은 것 | 색인 판 교체 기록·내부 자격증명은 아래 "정책 색인 판 첫 구현". 관련성 판정, 추출·청킹 계보는 이 묶음의 다음 조각. 그 전까지 검색·초안 경로를 crm 설정에서 열지 않음 |
+| 남은 것 | 색인 판 교체 기록·내부 자격증명은 아래 "정책 색인 판 첫 구현", 관련성 판정·조각 계보·Java 최종 검사는 "정책 내용 검증 첫 구현". 초안·자동 답변 경로는 계속 crm 설정에서 열지 않음 |
 
 #### 정책 색인 판 첫 구현 (2026-10-26, 야간 위임 P4 두 번째 조각)
 
@@ -2108,6 +2108,21 @@ teams·team_members(용량·응대 상태·마지막 배정), saved_views(검증
 | 내부 자격증명 | 빌드 주소는 머리글 `X-RelayOps-Service-Token`을 `RELAYOPS_AI_INTERNAL_CREDENTIALS`(`토큰=회사,회사;…`, 토큰 16자 이상)와 고정 시간 비교. 설정 없음 503, 토큰 불일치 401, 허용 회사 아님 403. 본문의 회사 번호를 믿지 않음 |
 | 판 지정 검색 | `POST /ai/analyze`에 `indexGenerationId`(선택). 주면 그 회사의 READY 판만 검색하고, 없거나 READY가 아니면 409 `INDEX_GENERATION_UNAVAILABLE`(다른 판·옛 경로로 돌아가지 않음). 주지 않으면 옛 회사 단위 색인 |
 | 남은 것 | Java가 실제로 Python 빌드를 부르는 연결·주소, 분석 시작 때 사용 중 판 고정 전달, 옛 경로 끄기, 이전 판 정리는 검색 경로를 crm 설정에서 열 때. f0 설정의 AI 호출 0 조건은 그대로 |
+
+#### 정책 내용 검증 첫 구현 (2026-10-27, 야간 후속 지시 ④)
+
+정한 이유: 판 요약값·개수·READY는 판이 온전하다는 증거일 뿐 질문에 맞는 정책 내용이라는 증거가 아니다. 원본 → 조각 → 검색 결과의 계보, 관련성 판단·기각, Java의 원문 대조 최종 검사를 만든다. 입력 형식을 넓히거나 정확도 100%를 목표로 하지 않는다.
+
+| 항목 | 첫 구현 |
+|---|---|
+| 지원 입력 | 승인된 정책 판의 본문 텍스트(UTF-8)만. PDF·HTML·이미지 표는 지원하지 않는다고 선언(들어오면 판 빌드에 넣지 않음) |
+| 조각 | 본문을 빈 줄 기준 문단으로 나눔. 문단은 중간에서 자르지 않음(표·예외·기한이 잘린 조각을 만들지 않음). 조각마다 번호·글자 위치 `[시작, 끝)`(유니코드 글자 단위)·조각 sha256. 조각을 원문 위치로 다시 잘랐을 때 같은 글이 아니면 그 판은 FAILED(`EXTRACTION_MISMATCH`) |
+| 계보 | 검색 근거마다 판 ID·정책·정책 판·판 이름·조각 번호·위치·조각 sha256·출처(`policy://{정책}/v{판}#chunk-{번호}`) |
+| 관련성 | 판 지정 검색은 질문 낱말(2글자 이상, 최대 10개) 중 하나라도 있는 조각을 후보로 BM25 순위 상위 10개를 뽑고, 질문 낱말이 조각에 들어 있는 비율이 0.5 이상이면 관련, 아니면 기각. 기각한 조각은 근거에서 빼고 수와 이유(`LOW_TERM_COVERAGE`)만 돌려줌. 순위가 높아도(드문 낱말 하나만 겹침) 비율이 낮으면 기각 |
+| 검색 주소(Python) | `POST /ai/policy-search` `{organizationId, generationId, query, limit}`, 서비스 자격증명·허용 회사 검사(색인 판 절과 같음). 판이 없거나 READY가 아니면 409 |
+| Java 최종 검사 | `PolicyEvidenceVerifier`: 근거의 판이 그 회사의 사용 중 판인가, 정책 판이 그 판의 입력 목록에 있는가, 정책 판이 지금 승인·시행 중인가(폐기·만료·미래 시행 거절), 판 이름이 같은가, 지금 원문의 같은 위치를 잘라 sha256이 같은가(원문 revision 변경 거절). 하나라도 아니면 그 근거는 쓰지 않음 |
+| 연결 | Java → 로컬 Python 판 빌드·검색은 `crm-synthetic` 설정에서만(`LocalPythonClient`, 서비스 자격증명 `relayops.ai.service-token`). 주소: `POST /api/console/crm/policy-index/rebuild`(ADMIN, 기술 등록), `POST /api/console/crm/policy-search` `{query}`(MANAGER·AGENT, 검증을 통과한 근거만). 순수 `f0`·`f0,crm`에서는 이 주소와 호출이 없음 |
+| 남은 것 | 자동 답변·초안 경로에 이 검색을 붙이는 일, 이전 판 정리, 문서 업로드 형식 확장 |
 
 #### 고객 해결 확인·37일 결과 첫 구현 (2026-10-26, 야간 위임 P2 네 번째 조각)
 

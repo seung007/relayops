@@ -25,11 +25,14 @@ public class CrmDailyScheduler {
     private final DailyCustomerRuns runs;
     private final List<DailyCustomerRuns.Job> jobs;
     private final JdbcTemplate db;
+    private final ShadowClassifications shadow;
 
-    public CrmDailyScheduler(DailyCustomerRuns runs, List<DailyCustomerRuns.Job> jobs, JdbcTemplate db, SyntheticEnvironmentGuard guard) {
+    public CrmDailyScheduler(DailyCustomerRuns runs, List<DailyCustomerRuns.Job> jobs, JdbcTemplate db, SyntheticEnvironmentGuard guard,
+                             ShadowClassifications shadow) {
         this.runs = runs;
         this.jobs = jobs;
         this.db = db;
+        this.shadow = shadow;
     }
 
     @Scheduled(cron = "${relayops.crm.synthetic.scheduler-cron:0 10 0 * * *}", zone = "Asia/Seoul")
@@ -42,6 +45,11 @@ public class CrmDailyScheduler {
                 } catch (RuntimeException failure) {
                     log.error("daily run {} org {} failed before claim", job.key(), organization, failure);
                 }
+            }
+            try {
+                log.info("type shadow run org {} → {}", organization, shadow.runOnce(organization));
+            } catch (RuntimeException failure) {
+                log.error("type shadow run org {} failed", organization, failure);
             }
         }
     }

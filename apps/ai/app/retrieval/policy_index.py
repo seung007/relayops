@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from app.contracts.models import Evidence, PolicyDocument
+from app.retrieval.chunks import consistent, split
 
 
 LEGACY = ""
@@ -20,6 +21,23 @@ def manifest_digest(policies: list[PolicyDocument]) -> str:
         body = hashlib.sha256(policy.body.encode("utf-8")).hexdigest()
         lines.append(f"{policy.policy_id}|{policy.policy_version_id}|{policy.version}|{policy.source_ref}|{title}|{body}\n")
     return hashlib.sha256("".join(lines).encode("utf-8")).hexdigest()
+
+
+RELEVANCE_MIN_COVERAGE = 0.5
+CANDIDATES = 10
+
+
+@dataclass(frozen=True)
+class Hit:
+    """판 지정 검색의 근거 한 개(조각 계보와 관련성 판단 포함)."""
+    evidence: Evidence
+    generation_id: str
+    chunk_number: int
+    span_start: int
+    span_end: int
+    chunk_sha256: str
+    coverage: float
+    relevant: bool
 
 
 class GenerationConflict(Exception):
@@ -57,7 +75,7 @@ class PolicyIndex:
             # 회사 칸이 없는 옛 색인은 파생 자료라 지우고 새로 만든다(다음 동기화가 다시 채운다).
             # 판 칸이 없는 색인도 같은 이유로 새로 만든다.
             columns = [row["name"] for row in connection.execute("PRAGMA table_info(policy_fts)").fetchall()]
-            if columns and ("organization_id" not in columns or "generation_id" not in columns):
+            if columns and ("organization_id" not in columns or "generation_id" not in columns or "chunk_no" not in columns):
                 connection.execute("DROP TABLE policy_fts")
             connection.execute("""
                 CREATE TABLE IF NOT EXISTS policy_generations (
@@ -79,6 +97,10 @@ class PolicyIndex:
                     version UNINDEXED,
                     index_version UNINDEXED,
                     source_ref UNINDEXED,
+                    chunk_no UNINDEXED,
+                    span_start UNINDEXED,
+                    span_end UNINDEXED,
+                    chunk_sha UNINDEXED,
                     title,
                     body,
                     tokenize='unicode61'
@@ -93,8 +115,8 @@ class PolicyIndex:
                 """
                 INSERT INTO policy_fts(
                     organization_id, generation_id, policy_id, policy_version_id, version, index_version,
-                    source_ref, title, body
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    source_ref, chunk_no, span_start, span_end, chunk_sha, title, body
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, 0, 0, ?, '', ?, ?)
                 """,
                 [
                     (
@@ -105,6 +127,7 @@ class PolicyIndex:
                         policy.version,
                         index_version,
                         policy.source_ref,
+                        len(policy.body),
                         policy.title,
                         policy.body,
                     )
@@ -135,6 +158,9 @@ class PolicyIndex:
             failure = "MANIFEST_DIGEST_MISMATCH"
         elif any(not policy.body.strip() for policy in policies):
             failure = "EMPTY_DOCUMENT"
+        pieces = {p.policy_version_id: split(p.body) for p in policies}
+        if failure is None and any(not consistent(p.body, pieces[p.policy_version_id]) for p in policies):
+            failure = "EXTRACTION_MISMATCH"
         with self._connect() as connection:
             connection.execute(
                 "INSERT INTO policy_generations VALUES (?, ?, ?, 'STAGING', ?, NULL)",
@@ -144,13 +170,15 @@ class PolicyIndex:
                     """
                     INSERT INTO policy_fts(
                         organization_id, generation_id, policy_id, policy_version_id, version, index_version,
-                        source_ref, title, body
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        source_ref, chunk_no, span_start, span_end, chunk_sha, title, body
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """,
-                    [(organization_id, generation_id, p.policy_id, p.policy_version_id, p.version, generation_id, p.source_ref, p.title, p.body)
-                     for p in policies])
+                    [(organization_id, generation_id, p.policy_id, p.policy_version_id, p.version, generation_id,
+                      f"{p.source_ref}#chunk-{c.number}", c.number, c.start, c.end, c.sha256, p.title, c.text)
+                     for p in policies for c in pieces[p.policy_version_id]])
                 stored = connection.execute(
-                    "SELECT count(*) FROM policy_fts WHERE organization_id = ? AND generation_id = ?", (organization_id, generation_id)).fetchone()[0]
+                    "SELECT count(DISTINCT policy_version_id) FROM policy_fts WHERE organization_id = ? AND generation_id = ?",
+                    (organization_id, generation_id)).fetchone()[0]
                 if stored != expected_count:
                     failure = "STORED_COUNT_MISMATCH"
                     connection.execute("DELETE FROM policy_fts WHERE organization_id = ? AND generation_id = ?", (organization_id, generation_id))
@@ -170,12 +198,9 @@ class PolicyIndex:
 
     def search(self, organization_id: str, query: str, limit: int = 3, generation_id: str | None = None) -> list[Evidence]:
         """generation_id를 주면 그 회사의 READY 판만 검색한다. 없거나 READY가 아니면 GenerationUnavailable(다른 판으로 돌아가지 않음)."""
-        scope = LEGACY
         if generation_id is not None:
-            found = self.generation(organization_id, generation_id)
-            if found is None or found.status != "READY":
-                raise GenerationUnavailable(generation_id)
-            scope = generation_id
+            return [hit.evidence for hit in self.judged_search(organization_id, generation_id, query, limit)[0]]
+        scope = LEGACY
         terms = self._terms(query)
         if not terms:
             return []
@@ -184,7 +209,7 @@ class PolicyIndex:
             rows = connection.execute(
                 """
                 SELECT policy_id, policy_version_id, version, index_version,
-                       source_ref, snippet(policy_fts, 8, '', '', ' … ', 24) AS excerpt
+                       source_ref, snippet(policy_fts, 12, '', '', ' … ', 24) AS excerpt
                 FROM policy_fts
                 WHERE policy_fts MATCH ? AND organization_id = ? AND generation_id = ?
                 ORDER BY bm25(policy_fts)
@@ -203,6 +228,40 @@ class PolicyIndex:
             )
             for row in rows
         ]
+
+    def judged_search(self, organization_id: str, generation_id: str, query: str, limit: int = 3) -> tuple[list[Hit], list[Hit]]:
+        """판 지정 검색: 질문 낱말 하나라도 있는 조각을 BM25 순으로 후보 10개, 낱말 포함 비율 0.5 이상만 관련으로 돌려준다.
+        반환은 (관련 상위 limit개, 기각 후보)."""
+        found = self.generation(organization_id, generation_id)
+        if found is None or found.status != "READY":
+            raise GenerationUnavailable(generation_id)
+        terms = self._terms(query)
+        if not terms:
+            return [], []
+        expression = " OR ".join(f'"{term}"' for term in terms)
+        with self._connect() as connection:
+            rows = connection.execute(
+                """
+                SELECT policy_id, policy_version_id, version, index_version, source_ref, chunk_no, span_start, span_end, chunk_sha, body,
+                       snippet(policy_fts, 12, '', '', ' … ', 24) AS excerpt
+                FROM policy_fts
+                WHERE policy_fts MATCH ? AND organization_id = ? AND generation_id = ?
+                ORDER BY bm25(policy_fts)
+                LIMIT ?
+                """,
+                (expression, organization_id, generation_id, CANDIDATES),
+            ).fetchall()
+        relevant: list[Hit] = []
+        rejected: list[Hit] = []
+        for row in rows:
+            coverage = sum(1 for term in terms if term in row["body"]) / len(terms)
+            hit = Hit(
+                evidence=Evidence(policy_id=int(row["policy_id"]), policy_version_id=int(row["policy_version_id"]), version=row["version"],
+                                  index_version=row["index_version"], source_ref=row["source_ref"], excerpt=row["excerpt"]),
+                generation_id=generation_id, chunk_number=int(row["chunk_no"]), span_start=int(row["span_start"]), span_end=int(row["span_end"]),
+                chunk_sha256=row["chunk_sha"], coverage=round(coverage, 4), relevant=coverage >= RELEVANCE_MIN_COVERAGE)
+            (relevant if hit.relevant else rejected).append(hit)
+        return relevant[:limit], rejected
 
     @staticmethod
     def _terms(query: str) -> list[str]:

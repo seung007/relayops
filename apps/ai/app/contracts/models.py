@@ -176,6 +176,34 @@ class PolicyGenerationResponse(ContractModel):
     failure_code: str | None = None
 
 
+class PolicySearchRequest(ContractModel):
+    organization_id: str = Field(min_length=1, max_length=40)
+    generation_id: str = Field(min_length=1, max_length=80)
+    query: str = Field(min_length=1, max_length=500)
+    limit: int = Field(default=3, ge=1, le=10)
+
+
+class PolicySearchHit(ContractModel):
+    policy_id: int
+    policy_version_id: int
+    version: str
+    generation_id: str
+    source_ref: str
+    chunk_number: int
+    span_start: int
+    span_end: int
+    chunk_sha256: str
+    coverage: float
+    excerpt: str
+
+
+class PolicySearchResponse(ContractModel):
+    generation_id: str
+    evidence: list[PolicySearchHit]
+    rejected_count: int
+    rejected_reason: str | None = None
+
+
 class PolicySyncRequest(ContractModel):
     organization_id: str = Field(min_length=1, max_length=40)
     index_version: str

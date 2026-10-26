@@ -98,3 +98,41 @@ def test_analyze_with_a_generation_refuses_instead_of_falling_back(api: TestClie
     refused = api.post("/ai/analyze", json=request)
     assert refused.status_code == 409
     assert refused.json()["detail"]["error"]["code"] == "INDEX_GENERATION_UNAVAILABLE"
+
+
+def test_chunks_keep_lineage_and_never_cut_a_paragraph(tmp_path: Path) -> None:
+    from app.retrieval.chunks import consistent, split
+    body = "출고 전 주문은 취소할 수 있습니다.\n\n단, 맞춤 제작 상품은 예외입니다.\n| 구분 | 위약금 |\n| 맞춤 | 10% |\n\n\n반품은 7일 안에 신청합니다."
+    chunks = split(body)
+    assert [c.number for c in chunks] == [1, 2, 3]
+    assert all(body[c.start:c.end] == c.text for c in chunks)
+    assert "| 맞춤 | 10% |" in chunks[1].text and chunks[1].text.startswith("단,"), "예외와 표가 한 조각"
+    assert consistent(body, chunks)
+    index = PolicyIndex(str(tmp_path / "c.db"))
+    policies = [doc(1, body)]
+    built = index.build_generation("1", "g1", manifest_digest(policies), 1, policies)
+    assert built.status == "READY"
+    hits, _ = index.judged_search("1", "g1", "맞춤 제작 위약금", 3)
+    assert hits[0].chunk_number == 2 and hits[0].evidence.source_ref == "policy://1/v1#chunk-2"
+    assert body[hits[0].span_start:hits[0].span_end] == chunks[1].text and hits[0].chunk_sha256 == chunks[1].sha256
+
+
+def test_relevance_rejects_a_high_ranked_chunk_that_shares_only_one_rare_word(tmp_path: Path) -> None:
+    index = PolicyIndex(str(tmp_path / "r.db"))
+    policies = [doc(1, "출고 전 주문 취소는 위약금 없이 담당자 승인 후 진행합니다."), doc(2, "위약금 위약금 위약금 상품권 환급 기준")]
+    index.build_generation("1", "g1", manifest_digest(policies), 2, policies)
+    hits, rejected = index.judged_search("1", "g1", "출고 전 주문 취소 위약금", 3)
+    assert [h.evidence.policy_id for h in hits] == [1]
+    assert [h.evidence.policy_id for h in rejected] == [2], "드문 낱말 하나만 겹치면 기각"
+    assert rejected[0].coverage < 0.5
+
+
+def test_the_search_route_checks_company_and_generation(api: TestClient) -> None:
+    policies = [doc(1, "출고 전 주문은 담당자 승인 후 취소합니다.")]
+    api.put("/ai/policy-generations/1/g1", json=body(policies), headers=HEADERS)
+    ok = api.post("/ai/policy-search", json={"organizationId": "1", "generationId": "g1", "query": "출고 주문 취소"}, headers=HEADERS)
+    assert ok.status_code == 200, ok.text
+    assert ok.json()["evidence"][0]["chunkSha256"] and ok.json()["evidence"][0]["spanEnd"] > 0
+    assert api.post("/ai/policy-search", json={"organizationId": "2", "generationId": "g1", "query": "출고"}, headers=HEADERS).status_code == 403
+    assert api.post("/ai/policy-search", json={"organizationId": "1", "generationId": "nope", "query": "출고"}, headers=HEADERS).status_code == 409
+    assert api.post("/ai/policy-search", json={"organizationId": "1", "generationId": "g1", "query": "출고"}).status_code == 401

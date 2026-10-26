@@ -9,7 +9,8 @@ from pydantic import ValidationError
 
 from app.analysis.checks import CheckFailure
 from app.analysis.providers import build_provider
-from app.contracts import AnalyzeRequest, AnalysisResponse, PolicyGenerationRequest, PolicyGenerationResponse, PolicySyncRequest
+from app.contracts import (AnalyzeRequest, AnalysisResponse, PolicyGenerationRequest, PolicyGenerationResponse, PolicySearchHit, PolicySearchRequest,
+                           PolicySearchResponse, PolicySyncRequest)
 from app.retrieval import GenerationConflict, GenerationUnavailable, PolicyIndex
 from app.security import ServiceCaller, require_service_caller
 from app.voc import VocRequest, VocResponse, build_voc_provider
@@ -85,6 +86,24 @@ def build_policy_generation(organization_id: str, generation_id: str, request: P
         raise HTTPException(status_code=409, detail={"error": {"code": "GENERATION_DIGEST_CONFLICT"}})
     return PolicyGenerationResponse(organization_id=built.organization_id, generation_id=built.generation_id, status=built.status,
                                     document_count=built.document_count, failure_code=built.failure_code)
+
+
+@app.post("/ai/policy-search", response_model=PolicySearchResponse, response_model_by_alias=True)
+def policy_search(request: PolicySearchRequest, caller: ServiceCaller = Depends(require_service_caller),
+                  index: PolicyIndex = Depends(policy_index)) -> PolicySearchResponse:
+    """판 지정 검색과 관련성 판단(부록 B-8 "정책 내용 검증 첫 구현"). 기각한 조각은 근거에 넣지 않고 수만 알린다."""
+    if not caller.allows(request.organization_id):
+        raise HTTPException(status_code=403, detail={"error": {"code": "ORGANIZATION_NOT_ALLOWED"}})
+    try:
+        relevant, rejected = index.judged_search(request.organization_id, request.generation_id, request.query, request.limit)
+    except GenerationUnavailable:
+        raise HTTPException(status_code=409, detail={"error": {"code": "INDEX_GENERATION_UNAVAILABLE"}})
+    return PolicySearchResponse(
+        generation_id=request.generation_id,
+        evidence=[PolicySearchHit(policy_id=h.evidence.policy_id, policy_version_id=h.evidence.policy_version_id, version=h.evidence.version,
+                                  generation_id=h.generation_id, source_ref=h.evidence.source_ref, chunk_number=h.chunk_number, span_start=h.span_start,
+                                  span_end=h.span_end, chunk_sha256=h.chunk_sha256, coverage=h.coverage, excerpt=h.evidence.excerpt) for h in relevant],
+        rejected_count=len(rejected), rejected_reason="LOW_TERM_COVERAGE" if rejected else None)
 
 
 @app.delete("/ai/policies/{organization_id}/{policy_id}")
