@@ -2,16 +2,19 @@ import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { isSourceChange, parsePorcelainZ } from './docs-check-paths.mjs';
+import { DOCS_DESIGN_ALLOWED, DOCS_TOP_ALLOWED, findOldDocRefs, isSourceChange, parsePorcelainZ } from './docs-check-paths.mjs';
 import { checkDefinition } from './product-definition.mjs';
 import { verify as verifyRules } from './rules-check.mjs';
 
 const projectRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+// 판단 근거 문서(결정사항 D38)와 기록 문서.
 const requiredDocs = [
   'AGENTS.md',
-  'docs/UBIQUITOUS-LANGUAGE.md',
+  'docs/design/RelayOps_설계서.md',
+  'docs/design/재구매유지_흐름.md',
+  'research/relayops-expansion/자료실/01_결정사항.md',
   'docs/DOMAIN.md',
-  'docs/REQUIREMENTS.md',
+  'docs/PRODUCT_PLAN.md',
   'docs/AI_HANDOFF.md',
   'docs/CHANGELOG.md',
   'docs/DECISIONS.md'
@@ -38,6 +41,31 @@ requireText('AGENTS.md', ['## 작업 시작 순서', '## 변경 완료 조건'])
 errors.push(...checkDefinition(projectRoot));
 // 규칙 체계(ADR-059): 규칙 파일 형식과 Cowork mod 사본이 원본과 같은지 확인한다.
 errors.push(...verifyRules());
+
+// 옛 문서 격리(결정사항 D38): 허용 목록 밖 문서가 생기거나, 활성 문서가 옛 기준 문서를 가리키면 실패.
+const listNames = (dir) => (existsSync(join(projectRoot, dir)) ? readdirSync(join(projectRoot, dir)) : []);
+for (const name of listNames('docs')) {
+  if (!DOCS_TOP_ALLOWED.has(name)) errors.push(`옛 문서 격리: docs/${name}은 허용 목록 밖입니다. 기준 내용이면 설계서에 절로 넣고, 옛 문서면 docs/archive/옛기준/로 옮깁니다(D38).`);
+}
+for (const name of listNames('docs/design')) {
+  if (!DOCS_DESIGN_ALLOWED.has(name)) errors.push(`옛 문서 격리: docs/design/${name}은 허용 목록 밖입니다. 설계 기준은 설계서와 흐름 파일 둘뿐입니다(D38).`);
+}
+// 기록 문서(결정 장부, DECISIONS, CHANGELOG, AUTO_LOG)와 조사 원문은 옛 이름이 남아도 된다.
+const activeDocs = [
+  'AGENTS.md', 'CLAUDE.md', 'README.md',
+  ...listNames('docs').filter((n) => n.endsWith('.md') && !['DECISIONS.md', 'CHANGELOG.md', 'AUTO_LOG.md'].includes(n)).map((n) => `docs/${n}`),
+  ...listNames('docs/design').filter((n) => n.endsWith('.md')).map((n) => `docs/design/${n}`),
+  ...listNames('.claude/rules').filter((n) => n.endsWith('.md')).map((n) => `.claude/rules/${n}`),
+  ...listNames('.claude/agents').filter((n) => n.endsWith('.md')).map((n) => `.claude/agents/${n}`),
+  'apps/backend/AGENTS.md', 'apps/ai/AGENTS.md', 'apps/web/AGENTS.md',
+  'research/relayops-expansion/자료실/00_자료실_안내.md'
+];
+for (const file of activeDocs) {
+  if (!existsSync(join(projectRoot, file))) continue;
+  for (const hit of findOldDocRefs(readFileSync(join(projectRoot, file), 'utf8'))) {
+    errors.push(`옛 문서 격리: ${file}:${hit.line}이 옛 기준 문서 ${hit.name}을 가리킵니다. 설계서의 절로 바꾸거나 보관 경로(docs/archive/옛기준/)로 근거 표시만 합니다(D38).`);
+  }
+}
 
 function changedFilesFromGit() {
   try {

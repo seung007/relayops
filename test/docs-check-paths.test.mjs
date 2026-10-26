@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { isSourceChange, parsePorcelainZ } from '../scripts/docs-check-paths.mjs';
+import { findOldDocRefs, isSourceChange, parsePorcelainZ } from '../scripts/docs-check-paths.mjs';
 
 test('-z 출력의 한글·공백 경로를 그대로 읽는다', () => {
   const output = '?? docs/design/출력물 설계_초안.md\0 M scripts/docs-check.mjs\0';
@@ -52,4 +52,11 @@ test('실제 git 출력에서 한글 문서는 문서로, 소스를 문서로 �
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
+});
+
+test('옛 문서 격리: 활성 문서의 옛 기준 문서 경로는 잡고, 보관 경로 인용은 허용', () => {
+  const hits = findOldDocRefs('기준은 `docs/REQUIREMENTS.md`\n근거 `docs/archive/옛기준/CONTRACTS.md` 631행\n설계서 3부');
+  assert.deepEqual(hits, [{ line: 1, name: 'REQUIREMENTS.md' }]);
+  assert.equal(findOldDocRefs('`../PM_1-10단계_기준서.md`').length, 1);
+  assert.equal(findOldDocRefs('`docs/archive/relayops-expansion/PM_1-10단계_기준서.md`').length, 0);
 });

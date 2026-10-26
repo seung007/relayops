@@ -3,10 +3,8 @@ name: research-labels
 description: 조사·수집·대조 자료를 다룰 때 확인 표기, 출처, 원문 보존 규칙과 조사 자료 위치
 paths:
   - research/**
-  - docs/BENCHMARK-EVIDENCE.md
 cowork-paths:
   - channel-ops-ax/research/**
-  - channel-ops-ax/docs/BENCHMARK-EVIDENCE.md
   - relayops-research/원문/**
   - relayops-research/조사보고서/**
   - relayops-research/지식창고/**
@@ -49,4 +47,4 @@ keywords:
 | AI 모델 | relayops-research `원문/AI_모델/` |
 | CS·기업이 원하는 바 | relayops-research `조사보고서/` |
 | 원리·회사별 사전 | relayops-research `지식창고/` (Quarto) |
-| 벤치마킹 근거 | channel-ops-ax `docs/BENCHMARK-EVIDENCE.md`, `research/` |
+| 벤치마킹 근거 | channel-ops-ax `research/`, 설계서 부록 D(근거) |

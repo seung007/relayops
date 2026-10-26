@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // docs-lint — 문서 정합성 검사
-// 기준: docs/UBIQUITOUS-LANGUAGE.md (용어·정의 단일 소스), docs/METRICS.md 5절 (쓰면 안 되는 표현)
+// 기준: 설계서 부록 E(용어 풀이). term/* 규칙은 옛 용어 사전(docs/archive/옛기준/UBIQUITOUS-LANGUAGE.md)에서 왔고 새 기준과 맞출지 사용자 확인 대기(2026-10-26, D38)
 //       style/* — 기계가 쓴 티가 나는 한국어 문체(연결어미 쉼표 연쇄, ~을 통해, 상투어, 3항 나열, 굵은 글씨·이모지 과다). 전부 경고
 //
 // 실행:  node scripts/docs-lint.mjs
@@ -16,7 +16,6 @@ const STRICT = process.argv.includes('--warn');
 
 // 검사 대상에서 제외한다.
 // archive: 보존용 원본  research: 외부 조사 원문  outputs/.scratch: 실행 산출물  CHANGELOG: 과거 기록
-// UBIQUITOUS-LANGUAGE: 금지어를 정의하는 사전 자신
 const SKIP_DIRS = [
   'node_modules', '.git', '.scratch', 'docs/archive', 'docs/research', 'outputs', 'Claude outputs',
   '.next', '.venv', '.pytest_cache', '.playwright-cli', 'apps/ai/.venv', 'apps/ai/.pytest_cache',
@@ -24,7 +23,7 @@ const SKIP_DIRS = [
 ];
 // 이름만으로 제외하는 생성 폴더. 위치와 무관하게 건너뛴다(예: apps/web/node_modules). 2026-10-14
 const SKIP_DIR_NAMES = new Set(['node_modules', '.next', '.venv', '.pytest_cache', '__pycache__', '.gradle']);
-const SKIP_FILES = ['docs/CHANGELOG.md', 'docs/UBIQUITOUS-LANGUAGE.md', 'docs/AUTO_LOG.md'];
+const SKIP_FILES = ['docs/CHANGELOG.md', 'docs/AUTO_LOG.md'];
 
 // 외부 수집 원문(research 아래 raw/ 폴더): 원문을 고치지 않으므로 용어 규칙(term/*)만 경고로 낮춘다.
 // 숫자 주장 규칙은 그대로 둔다. 낮춘 진단도 출력하고 건수를 따로 센다. (2026-10-13)
@@ -88,7 +87,7 @@ const RULES = [
   // ── 측정하지 않은 수치 (METRICS 5절) ────────────────────────────
   { id: 'claim/unmeasured-rate', severity: 'warn',
     pattern: /(자동\s*처리율|해결률|이관율|정확도)\s*(는|은|이|가)?\s*\d+(\.\d+)?\s*%/,
-    message: '측정하지 않은 수치일 수 있다. `docs/METRICS.md` 3절에 실측이 있는지 확인',
+    message: '측정하지 않은 수치일 수 있다. 실측 기록(설계서 부록 D 근거, CHANGELOG 검증 결과)이 있는지 확인',
     allow: /METRICS|RETRIEVAL_EVALUATION|SUPPORT_ANALYSIS|채널톡|안다르|Gorgias|Zendesk|Vimeo|Best Egg|Gartner/ },
   { id: 'claim/cost-saving', severity: 'error',
     pattern: /인건비\s*.{0,6}(절감|감소)|이직률\s*(을|를)\s*(낮|줄)/,

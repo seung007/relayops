@@ -1,22 +1,24 @@
 // 규칙 체계 실행기 (ADR-059). 규칙은 .claude/rules/*.md 한 곳에 두고, 이 파일은 신호와 검사만 맡는다.
-//   prompt     UserPromptSubmit 훅: 요청 글의 단어로 주제 규칙과 WORK_METHOD 1장 관련 줄을 주입
+//   prompt     UserPromptSubmit 훅: 요청 글의 단어로 주제 규칙과 WORK_METHOD 1장 관련 줄을 주입, 교정 신호 등급과 절차를 주입,
+//              앞 요청의 교정이 실수 기록에 아직 없으면 알림
 //   pre-write  PreToolUse 훅(Write|Edit): 저장할 내용의 9칸 흐름·결정 기록·근거 경로·내부 번호 검사, 실패하면 막음
+//   pre-read   PreToolUse 훅(Read|Grep|Glob|Bash): 보관 폴더(docs/archive/)·옛 산출물·루트의 옛 Node 구현 읽기를 막음. 요청 글에 "옛 기록" 같은 말이 있으면 통과
 //   file <경로…>        같은 검사를 파일에 (Cowork에서 device 셸로 실행)
 //   conflicts <단어…>   결정 장부에서 같은 대상을 다룬 줄 찾기(보내기 전 검사 ⑤)
 //   build-mod           Cowork mod 사본(tools/cowork-mod/relayops-rules/hooks/) 다시 만들기
 //   verify              규칙 파일 형식과 mod 사본이 원본과 같은지 확인(docs:check가 부름)
 //   session-reset       SessionStart 훅: 세션별 주입 기록 초기화
-import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync, appendFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync, appendFileSync } from 'node:fs';
 import { dirname, join, relative, resolve, isAbsolute } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { checkText, findConflicts, fingerprint, matchRules, parseRule, pastMistakeRows, pathMatches } from './rules-lib.mjs';
+import { archiveDenyReason, asksArchive, checkText, feedbackGuide, feedbackSignals, findConflicts, fingerprint, isWriteCommand, matchRules, parseRule, pastMistakeRows, pathMatches } from './rules-lib.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const research = resolve(root, '..', 'relayops-research');
 const MOD_DIR = join(root, 'tools', 'cowork-mod', 'relayops-rules');
 const STATE = join(root, 'data', 'runtime', 'rules-state.json');
 const REINJECT_TURNS = 15; // 같은 규칙 전문을 다시 넣는 간격(요청 수). 압축 뒤에는 바로 다시 넣는다.
-const READER_DOCS = ['**/보고서/**', '**/조사보고서/**', 'docs/PROJECT_PROPOSAL.md'];
+const READER_DOCS = ['**/보고서/**', '**/조사보고서/**'];
 const SKIP = ['.claude/**', 'node_modules/**', 'tools/**'];
 
 const read = (p) => readFileSync(p, 'utf8');
@@ -57,12 +59,23 @@ function logRuntime(event, detail) {
   } catch { /* 기록 실패는 작업을 막지 않는다 */ }
 }
 
-/** 요청 글로 주입할 글을 만든다. state는 세션별로 마지막 주입 차례를 기억한다. */
-export function promptContext(text, rules, state, sessionId = 'default') {
+/** 요청 글로 주입할 글을 만든다. state는 세션별로 마지막 주입 차례와 기록 안 된 교정을 기억한다.
+ *  opts.now: 지금 시각(ms), opts.mistakeLogAt: WORK_METHOD.md를 마지막으로 고친 시각(ms), opts.workMethod: 그 본문. */
+export function promptContext(text, rules, state, sessionId = 'default', opts = {}) {
   const s = state[sessionId] || { turn: 0, injected: {} };
   s.turn += 1;
+  s.archiveOk = asksArchive(text);
+  const now = opts.now ?? Date.now();
+  const wm = opts.workMethod ?? workMethod();
   const hits = matchRules(text, topicRules(rules));
   const out = [];
+  // 교정 신호: 매번 넣는다(15번 간격 없음). 2등급 이상은 실수 기록이 생길 때까지 기억한다.
+  s.pending = (s.pending || []).filter((p) => !((opts.mistakeLogAt ?? 0) >= p.at));
+  const overdue = s.pending.filter((p) => p.turn < s.turn);
+  if (overdue.length) out.push(`[실수 기록 누락 — 앞 요청 ${overdue.length}건(걸린 말 ${overdue.map((p) => p.words).join(' / ')})의 교정이 docs/WORK_METHOD.md 1장에 아직 없음. 이번 답에서 먼저 기록]`);
+  const fb = feedbackSignals(text);
+  if (fb.level) out.push(feedbackGuide(fb, wm));
+  if (fb.level >= 2) s.pending = [...s.pending, { turn: s.turn, at: now, level: fb.level, words: fb.hits.map((h) => h.word).join(', ') }].slice(-10);
   const loaded = [];
   const fresh = new Set();
   for (const { rule, words } of hits) {
@@ -78,7 +91,7 @@ export function promptContext(text, rules, state, sessionId = 'default') {
   }
   // 과거 실수 줄은 설계 규칙 전문을 넣을 때 함께 넣는다(같은 줄을 매 요청 반복하지 않음).
   if (fresh.has('design-decisions')) {
-    const rows = pastMistakeRows(workMethod(), hits.flatMap((h) => h.words));
+    const rows = pastMistakeRows(wm, hits.flatMap((h) => h.words));
     if (rows) out.push(`[과거 실수 기록 — WORK_METHOD 1장 관련 줄. 같은 실수를 하지 않았는지 보내기 전에 대조]\n${rows}`);
   }
   state[sessionId] = s;
@@ -173,7 +186,9 @@ if (mode === 'session-reset') {
 } else if (mode === 'prompt') {
   const input = await stdinJson();
   const state = loadState();
-  const { text, loaded } = promptContext(input.prompt || '', loadRules(), state, input.session_id || 'default');
+  const wmPath = join(root, 'docs', 'WORK_METHOD.md');
+  const mistakeLogAt = existsSync(wmPath) ? statSync(wmPath).mtimeMs : 0;
+  const { text, loaded } = promptContext(input.prompt || '', loadRules(), state, input.session_id || 'default', { mistakeLogAt });
   saveState(state);
   if (loaded.length) logRuntime('rules.loaded', { rules: loaded });
   if (text) process.stdout.write(text);
@@ -184,6 +199,16 @@ if (mode === 'session-reset') {
   const errors = checkFile(ti.file_path, afterEdit(ti), loadRules());
   if (errors.length) {
     process.stderr.write(`[규칙 검사] 저장을 막았습니다. 고친 뒤 다시 저장하세요(기준: .claude/rules/design-decisions.md).\n${errors.map((e) => `- ${e}`).join('\n')}\n`);
+    process.exit(2);
+  }
+} else if (mode === 'pre-read') {
+  const input = await stdinJson();
+  const ti = input.tool_input || {};
+  const s = loadState()[input.session_id || 'default'] || {};
+  const reason = archiveDenyReason(JSON.stringify(ti), { asked: Boolean(s.archiveOk), write: input.tool_name === 'Bash' && isWriteCommand(ti.command) });
+  if (reason) {
+    logRuntime('archive.blocked', { tool: input.tool_name });
+    process.stderr.write(`${reason}\n`);
     process.exit(2);
   }
 } else if (mode === 'file') {

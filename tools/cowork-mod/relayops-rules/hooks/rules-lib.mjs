@@ -2,7 +2,7 @@
 // 파일 읽기·쓰기 없이 문자열만 다룬다. 파일 존재 확인은 호출하는 쪽이 exists 함수로 넘긴다.
 // 이 파일을 고치면 npm run rules:build 로 mod 사본을 다시 만든다(docs:check가 어긋남을 잡는다).
 
-export const FLOW_LABELS = ['① 고객 상태', '② 신호', '③ 판단', '④ 동작', '⑤ 기록', '⑥ 측정', '⑦ 결과 판정', '⑧ 다음 상태', '⑨ 되먹임'];
+export const FLOW_LABELS = ['① 고객 상태', '② 신호', '③ 판단', '④ 동작', '⑤ 기록', '⑥ 측정', '⑦ 결과 판정', '⑧ 단계 이동', '⑨ 기준 조정'];
 export const RECORD_LABELS = ['조건', '결정', '이유', '예외', '함께 지킬 결정', '근거', '다시 열 조건', '상태'];
 export const RECORD_EXTRA = ['기각한 안', '고칠 문서'];
 export const RECORD_STATES = ['확정', '가설', '대체됨', '충돌'];
@@ -95,7 +95,7 @@ function stripCell(s) {
   return s.replace(/^[\s|:*\-–—]+/, '').replace(/[\s|*]+$/, '').trim();
 }
 
-/** 9칸 흐름 묶음을 찾아 칸별 내용을 돌려준다. "① 고객 상태"부터 "⑨ 되먹임" 칸 끝까지가 한 묶음이다. */
+/** 9칸 흐름 묶음을 찾아 칸별 내용을 돌려준다. "- ① 고객 상태:" 또는 "| ① 고객 상태 |"로 시작하는 줄부터 "⑨ 기준 조정" 칸 끝까지가 한 묶음이다(소제목 속 글자는 흐름으로 보지 않음). */
 export function extractFlows(text) {
   const t = text.replace(/\r\n/g, '\n');
   const flows = [];
@@ -104,6 +104,8 @@ export function extractFlows(text) {
     const i = t.indexOf(FLOW_LABELS[0], from);
     if (i < 0) break;
     const lineStart = t.lastIndexOf('\n', i) + 1;
+    const head = t.slice(lineStart, t.indexOf('\n', i) < 0 ? t.length : t.indexOf('\n', i));
+    if (!/^\s*(?:[-*]|\|)\s*\**① 고객 상태\**\s*[:|]/.test(head)) { from = i + 1; continue; }
     const nine = t.indexOf(FLOW_LABELS[8], i);
     const nextFlow = t.indexOf(FLOW_LABELS[0], i + 1);
     let blockEnd;
@@ -158,11 +160,11 @@ export function checkFlows(text, { stateWords = [], forbiddenStarts = [] } = {})
     if (result && next) {
       const branches = result.split(/\s*[/·]\s*/).map((b) => b.replace(/\(.*?\)/g, '').trim()).filter(Boolean);
       const missing = branches.filter((b) => !next.includes(b));
-      if (missing.length) errors.push(`${at}: 결과 갈래 "${missing.join(', ')}"의 다음 상태가 ⑧ 칸에 없음`);
-      if (!next.includes('→')) errors.push(`${at}: ⑧ 칸에 "갈래 → 다음 상태·다음 흐름" 표시(→)가 없음`);
+      if (missing.length) errors.push(`${at}: 결과 갈래 "${missing.join(', ')}"의 단계 이동이 ⑧ 칸에 없음`);
+      if (!next.includes('→')) errors.push(`${at}: ⑧ 칸에 "갈래 → 옮겨 갈 단계 → 이어지는 흐름" 표시(→)가 없음`);
     }
     const fb = cells[FLOW_LABELS[8]];
-    if (fb && /^없음/.test(fb)) errors.push(`${at}: ⑨ 되먹임이 "없음". 결과가 바꾸는 규칙·기준값·세그먼트 조건을 씀`);
+    if (fb && /^없음/.test(fb)) errors.push(`${at}: ⑨ 기준 조정이 "없음". 결과가 바꾸는 문구·혜택·일수·흐름 중 무엇을 어느 층에서 조정하는지 씀`);
   }
   return errors;
 }
@@ -266,4 +268,96 @@ export function fingerprint(parts) {
   // 줄바꿈(CRLF·LF)은 지문에 넣지 않는다. Windows 체크아웃에서도 같은 값이 나오게.
   for (const ch of parts.map((p) => p.replace(/\r\n/g, '\n')).join('\u0001')) { h ^= ch.codePointAt(0); h = Math.imul(h, 0x01000193) >>> 0; }
   return h.toString(16).padStart(8, '0');
+}
+
+// ── 옛 자료 읽기 막기 (사용자 결정 2026-10-22, 2026-10-26 결정사항 D38로 넓힘) ──
+// docs/archive/(옛 기준 문서), Claude outputs/(옛 산출물), 루트의 옛 Node 구현(src/, public/, server.mjs)은 판단 근거가 아니다.
+// 요청 글에 아래 말이 있을 때만 읽는다. apps/*/src 같은 지금 코드는 막지 않는다(루트 바로 아래 src/만).
+const ARCHIVE_PATH = /docs[\\/]+archive(?:[\\/]|\b)|Claude outputs|(?:^|[\s"'`=(:]|channel-ops-ax[\\/]+|relayops[\\/]+)(?:\.[\\/])?(?:src|public)[\\/]|(?:^|[\s"'`=(:]|channel-ops-ax[\\/]+|relayops[\\/]+)(?:\.[\\/])?server\.mjs\b/;
+const ARCHIVE_ASK = /옛\s?(?:기록|문서|전제|구현|코드|산출물)|보관\s?(?:문서|폴더)|왜\s?바꿨|예전\s?(?:문서|기록|결정)|docs\/archive/;
+const WRITE_CMD = /(?:^|[\s;&|(])(?:sed\s+-i|perl\s+-i|tee|mv|mkdir)\b|(?<![0-9&>])>>?\s*["']?(?!\/dev\/null)[^\s"'|;&]+/;
+
+/** 요청 글이 보관 문서를 읽어 달라는 뜻인가. */
+export function asksArchive(text) {
+  return ARCHIVE_ASK.test(String(text ?? ''));
+}
+
+/** 도구 입력(경로·명령·검색어)이 보관 폴더를 가리키나. */
+export function touchesArchive(text) {
+  return ARCHIVE_PATH.test(String(text ?? ''));
+}
+
+/** 셸 명령이 쓰기(옮기기·고치기)인가. 보관 폴더로 옮기는 일은 막지 않는다. */
+export function isWriteCommand(cmd) {
+  return WRITE_CMD.test(String(cmd ?? ''));
+}
+
+/** 전체 검색(grep -r)이 보관 폴더를 건너뛰게 명령을 고친다. 보관 문서를 요청했으면 그대로 둔다. */
+export function excludeArchiveFromGrep(cmd) {
+  const s = String(cmd ?? '');
+  if (/--exclude-dir=archive/.test(s)) return s;
+  return s.replace(/\bgrep(\s+)(-[A-Za-z]*[rR][A-Za-z]*)/g, 'grep$1--exclude-dir=archive $2');
+}
+
+/** 보관 폴더 읽기를 막을지. 막으면 이유 글, 아니면 ''. */
+export function archiveDenyReason(toolText, { asked = false, write = false } = {}) {
+  if (asked || write || !touchesArchive(toolText)) return '';
+  return '[보관 문서] docs/archive/(옛 기준 문서), Claude outputs/(옛 산출물), 루트의 src/·public/·server.mjs(옛 Node 구현)는 판단 근거가 아니라 기본으로 읽지 않음(결정사항 D38). 지금 기준은 docs/design/RelayOps_설계서.md, docs/design/재구매유지_흐름.md, research/relayops-expansion/자료실/01_결정사항.md. 지금 코드는 apps/ 아래. 사용자가 "옛 기록"·"왜 바꿨나"처럼 물을 때만 읽음.';
+}
+
+// ── 교정 신호 (WORK_METHOD 1장 16번). 사용자가 의문·교정을 말할 때 쓰는 말을 등급으로 나눈다.
+// 등급: 1 확인·의심(답 먼저, 근거, 안 된 것) · 2 교정(실수 기록 자동) · 3 반복·이미 정한 것(기록 + 왜 기존 장치가 못 막았나 + 장치 보강안).
+// 단어는 실제 사용자 말 34개와 오탐 확인용 합성 말 11개로 정함(test/fixtures/feedback-signals.json). 놓친 말이 나오면 그 말을 fixtures에 더하고 여기를 고친다.
+export const FEEDBACK_SIGNALS = [
+  { kind: '부정', level: 2, re: /^\s*(아니|아닌데|그게 아니)|그게 아니라|그런 뜻이 아니/u },
+  { kind: '의도 바로잡기', level: 2, re: /내 (질문의 |말의 )?(의도|뜻)는|내 말은|(라는|다는|란) 말이잖아/u },
+  { kind: '다시 시킴', level: 2, re: /다시(?!\s?열\s?조건)\s?[^.?!,\n]{0,15}?(해|해줘|하자|판단|정리|써|짜|봐|확인|보고)(?![가-힣])/u },
+  { kind: '반문', level: 2, re: /(없는데|아닌데|다른데|않은데|안\s?되는데)\s*\?|차이(점)?이 없/u },
+  { kind: '당연한 기대', level: 2, re: /(해\s?줘야지|놓아야지|놔야지|줘야지)|당연히[^.?!]{0,30}(야지|해야|돼야)/u },
+  { kind: '내 항목 반박', level: 2, re: /^\s*(근데|그런데)\s*\d+\s?번/u },
+  { kind: '모호·이해 안 됨', level: 2, re: /모호|애매|뭔 말|무슨 말|무슨 뜻|이해(가 안|되게|하기 쉽게)|쉽게 설명|자연어로/u },
+  { kind: '빠진 주어·대상', level: 2, re: /(누가|누구|어디서|무엇을|뭘)\s*\?/u },
+  { kind: '빠진 것', level: 2, re: /왜[^?]{0,40}(없는|없어|안\s?했|안 넣|빠졌|빠진)|(했을|있을|됐을) 텐데|(으면|면) 되잖|되잫아|되잖아/u },
+  { kind: '내 말 인용', level: 2, re: /"[^"]{1,20}"\s*(이|이라는|라는)?\s*(말|게|건|부분)/u },
+  { kind: '전제 바로잡기', level: 2, re: /내가 직접 (만드|하)는 건 없|그건 내가 (한|정한) 게 아니/u },
+  { kind: '할 수 있는 일 넘김', level: 2, re: /할 수 있(는 ?거)?잖아|(너가|네가|니가)[^.?!\n]{0,20}(하면 되잖|하면 되는)|내가 (직접 )?해야 (돼|해|하)\s*\?/u },
+  { kind: '질 낮음', level: 2, re: /개판|대충|엉망|생각을 안\s?하고 있는|제대로 (안|못)\s?하/u },
+  { kind: '끊음', level: 2, re: /\[Request interrupted by user\]/u },
+  { kind: '이미 말함·만듦', level: 3, re: /(했|만들었|정했|말했|얘기했|이야기했)(었)?잖아|예전에도|전에도 (말|이야기|얘기)|이미 (말|정했|만들)/u },
+  { kind: '알고 있지', level: 3, re: /(알고 있지|너도 알지|알지\s*\?|알잖아)/u },
+  { kind: '반복 지적', level: 3, re: /계속\s?(생각을 안|안\s?하|못\s?하|병목|틀|빠)|아까도|또\s?(같은|빠|안\s|그러|이러)|매번 (이러|그러|빠)|일일이/u },
+  { kind: '내가 병목을 만듦', level: 3, re: /병목(현상)?을?\s?(발생|일으|만들)/u },
+  { kind: '다 됐나', level: 1, re: /(됐어|된 거야|된거야|되는 ?건가|되는 ?거야|정해졌어|끝났어|완성(이)?\s?됐|마무리(가)?\s?(됐|되는))\s*\??/u },
+  { kind: '멈춤·지금 뭐 함', level: 1, re: /^\s*잠깐|뭐 (하고|진행하고) 있|하기 전에/u },
+  { kind: '목적 확인', level: 1, re: /목적이 (뭐|무엇)|왜 (하는|해야) ?(거|건)/u },
+  { kind: '가정 확인', level: 1, re: /(가능한|맞는|되는) ?거(잖아|야)\s*\?|맞아\s*\?|확실해\s*\?/u },
+  { kind: '걱정', level: 1, re: /걱정|변질/u }
+];
+const FEEDBACK_STRESS = /진짜|절대|무조건|정말 중요|이거 중요/u;
+
+/** 요청 글의 교정 신호. 2등급 신호에 강조 말(진짜·절대·무조건)이 붙으면 3등급으로 올린다. */
+export function feedbackSignals(text) {
+  const hits = FEEDBACK_SIGNALS.filter((s) => s.re.test(text)).map((s) => ({ kind: s.kind, level: s.level, word: text.match(s.re)[0].trim().slice(0, 30) }));
+  let level = hits.reduce((m, h) => Math.max(m, h.level), 0);
+  const stress = FEEDBACK_STRESS.test(text);
+  if (stress && level === 2) level = 3;
+  return { level, stress, hits };
+}
+
+const FEEDBACK_STEPS = {
+  1: '확인·의심. 답 첫 줄에 예/아니요. 근거(파일 경로, 실제로 돌린 검사)를 붙이고 안 된 것을 목록으로. 앞서 "다 됐다"처럼 말했는데 아니면 2등급으로 올려 처리',
+  2: '교정. ① 사용자가 바란 것을 한 줄로 다시 적음 ② 내가 어디서 어긋났는지 한 줄 ③ 이번 답 안에서 docs/WORK_METHOD.md 1장에 6칸 행 추가(승인 없이, 관련 칸에 "교정") ④ 고친 결과. 규칙·검사기 변경은 작업 끝에 묶어 한 번에 승인 요청',
+  3: '반복·이미 정한 것. 2등급 전부 + 1장에서 같은 유형 행을 찾아 그 장치가 왜 못 막았는지 한 줄 + 장치 보강안을 작업 끝 승인 묶음에 반드시 넣음'
+};
+
+/** 모델에게 붙일 안내. 신호가 없으면 빈 글. */
+export function feedbackGuide(fb, workMethodMd = '') {
+  if (!fb.level) return '';
+  const words = fb.hits.map((h) => `${h.kind}: ${h.word}`).join(' / ');
+  const out = [`[교정 신호 ${fb.level}등급 — 걸린 말 ${words}${fb.stress ? ' / 강조' : ''}]\n${FEEDBACK_STEPS[fb.level]}`];
+  if (fb.level === 3 && workMethodMd) {
+    const rows = pastMistakeRows(workMethodMd, ['교정', '반복', ...fb.hits.map((h) => h.kind)], 3);
+    if (rows) out.push(`[같은 유형일 수 있는 과거 실수 — 왜 못 막았는지 대조]\n${rows}`);
+  }
+  return out.join('\n\n');
 }

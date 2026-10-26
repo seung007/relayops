@@ -1,7 +1,7 @@
 // RelayOps 규칙 체계 Cowork mod (ADR-059). 규칙 원본은 저장소 .claude/rules/, 이 폴더의 rules-*.mjs는 생성 사본.
 import type { Register } from 'claude-code'
 import { DATA } from './rules-data.mjs'
-import { checkText, findBodyIds, globToRegExp, matchRules, pastMistakeRows } from './rules-lib.mjs'
+import { archiveDenyReason, asksArchive, checkText, excludeArchiveFromGrep, feedbackGuide, feedbackSignals, findBodyIds, globToRegExp, isWriteCommand, matchRules, pastMistakeRows } from './rules-lib.mjs'
 
 type Rule = { name: string; description: string; keywords: string[]; paths: string[]; body: string }
 
@@ -16,7 +16,9 @@ const COMMIT = 'mcp__remote-devices__device_commit_files'
 let turn = 0
 let correctedAt = -1
 let sent: string[] = []
+let archiveOk = false // 이번 요청 글이 보관 문서(docs/archive/)를 읽어 달라는 뜻인가
 const injectedAt: Record<string, number> = {}
+let pendingFeedback: { turn: number; words: string }[] = [] // 실수 기록(WORK_METHOD 1장)에 아직 안 남긴 교정
 
 const inWindow = (name: string) => injectedAt[name] !== undefined && turn - injectedAt[name] < REINJECT
 const ruleText = (r: Rule) => `[규칙: ${r.name}]\n${r.body}`
@@ -88,10 +90,21 @@ export const register: Register = (on) => {
   // 단어 주입: 모델만 보는 문맥으로 붙인다.
   on('prompt.submit', async ($, e, next) => {
     if (e.command) return next(e)
-    if (e.origin?.kind !== 'plugin') turn += 1
+    if (e.origin?.kind !== 'plugin') {
+      turn += 1
+      archiveOk = asksArchive(e.text)
+    }
     sent = []
     const hits = matchRules(e.text, RULES)
     const ctx: string[] = []
+    // 교정 신호: 사용자가 보낸 글에만 본다(답 끝 검사가 보낸 글은 제외). 매번 넣고, 2등급 이상은 실수 기록을 고칠 때까지 기억한다.
+    if (e.origin?.kind !== 'plugin') {
+      const overdue = pendingFeedback.filter((p) => p.turn < turn)
+      if (overdue.length) ctx.push(`[실수 기록 누락 — 앞 요청 ${overdue.length}건(걸린 말 ${overdue.map((p) => p.words).join(' / ')})의 교정이 docs/WORK_METHOD.md 1장에 아직 없음. 이번 답에서 먼저 기록]`)
+      const fb = feedbackSignals(e.text)
+      if (fb.level) ctx.push(feedbackGuide(fb, DATA.workMethod))
+      if (fb.level >= 2) pendingFeedback = [...pendingFeedback, { turn, words: fb.hits.map((h: { word: string }) => h.word).join(', ') }].slice(-10)
+    }
     let freshDesign = false
     for (const { rule, words } of hits) {
       if (!inWindow(rule.name)) {
@@ -124,8 +137,18 @@ export const register: Register = (on) => {
       sent.push(String((e as Record<string, unknown>).message ?? ''))
       return next(e)
     }
+    // 보관 폴더 읽기 막기: 요청 글에 "옛 기록"·"왜 바꿨나" 같은 말이 없으면 docs/archive/를 읽지 않고, 전체 검색도 건너뛰게 한다.
+    const cmd = e.tool === BASH ? String((e as Record<string, unknown>).command ?? '') : ''
+    if (cmd) {
+      const reason = archiveDenyReason(cmd, { asked: archiveOk, write: isWriteCommand(cmd) })
+      if (reason) return { deny: reason }
+    }
     const targets = writeTargets(e as Record<string, unknown>)
-    if (!targets.length) return next(e)
+    if (targets.includes('channel-ops-ax/docs/WORK_METHOD.md')) pendingFeedback = []
+    if (!targets.length) {
+      const fixed = cmd && !archiveOk ? excludeArchiveFromGrep(cmd) : cmd
+      return fixed !== cmd ? next({ ...e, command: fixed } as typeof e) : next(e)
+    }
     const missing = RULES.filter((r) => targets.some((t) => matchesRule(t, r)) && !inWindow(r.name))
     if (missing.length) {
       for (const r of missing) injectedAt[r.name] = turn
@@ -137,8 +160,9 @@ export const register: Register = (on) => {
     const ran = await next(e)
     if (ran.deny !== undefined || (ran as { isError?: boolean }).isError) return ran
     const rels = targets.map((t) => (t.startsWith('channel-ops-ax/') ? t.slice('channel-ops-ax/'.length) : `../${t}`))
+    // 명령 글 안에 이름만 나온 문서는 건너뛰고, 실제로 있는 파일만 검사한다.
     const quoted = rels.map((p) => `"${p.replace(/"/g, '\\"')}"`).join(' ')
-    const check = await $.tool.call({ tool: BASH, command: `cd "$HOME/mnt/channel-ops-ax" && test -f scripts/rules-check.mjs && node scripts/rules-check.mjs file ${quoted}` })
+    const check = await $.tool.call({ tool: BASH, command: `cd "$HOME/mnt/channel-ops-ax" && test -f scripts/rules-check.mjs && for f in ${quoted}; do [ -f "$f" ] && node scripts/rules-check.mjs file "$f"; done; true` })
     const out = String((check as { text?: string }).text ?? '')
     if (!out.includes('[규칙 검사]') || !/\n- /.test(out)) return ran
     return { ...ran, context: [...(ran.context ?? []), `${out}\n위 문제를 고쳐 다시 저장하기 전에는 완료라고 보고하지 않음.`] }
