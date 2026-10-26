@@ -27,7 +27,7 @@ import java.util.Optional;
 /**
  * F0 직원 인증 주소 5개(설계서 부록 B-8, F0 준비 문서 3-2절). f0 설정에서만 열린다.
  * 회사·직원·역할은 서버 세션과 지금 소속 행으로만 정한다. 머리글(X-Organization-Id·X-Actor-Id)과 본문의 신원·역할은 읽지 않는다.
- * 변경 요청의 검사 순서: CSRF(보안 필터) → 실패 제한 → 인증 → 소속(F0 준비 문서 3-6절).
+ * 변경 요청의 검사 순서: CSRF(보안 필터) → 실패 제한(예약) → 인증 → 실패 제한(확정) → 소속(F0 준비 문서 3-6절).
  * F0에서는 업무 기능을 하나도 켜지 않으므로 허용 기능(capabilities)은 언제나 빈 목록이다.
  */
 @RestController
@@ -81,30 +81,41 @@ public class AuthController {
         String accountKey = recorder.accountKey(email);
         String ipKey = recorder.ipKey(request.getRemoteAddr());
 
-        AuthRecorder.Limit limit = recorder.limit(accountKey, ipKey);
-        if (limit.limited()) {
-            recorder.event("LOGIN_RATE_LIMITED", null, null, accountKey, ipKey, "RATE_LIMITED", requestId);
+        // 실패 제한: 비밀번호 확인 전에 계정·IP 자리를 예약하고, 확인 뒤 예약 행만 결과로 확정한다(F0 인수 보강, 설계서 부록 B-4).
+        AuthRecorder.Gate gate = recorder.reserve(accountKey, ipKey);
+        if (gate.verdict() != AuthRecorder.Verdict.RESERVED) {
+            // LIMITED: 확정 실패가 한도(15분 제한). BUSY: 예약이 한도를 채워 짧게 다시 판정해도 자리가 없음(실패로 기록하지 않음).
+            String reason = gate.verdict() == AuthRecorder.Verdict.LIMITED ? "RATE_LIMITED" : "RESERVATIONS_FULL";
+            recorder.event("LOGIN_RATE_LIMITED", null, null, accountKey, ipKey, reason, requestId);
             return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
-                    .header(HttpHeaders.RETRY_AFTER, Long.toString(limit.retryAfterSeconds()))
+                    .header(HttpHeaders.RETRY_AFTER, Long.toString(gate.retryAfterSeconds()))
                     .body(ApiErrors.body(request, "LOGIN_RATE_LIMITED", "로그인 시도가 많아 잠시 뒤에 다시 시도해 주세요."));
         }
 
-        Optional<StaffDirectory.Staff> found = email.isEmpty() ? Optional.empty() : directory.byEmail(email);
+        Optional<StaffDirectory.Staff> found;
         boolean matches = false;
-        if (found.isPresent() && found.get().passwordHash() != null) {
-            matches = passwords.matches(password, found.get().passwordHash());
-        } else {
-            passwords.matches(password, dummyHash);
+        boolean settled = false;
+        try {
+            found = email.isEmpty() ? Optional.empty() : directory.byEmail(email);
+            if (found.isPresent() && found.get().passwordHash() != null) {
+                matches = passwords.matches(password, found.get().passwordHash());
+            } else {
+                passwords.matches(password, dummyHash);
+            }
+            boolean succeeded = matches && found.get().enabled();
+            recorder.settle(gate, succeeded ? AuthRecorder.Outcome.SUCCEEDED : AuthRecorder.Outcome.FAILED);
+            settled = true;
+        } finally {
+            // 확인 도중 예외로 결론이 나지 않으면 중단으로 확정한다. 서버가 죽은 경우는 예약 만료가 처리한다.
+            if (!settled) recorder.settle(gate, AuthRecorder.Outcome.ABANDONED);
         }
         if (!matches || !found.get().enabled()) {
-            recorder.attempt(accountKey, ipKey, false);
             recorder.event("LOGIN_FAILED", found.map(StaffDirectory.Staff::id).orElse(null), null, accountKey, ipKey,
                     found.isPresent() && !found.get().enabled() && matches ? "USER_DISABLED" : "INVALID_CREDENTIALS", requestId);
             return error(request, HttpStatus.UNAUTHORIZED, "INVALID_CREDENTIALS", "이메일 또는 비밀번호가 맞지 않습니다.");
         }
 
         StaffDirectory.Staff staff = found.get();
-        recorder.attempt(accountKey, ipKey, true);
         sessions.signIn(request, staff.id());
         // 로그인 전 CSRF 토큰은 로그인 뒤에 쓸 수 없다. 로그인 뒤 GET /auth/csrf로 새 토큰을 받는다(F0 준비 문서 3-6절).
         csrfTokens.saveToken(null, request, response);

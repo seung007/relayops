@@ -112,4 +112,34 @@ class LoginLimitBehaviorTest {
         db.update("UPDATE login_attempts SET attempted_at = clock_timestamp() - interval '15 minutes 1 second'");
         assertThat(attempt(MARKETER, PASSWORD).status()).as("마지막 실패 + 15분 직후").isEqualTo(200);
     }
+
+    // ── 아래는 보강(V27 예약 → 확정) 뒤 규칙 ──
+
+    @Test
+    void expiredReservationsAreNotCountedButLiveOnesAre() {
+        String account = recorder.accountKey(AGENT);
+        for (int i = 0; i < LIMIT_N; i++) {
+            db.update("INSERT INTO login_attempts(scope, key_hash, status, expires_at) VALUES ('ACCOUNT', ?, 'PENDING', clock_timestamp() + interval '1 minute')",
+                    account);
+        }
+        HttpProbe.Reply busy = attempt(AGENT, PASSWORD);
+        assertThat(busy.status()).as("만료 전 예약이 한도를 채움").isEqualTo(429);
+        assertThat(Long.parseLong(busy.header("Retry-After"))).isBetween(1L, 2L);
+        assertThat(db.queryForObject("SELECT count(*) FROM login_attempts WHERE status='FAILED'", Integer.class)).as("짧은 거절은 실패 아님").isZero();
+        assertThat(db.queryForObject("SELECT reason FROM auth_events WHERE event_type='LOGIN_RATE_LIMITED' ORDER BY id DESC LIMIT 1", String.class))
+                .isEqualTo("RESERVATIONS_FULL");
+
+        db.update("UPDATE login_attempts SET expires_at = clock_timestamp() - interval '1 second' WHERE status='PENDING'");
+        assertThat(attempt(AGENT, PASSWORD).status()).as("만료된 예약은 세지 않음").isEqualTo(200);
+    }
+
+    @Test
+    void aReservationIsSettledOnceEvenAfterItExpired() {
+        AuthRecorder.Gate gate = recorder.reserve(recorder.accountKey(OWNER), recorder.ipKey("198.51.100.7"));
+        assertThat(gate.verdict()).isEqualTo(AuthRecorder.Verdict.RESERVED);
+        db.update("UPDATE login_attempts SET expires_at = clock_timestamp() - interval '1 second' WHERE status='PENDING'");
+        assertThat(recorder.settle(gate, AuthRecorder.Outcome.FAILED)).as("만료 뒤 끝난 확인도 PENDING이면 확정").isEqualTo(2);
+        assertThat(recorder.settle(gate, AuthRecorder.Outcome.SUCCEEDED)).as("이미 확정된 예약은 다시 확정하지 않음").isZero();
+        assertThat(db.queryForList("SELECT status FROM login_attempts ORDER BY id", String.class)).containsExactly("FAILED", "FAILED");
+    }
 }
