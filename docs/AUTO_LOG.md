@@ -58,3 +58,14 @@
 - 2026-10-26T09:44:55.295Z · changed · `apps/backend/src/main/java/com/relayops/security/F0SecurityConfig.java`
 - 2026-10-26T09:45:02.941Z · changed · `apps/backend/src/main/java/com/relayops/security/AiCallGate.java`
 - 2026-10-26T09:47:30.094Z · changed · `apps/backend/src/test/java/com/relayops/security/AuthF0IntegrationTest.java`
+- 2026-10-26T09:49:06.897Z · changed · `apps/backend/src/test/java/com/relayops/security/F0ProfileAccessTest.java`
+- 2026-10-26T09:49:10.465Z · changed · `apps/backend/src/test/java/com/relayops/security/F0ProfileAccessTest.java`
+- 2026-10-26T09:50:04.096Z · changed · `apps/backend/src/test/java/com/relayops/security/F0BackgroundJobsTest.java`
+- 2026-10-26T09:54:05.786Z · changed · `docs/design/RelayOps_설계서.md`
+- 2026-10-26T09:54:13.707Z · changed · `docs/design/RelayOps_설계서.md`
+- 2026-10-26T09:54:15.464Z · changed · `docs/design/RelayOps_설계서.md`
+- 2026-10-26T09:54:16.721Z · changed · `docs/design/RelayOps_설계서.md`
+- 2026-10-26T09:54:25.536Z · changed · `docs/design/RelayOps_설계서.md`
+- 2026-10-26T09:54:30.433Z · changed · `docs/design/RelayOps_설계서.md`
+- 2026-10-26T09:54:32.861Z · changed · `docs/design/RelayOps_설계서.md`
+- 2026-10-26T09:54:37.211Z · changed · `docs/design/RelayOps_설계서.md`

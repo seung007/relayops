@@ -1,0 +1,18 @@
+# F0 검증 설정(spring.profiles.active=f0). 직원 로그인·회사 선택·본인 정보·로그아웃과 상태 확인 주소만 연다(F0 준비 문서 3-3절).
+# 아래 세 값은 설명용으로 적어 둔다. 실제 차단은 프로필 조건(@Profile("!f0"))과 AI 호출 차단(AiCallGate)이 보장하므로
+# 환경 변수·실행 인자로 true를 넣어도 f0에서는 작업자 빈이 생기지 않고 AI 호출이 나가지 않는다(3-5절).
+relayops:
+  commerce:
+    worker-enabled: false
+  closure:
+    worker-enabled: false
+  ai:
+    enabled: false
+  auth:
+    idle-timeout: PT30M
+    absolute-timeout: PT8H
+    # 이메일·IP 해시용 서버 비밀 키. 검증 환경 밖에서는 반드시 환경 변수로 바꾼다.
+    key-hash-secret: ${RELAYOPS_AUTH_KEY_HASH_SECRET:f0-local-only-key-hash-secret}
+  f0:
+    # 합성 시드 직원(@f0.relayops.test)의 공통 초기 비밀번호. 검증 전용 값이며 실제 계정에 쓰지 않는다.
+    seed-password: ${RELAYOPS_F0_SEED_PASSWORD:f0-synthetic-Passw0rd!}
