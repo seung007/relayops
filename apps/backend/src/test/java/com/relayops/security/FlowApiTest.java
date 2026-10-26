@@ -147,5 +147,21 @@ class FlowApiTest {
         assertThat(rates.get(0).get("step").asInt()).isEqualTo(1);
         assertThat(rates.get(0).get("acceptedCustomers").asInt()).isEqualTo(3);
         assertThat(rates.get(0).get("inquiredCustomers").asInt()).isEqualTo(1);
+
+        HttpProbe.Reply timeline = as(OWNER).http().get("/api/console/customers/" + c + "/timeline?limit=50");
+        assertThat(timeline.status()).as(timeline.body()).isEqualTo(200);
+        System.out.println("[P3-TIMELINE] " + timeline.body());
+        java.util.List<String> types = new java.util.ArrayList<>();
+        timeline.json().get("items").forEach(item -> types.add(item.get("type").asText()));
+        assertThat(types).containsSubsequence("CONVERSATION_LINKED_TO_MESSAGE", "MESSAGE_SENT");
+        timeline.json().get("items").forEach(item -> {
+            if (item.get("type").asText().equals("CONVERSATION_LINKED_TO_MESSAGE")) {
+                assertThat(item.get("conversationId").asText()).isEqualTo(Long.toString(ids[1]));
+                assertThat(item.get("messageStep").asInt()).isEqualTo(1);
+                assertThat(item.get("status").asText()).isEqualTo("STAFF_CONFIRMED");
+            }
+        });
+        assertThat(timeline.body()).as("문구 원문·링크·배정군은 넣지 않음").doesNotContain("rendered").doesNotContain("TREATMENT").doesNotContain("http");
+        assertThat(as(OWNER).http().get("/api/console/customers/" + c + "/timeline?eventTypes=MESSAGE_SENT").json().get("items").size()).isEqualTo(1);
     }
 }

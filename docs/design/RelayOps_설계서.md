@@ -1939,7 +1939,7 @@ teams·team_members(용량·응대 상태·마지막 배정), saved_views(검증
 | 고객 종류 | 유효 주문이 없고 연결된 원천 고객 기록이 모두 CONTACT면 상태표에 넣지 않고 `stage = null`, `reasonCode = CONTACT_NOT_IDENTIFIED`. 그 밖의 주문 없는 고객은 가입만 |
 | `/me` 허용 기능 | `crm`을 켰을 때 역할에 따라 `CUSTOMER_STATE_READ`(OWNER·ADMIN·MANAGER·MARKETER·AGENT) |
 | 기록 | 읽기라 판단 설명 기록·감사 기록을 남기지 않음. 판단 설명 기록은 상태 실행이 만든 결과에 남김(다음 단계) |
-| 타임라인 | `GET /api/console/customers/{id}/timeline?cursor&limit&eventTypes`. 신원·역할·범위 판정은 상태 조회와 같음(허용 기능 `CUSTOMER_TIMELINE_READ`). 사건 종류: `ORDER_PLACED`(주문 ID·주문 상태·유효 주문 여부), `ORDER_CANCELED`, `RETURN_REQUESTED`, `RETURN_REFUNDED`, `CONVERSATION_STATUS_CHANGED`(상담 ID·바뀐 상태, 사유 문장 없음), `SATISFACTION_SUBMITTED`(점수는 OWNER·ADMIN·MANAGER·AGENT만, 의견 문장 없음). 금액·상담 제목·원문·고객 가치는 넣지 않음(업무 금액 투영은 금액이 필요한 업무 화면에서 따로). 정렬은 발생 시각·종류·원천 ID 내림차순, `limit` 기본 50·최대 100, `nextCursor`는 마지막 항목의 세 값을 담은 불투명 문자열, `asOfAt`은 조회 시각. 알 수 없는 종류·잘못된 cursor는 400 `INVALID_REQUEST` |
+| 타임라인 | `GET /api/console/customers/{id}/timeline?cursor&limit&eventTypes`. 신원·역할·범위 판정은 상태 조회와 같음(허용 기능 `CUSTOMER_TIMELINE_READ`). 사건 종류: `ORDER_PLACED`(주문 ID·주문 상태·유효 주문 여부), `ORDER_CANCELED`, `RETURN_REQUESTED`, `RETURN_REFUNDED`, `CONVERSATION_STATUS_CHANGED`(상담 ID·바뀐 상태, 사유 문장 없음), `SATISFACTION_SUBMITTED`(점수는 OWNER·ADMIN·MANAGER·AGENT만, 의견 문장 없음), `MESSAGE_SENT`(FAKE 접수·결과 미상 메시지의 목적·단계·상태, 문구 원문·링크·배정군 없음), `CONVERSATION_LINKED_TO_MESSAGE`(상담 ID·연결 근거·흐름 단계, 2026-10-26 P3 네 번째 조각). 금액·상담 제목·원문·고객 가치는 넣지 않음(업무 금액 투영은 금액이 필요한 업무 화면에서 따로). 정렬은 발생 시각·종류·원천 ID 내림차순, `limit` 기본 50·최대 100, `nextCursor`는 마지막 항목의 세 값을 담은 불투명 문자열, `asOfAt`은 조회 시각. 알 수 없는 종류·잘못된 cursor는 400 `INVALID_REQUEST` |
 
 #### 관계 위험 조회 첫 구현 (2026-10-26, 야간 위임 P2 첫 조각)
 
@@ -2028,6 +2028,7 @@ teams·team_members(용량·응대 상태·마지막 배정), saved_views(검증
 | 저장 | `crm_conversation_message_links`: 상담·메시지 시도·흐름 진입·단계·근거(`STAFF_CONFIRMED`)·연결한 직원·사유·시각 |
 | 문의 비율 | 결과 응답에 단계별 `inquiryRate` = 그 단계 메시지에 연결된 상담이 있는 서로 다른 고객 수 / 그 단계 메시지가 ACCEPTED인 서로 다른 고객 수. "발송"은 FAKE 접수(ACCEPTED)이며 도달이 아님. 문의는 불만과 같지 않고 관계 위험 점수에 넣지 않음. 문의 뒤 구매도 구매 성과에서 빼지 않음 |
 | 연결 없음 | 연결이 없는 문의는 비율 분자에 넣지 않고, 시간이 가깝다는 이유로 추정 연결하지 않음 |
+| 고객 기록 | 연결과 메시지 접수를 고객 타임라인 사건으로 보임(아래 "고객 상태 조회 첫 구현"의 타임라인 칸). 상담 화면 표시와 반복 원인의 개선 과제 연결은 기존 개선 과제 권한 매핑(3부 1장 "별도 매핑 검토")이 정해진 뒤 |
 
 #### 회사별 정책 색인 첫 구현 (2026-10-26, 야간 위임 P4 첫 조각)
 

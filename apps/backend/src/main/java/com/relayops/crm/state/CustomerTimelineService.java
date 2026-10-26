@@ -22,35 +22,42 @@ import java.util.Set;
 @Profile(CrmProfile.WITH_F0)
 public class CustomerTimelineService {
     public static final List<String> KINDS = List.of("ORDER_PLACED", "ORDER_CANCELED", "RETURN_REQUESTED", "RETURN_REFUNDED",
-            "CONVERSATION_STATUS_CHANGED", "SATISFACTION_SUBMITTED");
+            "CONVERSATION_STATUS_CHANGED", "SATISFACTION_SUBMITTED", "MESSAGE_SENT", "CONVERSATION_LINKED_TO_MESSAGE");
     static final Set<String> SCORE_ROLES = Set.of("OWNER", "ADMIN", "MANAGER", "AGENT");
 
     private static final String EVENTS = """
             SELECT 'ORDER_PLACED' AS kind, o.id AS ref_id, o.ordered_at AS occurred_at, o.id AS order_id, NULL::bigint AS conversation_id,
                    o.status AS status, (o.status = 'PAID' AND COALESCE(p.status, 'PAID') = 'PAID' AND r.refunded_at IS NULL) AS valid_order,
-                   NULL::int AS score
+                   NULL::int AS score, NULL::text AS purpose, NULL::int AS step
             FROM orders o
             LEFT JOIN payments p ON p.order_id = o.id AND p.organization_id = o.organization_id
             LEFT JOIN order_returns r ON r.order_id = o.id AND r.organization_id = o.organization_id
             WHERE o.organization_id = :org AND o.customer_id = :customer
             UNION ALL
-            SELECT 'ORDER_CANCELED', o.id, o.canceled_at, o.id, NULL, o.status, NULL, NULL
+            SELECT 'ORDER_CANCELED', o.id, o.canceled_at, o.id, NULL, o.status, NULL, NULL, NULL, NULL
             FROM orders o WHERE o.organization_id = :org AND o.customer_id = :customer AND o.canceled_at IS NOT NULL
             UNION ALL
-            SELECT 'RETURN_REQUESTED', r.order_id, r.requested_at, r.order_id, NULL, NULL, NULL, NULL
+            SELECT 'RETURN_REQUESTED', r.order_id, r.requested_at, r.order_id, NULL, NULL, NULL, NULL, NULL, NULL
             FROM order_returns r JOIN orders o ON o.id = r.order_id AND o.organization_id = r.organization_id
             WHERE o.organization_id = :org AND o.customer_id = :customer
             UNION ALL
-            SELECT 'RETURN_REFUNDED', r.order_id, r.refunded_at, r.order_id, NULL, NULL, NULL, NULL
+            SELECT 'RETURN_REFUNDED', r.order_id, r.refunded_at, r.order_id, NULL, NULL, NULL, NULL, NULL, NULL
             FROM order_returns r JOIN orders o ON o.id = r.order_id AND o.organization_id = r.organization_id
             WHERE o.organization_id = :org AND o.customer_id = :customer AND r.refunded_at IS NOT NULL
             UNION ALL
-            SELECT 'CONVERSATION_STATUS_CHANGED', h.id, h.created_at, NULL, h.conversation_id, h.to_status, NULL, NULL
+            SELECT 'CONVERSATION_STATUS_CHANGED', h.id, h.created_at, NULL, h.conversation_id, h.to_status, NULL, NULL, NULL, NULL
             FROM conversation_status_history h JOIN conversations c ON c.id = h.conversation_id AND c.organization_id = h.organization_id
             WHERE c.organization_id = :org AND c.customer_id = :customer
             UNION ALL
-            SELECT 'SATISFACTION_SUBMITTED', s.id, s.submitted_at, NULL, s.conversation_id, NULL, NULL, s.score
-            FROM customer_satisfaction_responses s WHERE s.organization_id = :org AND s.customer_id = :customer""";
+            SELECT 'SATISFACTION_SUBMITTED', s.id, s.submitted_at, NULL, s.conversation_id, NULL, NULL, s.score, NULL, NULL
+            FROM customer_satisfaction_responses s WHERE s.organization_id = :org AND s.customer_id = :customer
+            UNION ALL
+            SELECT 'MESSAGE_SENT', m.id, m.attempted_at, NULL, NULL, m.status, NULL, NULL, m.purpose, m.step
+            FROM crm_message_attempts m WHERE m.organization_id = :org AND m.customer_id = :customer AND m.status IN ('ACCEPTED', 'UNKNOWN')
+            UNION ALL
+            SELECT 'CONVERSATION_LINKED_TO_MESSAGE', l.id, l.linked_at, NULL, l.conversation_id, l.basis, NULL, NULL, 'ADVERTISING', l.step
+            FROM crm_conversation_message_links l JOIN conversations c ON c.id = l.conversation_id AND c.organization_id = l.organization_id
+            WHERE c.organization_id = :org AND c.customer_id = :customer""";
 
     private final JdbcTemplate db;
 
@@ -78,8 +85,8 @@ public class CustomerTimelineService {
         Instant asOf = Instant.now();
         List<Object> args = new ArrayList<>();
         String inner = EVENTS.replace(":org", "?").replace(":customer", "?");
-        // EVENTS 안의 자리표시자 순서대로 회사·고객을 채운다(사건 종류 6개, 각 2개).
-        for (int i = 0; i < 6; i++) {
+        // EVENTS 안의 자리표시자 순서대로 회사·고객을 채운다(사건 종류마다 각 1개씩).
+        for (int i = 0; i < KINDS.size(); i++) {
             args.add(organizationId);
             args.add(customerId);
         }
@@ -113,6 +120,10 @@ public class CustomerTimelineService {
             if (!rs.wasNull()) item.put("validOrder", valid);
             int score = rs.getInt("score");
             if (!rs.wasNull() && showScore) item.put("score", score);
+            String purpose = rs.getString("purpose");
+            if (purpose != null) item.put("messagePurpose", purpose); // 문구 원문·링크는 넣지 않는다
+            int step = rs.getInt("step");
+            if (!rs.wasNull()) item.put("messageStep", step);
             items.add(item);
             cursors.add(new Cursor(occurred, kind, rs.getLong("ref_id")));
         }, args.toArray());

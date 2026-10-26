@@ -169,7 +169,8 @@ function CustomerPanel({ canRisk }: { canRisk: boolean }) {
                 <li key={index} className="flex gap-3">
                   <time className="w-44 text-slate-500">{new Date(item.occurredAt).toLocaleString("ko-KR", { timeZone: "Asia/Seoul" })}</time>
                   <span>{timelineLabel[item.type] ?? item.type}{item.orderId && ` · 주문 ${item.orderId}`}{item.conversationId && ` · 상담 ${item.conversationId}`}
-                    {item.status && ` · ${item.status}`}{item.score !== undefined && ` · ${item.score}점`}{item.validOrder === false && " · 유효 주문 아님"}</span>
+                    {item.messagePurpose && ` · ${timelineLabel[item.messagePurpose] ?? item.messagePurpose} ${item.messageStep ?? ""}차`}
+                    {item.status && ` · ${timelineLabel[item.status] ?? item.status}`}{item.score !== undefined && ` · ${item.score}점`}{item.validOrder === false && " · 유효 주문 아님"}</span>
                 </li>
               ))}
             </ol>

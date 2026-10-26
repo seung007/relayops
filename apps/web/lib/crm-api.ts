@@ -26,7 +26,10 @@ export type CustomerRisk = {
   coverage: Record<string, string>;
 };
 
-export type TimelineItem = { type: string; occurredAt: string; orderId?: string; conversationId?: string; status?: string; validOrder?: boolean; score?: number };
+export type TimelineItem = {
+  type: string; occurredAt: string; orderId?: string; conversationId?: string; status?: string; validOrder?: boolean; score?: number;
+  messagePurpose?: string; messageStep?: number;
+};
 export type Timeline = { items: TimelineItem[]; nextCursor: string | null; asOfAt: string };
 
 export type Task = {
@@ -101,6 +104,8 @@ export const conditionLabel: Record<string, string> = {
 export const timelineLabel: Record<string, string> = {
   ORDER_PLACED: "주문", ORDER_CANCELED: "주문 취소", RETURN_REQUESTED: "반품 요청", RETURN_REFUNDED: "반품 환불",
   CONVERSATION_STATUS_CHANGED: "상담 상태 변경", SATISFACTION_SUBMITTED: "만족도 응답",
+  MESSAGE_SENT: "메시지 접수(FAKE)", CONVERSATION_LINKED_TO_MESSAGE: "메시지 뒤 문의로 연결", ADVERTISING: "재구매 안내", RECOVERY: "회복 안내",
+  STAFF_CONFIRMED: "직원 확인", MESSAGE_LINK_TOKEN: "메시지 링크",
 };
 export const taskLabel: Record<string, string> = {
   RECOVERY_CHECK: "회복 확인", SEVERE_REVIEW: "심각 의견 즉시 검토", NOT_READY_BY_WAIT_DEADLINE: "대기 기한까지 처리 준비 안 됨",
