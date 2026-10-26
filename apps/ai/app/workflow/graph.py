@@ -55,7 +55,9 @@ class AnalysisWorkflow:
 
     def _retrieve(self, state: WorkflowState) -> dict:
         attempts = state.get("retrieval_attempts", 0) + 1
-        return {"evidence": self.policy_index.search(state["request"].organization_id, state["query"]), "retrieval_attempts": attempts}
+        request = state["request"]
+        evidence = self.policy_index.search(request.organization_id, state["query"], generation_id=request.index_generation_id)
+        return {"evidence": evidence, "retrieval_attempts": attempts}
 
     @staticmethod
     def _grade_evidence(state: WorkflowState) -> dict:

@@ -120,6 +120,8 @@ class AnalyzeRequest(ContractModel):
     order: OrderContext | None = None
     legal_judgment: dict[str, Any] = Field(default_factory=dict)
     policy_query: str = ""
+    # 지정하면 그 회사의 READY 판만 검색한다(부록 B-8 "정책 색인 판 첫 구현"). 비우면 옛 회사 단위 색인(기본 설정 호환).
+    index_generation_id: str | None = Field(default=None, min_length=1, max_length=80)
 
 
 class Evidence(ContractModel):
@@ -158,6 +160,20 @@ class PolicyDocument(ContractModel):
     title: str
     body: str
     source_ref: str
+
+
+class PolicyGenerationRequest(ContractModel):
+    manifest_digest: str = Field(min_length=64, max_length=64)
+    expected_document_count: int = Field(ge=0)
+    policies: list[PolicyDocument]
+
+
+class PolicyGenerationResponse(ContractModel):
+    organization_id: str
+    generation_id: str
+    status: str
+    document_count: int
+    failure_code: str | None = None
 
 
 class PolicySyncRequest(ContractModel):

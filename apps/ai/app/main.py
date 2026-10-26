@@ -9,8 +9,9 @@ from pydantic import ValidationError
 
 from app.analysis.checks import CheckFailure
 from app.analysis.providers import build_provider
-from app.contracts import AnalyzeRequest, AnalysisResponse, PolicySyncRequest
-from app.retrieval import PolicyIndex
+from app.contracts import AnalyzeRequest, AnalysisResponse, PolicyGenerationRequest, PolicyGenerationResponse, PolicySyncRequest
+from app.retrieval import GenerationConflict, GenerationUnavailable, PolicyIndex
+from app.security import ServiceCaller, require_service_caller
 from app.voc import VocRequest, VocResponse, build_voc_provider
 from app.voc.providers import VocProvider
 from app.summary import SummaryRequest, SummaryResponse, build_summary_provider
@@ -71,6 +72,21 @@ def replace_policies(request: PolicySyncRequest, index: PolicyIndex = Depends(po
     return {"indexVersion": request.index_version, "count": count}
 
 
+@app.put("/ai/policy-generations/{organization_id}/{generation_id}", response_model=PolicyGenerationResponse, response_model_by_alias=True)
+def build_policy_generation(organization_id: str, generation_id: str, request: PolicyGenerationRequest,
+                            caller: ServiceCaller = Depends(require_service_caller),
+                            index: PolicyIndex = Depends(policy_index)) -> PolicyGenerationResponse:
+    """판 하나를 격리해 만들고 검사한다(부록 B-8 "정책 색인 판 첫 구현"). 사용 중 판 전환은 Java 포인터만 정한다."""
+    if not caller.allows(organization_id):
+        raise HTTPException(status_code=403, detail={"error": {"code": "ORGANIZATION_NOT_ALLOWED"}})
+    try:
+        built = index.build_generation(organization_id, generation_id, request.manifest_digest, request.expected_document_count, request.policies)
+    except GenerationConflict:
+        raise HTTPException(status_code=409, detail={"error": {"code": "GENERATION_DIGEST_CONFLICT"}})
+    return PolicyGenerationResponse(organization_id=built.organization_id, generation_id=built.generation_id, status=built.status,
+                                    document_count=built.document_count, failure_code=built.failure_code)
+
+
 @app.delete("/ai/policies/{organization_id}/{policy_id}")
 def delete_policy(organization_id: str, policy_id: int, index: PolicyIndex = Depends(policy_index)) -> dict[str, int]:
     return {"deleted": index.delete(organization_id, policy_id)}
@@ -82,6 +98,8 @@ def analyze(request: AnalyzeRequest, service: AnalysisWorkflow = Depends(workflo
         return service.invoke(request)
     except CheckFailure:
         raise
+    except GenerationUnavailable:  # 지정한 판이 없거나 READY가 아니면 다른 판으로 몰래 돌아가지 않는다
+        raise HTTPException(status_code=409, detail={"error": {"code": "INDEX_GENERATION_UNAVAILABLE"}})
     except Exception as exception:  # Provider 장애·timeout은 답변 오류와 구분한다
         raise HTTPException(status_code=503, detail={"error": {"code": "PROVIDER_FAILURE"}}) from exception
 

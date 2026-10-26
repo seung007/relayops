@@ -2041,7 +2041,21 @@ teams·team_members(용량·응대 상태·마지막 배정), saved_views(검증
 | 삭제 | `DELETE /ai/policies/{organizationId}/{policyId}`로 바꿈(회사 범위). Java에서 부르는 곳은 없음 |
 | 색인 파일 | 파생 자료라 칸이 없는 옛 표는 지우고 새로 만듦(다음 동기화가 다시 채움) |
 | 응답 | 근거(evidence)에 `organizationId`를 넣지 않음(지금 계약 유지). Java 최종 검사(회사·정책 판·시행·색인 판 ACTIVE 대조)는 그대로 |
-| 남은 것 | 회사별 사용 중 색인 판 교체 기록, 관련성 판정, 추출·청킹 계보, 내부 자격증명은 이 묶음의 다음 조각. 그 전까지 검색·초안 경로를 crm 설정에서 열지 않음 |
+| 남은 것 | 색인 판 교체 기록·내부 자격증명은 아래 "정책 색인 판 첫 구현". 관련성 판정, 추출·청킹 계보는 이 묶음의 다음 조각. 그 전까지 검색·초안 경로를 crm 설정에서 열지 않음 |
+
+#### 정책 색인 판 첫 구현 (2026-10-26, 야간 위임 P4 두 번째 조각)
+
+정한 이유: 3부 "회사 정책 색인 새 약속"의 입력 고정(2번)·내부 요청 인증(3번)·격리 빌드(4번)·사용 전환 단일 권위(5번)·판 지정 검색(6번)을 먼저 만든다. 옛 회사 단위 색인 경로는 기본 설정 호환을 위해 그대로 둔다.
+
+| 항목 | 첫 구현 |
+|---|---|
+| Java 표 | V37 `policy_index_generations`(회사·판 ID·입력 요약값·문서 수·정책 판 번호 목록·직전 사용 중 판·상태 STAGING/READY/FAILED/RETIRED·실패 코드), `policy_index_active`(회사당 사용 중 판 하나, row_version) |
+| 입력 고정 | 시행 중(`APPROVED`, 시행 시작 ≤ 지금 < 만료) 정책 전체. 변경분만으로 판을 만들지 않음. 요약값 = 정책 판 번호 순으로 `정책|정책 판|판 이름|출처|sha256(제목)|sha256(본문)` 줄을 이은 sha256. Python `manifest_digest`와 같은 규칙이며 두 스택 시험이 같은 고정값을 확인 |
+| 교체 | 판을 STAGING으로 기록 → Python 빌드 → READY이고 문서 수가 같을 때만 "직전 사용 중 판 = 지금 사용 중 판"을 조건으로 포인터를 한 번에 바꾸고 직전 판은 RETIRED, 감사 기록. 실패·연결 불가·개수 불일치는 FAILED(사용 중 판 유지). 다른 작업이 먼저 바꿨으면 STALE(이 판은 READY로 남고 덮지 않음) |
+| Python 빌드 | `PUT /ai/policy-generations/{organizationId}/{generationId}` `{manifestDigest, expectedDocumentCount, policies}`. 다른 판·옛 경로를 건드리지 않고 한 트랜잭션에서 넣은 뒤 개수·요약값·빈 본문을 검사해 READY 또는 FAILED. 같은 회사·판·요약값 재요청은 멱등, 다른 요약값은 409 `GENERATION_DIGEST_CONFLICT` |
+| 내부 자격증명 | 빌드 주소는 머리글 `X-RelayOps-Service-Token`을 `RELAYOPS_AI_INTERNAL_CREDENTIALS`(`토큰=회사,회사;…`, 토큰 16자 이상)와 고정 시간 비교. 설정 없음 503, 토큰 불일치 401, 허용 회사 아님 403. 본문의 회사 번호를 믿지 않음 |
+| 판 지정 검색 | `POST /ai/analyze`에 `indexGenerationId`(선택). 주면 그 회사의 READY 판만 검색하고, 없거나 READY가 아니면 409 `INDEX_GENERATION_UNAVAILABLE`(다른 판·옛 경로로 돌아가지 않음). 주지 않으면 옛 회사 단위 색인 |
+| 남은 것 | Java가 실제로 Python 빌드를 부르는 연결·주소, 분석 시작 때 사용 중 판 고정 전달, 옛 경로 끄기, 이전 판 정리는 검색 경로를 crm 설정에서 열 때. f0 설정의 AI 호출 0 조건은 그대로 |
 
 #### 고객 해결 확인·37일 결과 첫 구현 (2026-10-26, 야간 위임 P2 네 번째 조각)
 

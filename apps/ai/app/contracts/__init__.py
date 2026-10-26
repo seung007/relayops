@@ -1,3 +1,3 @@
-from .models import AnalyzeRequest, AnalysisResponse, PolicyDocument, PolicySyncRequest
+from .models import AnalyzeRequest, AnalysisResponse, PolicyDocument, PolicySyncRequest, PolicyGenerationRequest, PolicyGenerationResponse
 
-__all__ = ["AnalyzeRequest", "AnalysisResponse", "PolicyDocument", "PolicySyncRequest"]
+__all__ = ["AnalyzeRequest", "AnalysisResponse", "PolicyDocument", "PolicySyncRequest", "PolicyGenerationRequest", "PolicyGenerationResponse"]
