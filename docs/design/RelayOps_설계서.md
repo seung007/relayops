@@ -1944,7 +1944,7 @@ teams·team_members(용량·응대 상태·마지막 배정), saved_views(검증
 | 유효 주문(지금 스키마) | `orders.status = 'PAID'`이고 결제가 없거나 `PAID`이며 반품 환불(`order_returns.refunded_at`)이 없는 주문. 부분 환불은 지금 스키마에 칸이 없어 다루지 않음. 구매 시각은 `orders.ordered_at`(결제 시각 칸이 따로 없음, 추정 시각이면 `estimated`로 표시). 구매일은 `organization_settings.organization_timezone`의 날짜 |
 | 미래 주문 | 구매 시각이 계산 시각보다 뒤면 계산에서 빼고 건수만 알림(2부 1장 상태10 격리). 과거 기준일 재현에서는 기준일 뒤 구매일 주문을 입력으로 쓰지 않음 |
 | 회사값 | `organization_settings`에 이탈 배수(시작 2, 1~10), 신규 일수(시작 90, 1~3650), 표본 부족 상점 주기(시작 60, 7 이상)를 추가(V28). 설정 판은 기존 `version`. 설정 행이 없는 회사는 시작값·설정 판 0·Asia/Seoul로 계산 |
-| 상점 주기 저장 | `crm_store_cycle_daily`(2부 1장 칸 그대로, V28). 조회 때 기준일·복귀 판정 구매일의 활성 행이 없으면 원천으로 계산해 revision 0으로 저장하고, 있으면 저장된 행을 씀. 정기 실행·정정 실행(`POST /crm/state-runs`)은 다음 단계 |
+| 상점 주기 저장 | `crm_store_cycle_daily`(2부 1장 칸 그대로, V28). 조회 때 기준일·복귀 판정 구매일의 활성 행이 없으면 원천으로 계산해 revision 0으로 저장하고, 있으면 저장된 행을 씀. 정정 실행은 아래 "과거 날짜 정정 실행 첫 구현"(주소는 `POST /api/console/crm/state-corrections`로 정함). 회사 전체 상태의 정기 실행 발행은 다음 단계 |
 | 입력 범위 | `inputWatermark` = 계산 때 그 회사 주문 ID 최댓값 |
 | 복귀 | 저장하지 않고 원천 주문·일별 상점 주기로 매번 다시 계산(2부 1장 "저장된 어제 상태가 없어도 같은 결과"). 복귀 사건 표 저장은 상태 실행 단계에서 |
 | 고객 종류 | 유효 주문이 없고 연결된 원천 고객 기록이 모두 CONTACT면 상태표에 넣지 않고 `stage = null`, `reasonCode = CONTACT_NOT_IDENTIFIED`. 그 밖의 주문 없는 고객은 가입만 |
@@ -1965,6 +1965,21 @@ teams·team_members(용량·응대 상태·마지막 배정), saved_views(검증
 | 칸 투영(3부 1장 "관계 위험 점수·근거") | OWNER·ADMIN·MANAGER: 점수·근거(상담 ID·조건·경험 시각)·심각 검토 목록·구간. AGENT: 근거 고객의 같은 사실. MARKETER: 점수와 조건 코드만(상담 ID·시각 가림). PLANNER: 403 `ROLE_FORBIDDEN`(합계만, 합계 화면은 다음 단계) |
 | 품질 표시 | `coverage`에 조건별 원천 상태(다·라 `DERIVED`, 가·나·마 `EVENTS_ONLY`)를 넣어 0점이 "신호 없음"인지 "원천 없음"인지 구분 |
 | 37일 결과 | 순수 계산(`RecoveryOutcome`)만 먼저: 창 `[entered_at, +37일)`, 창이 열려 있으면 관측 중, 확인 시각과 같은 시각의 불리한 경험은 있는 것으로 봄. 회복 진입 표가 생기면 연결 |
+
+#### 과거 날짜 정정 실행 첫 구현 (2026-10-27, 야간 후속 지시 ②)
+
+정한 이유: 2부 6장 "정정 재계산"과 "정정과 실제 행동의 경계"를 실행 기록·결과·활성 교체까지 만든다. 지금까지는 조회 때 계산과 상점 주기 revision 0 저장만 있었다.
+
+| 항목 | 첫 구현 |
+|---|---|
+| 표 | V40 `crm_state_corrections`(정정 묶음: 시작·끝 날짜·revision·상태·사유·요청 직원), `customer_state_runs`(job_run 1:1, 기준일·목적·revision·설정 판·입력 watermark·기준 시각·행 수·결과 요약값·발행 시각), `customer_state_values`, `customer_stage_transitions`, `crm_state_active_runs`(회사·기준일마다 활성 run 하나) |
+| 주소 | `POST /api/console/crm/state-corrections` `{fromDate, reason, confirmLongRange?}`(ADMIN, CSRF), `POST .../{id}/resume`(ADMIN), `GET .../{id}`(ADMIN·OWNER) |
+| 범위 | 시작 날짜부터 회사 시간대 오늘까지 날짜순. 30일을 넘으면 `confirmLongRange` 없이는 409 `RANGE_CONFIRMATION_REQUIRED`(운영 관리자 확인). 365일 초과·미래 날짜는 400. 진행 중인 정정이 있으면 409 |
+| 판 | 묶음마다 revision 하나(회사 안에서 1, 2, 3…). 날짜마다 `job_runs`(`crm.customer-state`, CORRECTION, 그 revision) |
+| 날짜 하나 | 한 트랜잭션: 실행 행 잠금(두 실행자 동시 방지, 끝났으면 건너뜀) → 그 날짜 상점 주기 새 판(옛 행 남김, 활성만 바꿈) → 회사 모든 고객의 상태 값(기준일 당일까지 주문) → 전날 활성 run과 비교한 단계 이동(실제 변경만, 첫 등록은 이전 없음) → 결과 요약값·발행 → 활성 포인터 교체(더 높은 revision이 이미 활성이면 덮지 않음) → 시도 기록·감사 기록 |
+| 실패·재개 | 실패한 날짜는 트랜잭션이 되돌려져 결과·상점 주기 새 판을 남기지 않음. run FAILED·시도 FAILED·묶음 FAILED. `resume`은 끝난 날짜를 건너뛰고 실패한 날짜를 같은 run의 새 시도로 다시 함 |
+| 행동 | 흐름 진입·발송 예약·쿠폰·보상·사람 작업·회복 진입을 만들지 않음. 정정 뒤에도 조치가 필요하면 현재 기준 하루 실행이 처리 |
+| 남은 것 | 회사 전체 상태의 정기(SCHEDULED) 발행·상태 API를 활성 run에서 읽기·결과 보관 2회 정리는 다음 단계. 위험 점수 정정은 이 묶음에 넣지 않음 |
 
 #### 회복 진입·확인 작업 첫 구현 (2026-10-26, 야간 위임 P2 두 번째 조각)
 

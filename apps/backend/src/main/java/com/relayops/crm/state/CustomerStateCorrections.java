@@ -1,0 +1,223 @@
+package com.relayops.crm.state;
+
+import com.relayops.crm.lifecycle.LifecycleModel;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.context.annotation.Profile;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.support.TransactionTemplate;
+
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.sql.Date;
+import java.sql.Timestamp;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.temporal.ChronoUnit;
+import java.util.HashMap;
+import java.util.HexFormat;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+
+/**
+ * 과거 날짜 정정 실행(설계서 2부 6장 "다시 계산하는 세 가지 경우", 부록 B-8 "과거 날짜 정정 실행 첫 구현").
+ * 바뀐 가장 이른 날짜부터 오늘까지 날짜순으로 같은 revision의 CORRECTION 실행을 만든다. 날짜마다 한 트랜잭션에서
+ * 상점 주기 새 판 → 고객별 상태 값 → 단계 이동 → 활성 결과 교체를 하고, 실패하면 그 날짜는 아무것도 남기지 않고 다음 호출이 같은 run으로 이어 간다.
+ * 흐름 진입·발송 예약·쿠폰·사람 작업·회복 진입은 만들지 않는다(정정과 실제 행동의 경계).
+ */
+@Service
+@Profile(CrmProfile.WITH_F0)
+public class CustomerStateCorrections {
+    static final String JOB_KEY = "crm.customer-state";
+    static final int CONFIRM_OVER_DAYS = 30;
+    static final int MAX_DAYS = 365;
+    private static final Logger log = LoggerFactory.getLogger(CustomerStateCorrections.class);
+
+    private final JdbcTemplate db;
+    private final TransactionTemplate transaction;
+    private final CustomerStateService states;
+
+    CustomerStateCorrections(JdbcTemplate db, TransactionTemplate transaction, CustomerStateService states) {
+        this.db = db;
+        this.transaction = transaction;
+        this.states = states;
+    }
+
+    public enum Refusal { FROM_DATE_IN_FUTURE, RANGE_TOO_LONG, RANGE_CONFIRMATION_REQUIRED, CORRECTION_RUNNING }
+
+    public record Batch(long id, LocalDate fromDate, LocalDate toDate, int revision, String status, int datesDone, LocalDate failedDate, Refusal refusal) {}
+
+    /** 기간 정정 묶음을 만들고 바로 실행한다. */
+    public Batch start(long organizationId, LocalDate fromDate, String reason, boolean confirmLongRange, long actorUserId) {
+        LocalDate today = states.today(states.settings(organizationId).zone());
+        if (fromDate.isAfter(today)) return refused(Refusal.FROM_DATE_IN_FUTURE);
+        long days = ChronoUnit.DAYS.between(fromDate, today);
+        if (days > MAX_DAYS) return refused(Refusal.RANGE_TOO_LONG);
+        if (days > CONFIRM_OVER_DAYS && !confirmLongRange) return refused(Refusal.RANGE_CONFIRMATION_REQUIRED);
+        Long id = transaction.execute(tx -> {
+            db.queryForList("SELECT id FROM organizations WHERE id = ? FOR UPDATE", organizationId);
+            if (db.queryForObject("SELECT count(*) FROM crm_state_corrections WHERE organization_id = ? AND status = 'RUNNING'", Integer.class,
+                    organizationId) > 0) return null;
+            int revision = db.queryForObject("SELECT COALESCE(max(revision), 0) + 1 FROM crm_state_corrections WHERE organization_id = ?",
+                    Integer.class, organizationId);
+            return db.queryForObject("""
+                    INSERT INTO crm_state_corrections(organization_id, from_date, to_date, revision, reason, requested_by) VALUES (?, ?, ?, ?, ?, ?)
+                    RETURNING id""", Long.class, organizationId, Date.valueOf(fromDate), Date.valueOf(today), revision, reason, actorUserId);
+        });
+        if (id == null) return refused(Refusal.CORRECTION_RUNNING);
+        return run(organizationId, id, actorUserId);
+    }
+
+    /** 실패한 묶음을 이어 간다. 끝난 날짜는 건너뛰고, 실패한 날짜는 같은 run의 새 attempt로 다시 한다. */
+    public Optional<Batch> resume(long organizationId, long correctionId, long actorUserId) {
+        Integer found = transaction.execute(tx -> db.update("""
+                UPDATE crm_state_corrections SET status = 'RUNNING', finished_at = NULL WHERE organization_id = ? AND id = ? AND status = 'FAILED'""",
+                organizationId, correctionId));
+        if (found == null || found == 0) return load(organizationId, correctionId);
+        return Optional.of(run(organizationId, correctionId, actorUserId));
+    }
+
+    public Optional<Batch> load(long organizationId, long correctionId) {
+        return db.queryForList("SELECT * FROM crm_state_corrections WHERE organization_id = ? AND id = ?", organizationId, correctionId).stream()
+                .findFirst().map(row -> batch(organizationId, row, null));
+    }
+
+    private Batch run(long organizationId, long correctionId, long actorUserId) {
+        Map<String, Object> batch = db.queryForMap("SELECT * FROM crm_state_corrections WHERE organization_id = ? AND id = ?", organizationId, correctionId);
+        LocalDate from = ((Date) batch.get("from_date")).toLocalDate();
+        LocalDate to = ((Date) batch.get("to_date")).toLocalDate();
+        int revision = ((Number) batch.get("revision")).intValue();
+        for (LocalDate date = from; !date.isAfter(to); date = date.plusDays(1)) {
+            LocalDate basis = date;
+            long jobRunId = transaction.execute(tx -> {
+                db.update("""
+                        INSERT INTO job_runs(organization_id, job_key, basis_date, purpose, revision, as_of_at)
+                        VALUES (?, ?, ?, 'CORRECTION', ?, now()) ON CONFLICT (organization_id, job_key, basis_date, purpose, revision) DO NOTHING""",
+                        organizationId, JOB_KEY, Date.valueOf(basis), revision);
+                return db.queryForObject("""
+                        SELECT id FROM job_runs WHERE organization_id = ? AND job_key = ? AND basis_date = ? AND purpose = 'CORRECTION' AND revision = ?""",
+                        Long.class, organizationId, JOB_KEY, Date.valueOf(basis), revision);
+            });
+            try {
+                transaction.executeWithoutResult(tx -> correctDate(organizationId, correctionId, jobRunId, basis, revision, actorUserId));
+            } catch (RuntimeException failure) {
+                log.error("state correction {} failed at {}; resume continues with the same run {}", correctionId, basis, jobRunId, failure);
+                transaction.executeWithoutResult(tx -> {
+                    int attempt = nextAttempt(organizationId, jobRunId);
+                    db.update("""
+                            INSERT INTO job_attempts(organization_id, job_run_id, attempt_no, started_by, ended_at, result, error_code)
+                            VALUES (?, ?, ?, ?, now(), 'FAILED', 'STATE_CORRECTION_FAILED')""", organizationId, jobRunId, attempt, actor(actorUserId));
+                    db.update("UPDATE job_runs SET status = 'FAILED', finished_at = now() WHERE organization_id = ? AND id = ?", organizationId, jobRunId);
+                    db.update("UPDATE crm_state_corrections SET status = 'FAILED', finished_at = now() WHERE organization_id = ? AND id = ?",
+                            organizationId, correctionId);
+                });
+                return load(organizationId, correctionId).orElseThrow();
+            }
+        }
+        db.update("UPDATE crm_state_corrections SET status = 'SUCCEEDED', finished_at = now() WHERE organization_id = ? AND id = ?", organizationId, correctionId);
+        return load(organizationId, correctionId).orElseThrow();
+    }
+
+    /** 한 날짜. 실행 행을 잠가 두 실행자가 같은 날짜를 동시에 하지 못하게 하고, 이미 끝났으면 건너뛴다. */
+    private void correctDate(long organizationId, long correctionId, long jobRunId, LocalDate basis, int revision, long actorUserId) {
+        String status = db.queryForObject("SELECT status FROM job_runs WHERE organization_id = ? AND id = ? FOR UPDATE", String.class, organizationId, jobRunId);
+        if ("SUCCEEDED".equals(status)) return;
+        int attempt = nextAttempt(organizationId, jobRunId);
+        CustomerStateService.CompanySettings company = states.settings(organizationId);
+        long watermark = db.queryForObject("SELECT COALESCE(max(id), 0) FROM orders WHERE organization_id = ?", Long.class, organizationId);
+        Instant now = Instant.now();
+        states.correctStoreCycle(organizationId, basis, revision, jobRunId);
+
+        db.update("DELETE FROM customer_stage_transitions WHERE organization_id = ? AND state_run_id IN (SELECT id FROM customer_state_runs WHERE job_run_id = ?)",
+                organizationId, jobRunId);
+        db.update("DELETE FROM customer_state_values WHERE organization_id = ? AND state_run_id IN (SELECT id FROM customer_state_runs WHERE job_run_id = ?)",
+                organizationId, jobRunId);
+        db.update("DELETE FROM customer_state_runs WHERE organization_id = ? AND job_run_id = ?", organizationId, jobRunId);
+        long runId = db.queryForObject("""
+                INSERT INTO customer_state_runs(organization_id, job_run_id, basis_date, purpose, revision, correction_id, settings_version_id, input_watermark, as_of_at)
+                VALUES (?, ?, ?, 'CORRECTION', ?, ?, ?, ?, ?) RETURNING id""", Long.class, organizationId, jobRunId, Date.valueOf(basis), revision,
+                correctionId, company.settings().version(), watermark, Timestamp.from(now));
+
+        Long previousRun = db.queryForList("SELECT state_run_id FROM crm_state_active_runs WHERE organization_id = ? AND basis_date = ?", Long.class,
+                organizationId, Date.valueOf(basis.minusDays(1))).stream().findFirst().orElse(null);
+        Map<Long, String> previousStages = new HashMap<>();
+        if (previousRun != null) {
+            db.query("SELECT customer_id, stage FROM customer_state_values WHERE organization_id = ? AND state_run_id = ?",
+                    rs -> { previousStages.put(rs.getLong(1), rs.getString(2)); }, organizationId, previousRun);
+        }
+        StringBuilder hashInput = new StringBuilder();
+        List<Long> customers = db.queryForList("SELECT id FROM customers WHERE organization_id = ? ORDER BY id", Long.class, organizationId);
+        for (Long customer : customers) {
+            CustomerStateService.State state = states.state(organizationId, customer, basis);
+            LifecycleModel.Result result = state.result();
+            String stage = state.contactOnly() || result.stage() == null ? null : result.stage().name();
+            String reason = state.contactOnly() ? "CONTACT_NOT_IDENTIFIED" : result.reasonCode();
+            db.update("""
+                    INSERT INTO customer_state_values(organization_id, state_run_id, customer_id, stage, reason_code, order_count, last_purchase_date,
+                        cycle_days, cycle_source) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""", organizationId, runId, customer, stage, reason,
+                    result.facts().orderCount(), result.facts().lastPurchaseDate() == null ? null : Date.valueOf(result.facts().lastPurchaseDate()),
+                    result.facts().storeCycleDays(), result.storeCycle().source().name());
+            hashInput.append(customer).append('|').append(stage).append('|').append(reason).append('|').append(result.facts().orderCount()).append('\n');
+            String before = previousStages.get(customer);
+            boolean first = previousRun == null || !previousStages.containsKey(customer);
+            if (first || !java.util.Objects.equals(before, stage)) {
+                db.update("""
+                        INSERT INTO customer_stage_transitions(organization_id, state_run_id, customer_id, previous_stage, next_stage, previous_run_id, basis_date)
+                        VALUES (?, ?, ?, ?, ?, ?, ?)""", organizationId, runId, customer, first ? null : before, stage, previousRun, Date.valueOf(basis));
+            }
+        }
+        db.update("UPDATE customer_state_runs SET row_count = ?, result_hash = ?, published_at = now() WHERE id = ?", customers.size(),
+                sha256(hashInput.toString()), runId);
+        // 활성 결과 교체: 더 높은 revision이 이미 활성이면 덮지 않는다.
+        db.update("""
+                INSERT INTO crm_state_active_runs(organization_id, basis_date, state_run_id) VALUES (?, ?, ?)
+                ON CONFLICT (organization_id, basis_date) DO UPDATE SET state_run_id = EXCLUDED.state_run_id, switched_at = now()
+                WHERE (SELECT revision FROM customer_state_runs WHERE id = crm_state_active_runs.state_run_id) < ?""",
+                organizationId, Date.valueOf(basis), runId, revision);
+        db.update("""
+                INSERT INTO job_attempts(organization_id, job_run_id, attempt_no, started_by, ended_at, result) VALUES (?, ?, ?, ?, now(), 'SUCCEEDED')""",
+                organizationId, jobRunId, attempt, actor(actorUserId));
+        db.update("UPDATE job_runs SET status = 'SUCCEEDED', processed_count = ?, input_watermark = ?, finished_at = now() WHERE organization_id = ? AND id = ?",
+                customers.size(), watermark, organizationId, jobRunId);
+        db.update("""
+                INSERT INTO audit_events(organization_id, aggregate_type, aggregate_id, event_type, actor_type, actor_id, reason)
+                VALUES (?, 'STATE_CORRECTION', ?, 'STATE_CORRECTION_DATE_PUBLISHED', ?, ?, ?)""", organizationId, correctionId,
+                actorUserId == 0 ? "SYSTEM" : "USER", actor(actorUserId), basis + " revision " + revision);
+    }
+
+    private int nextAttempt(long organizationId, long jobRunId) {
+        return db.queryForObject("SELECT COALESCE(max(attempt_no), 0) + 1 FROM job_attempts WHERE organization_id = ? AND job_run_id = ?",
+                Integer.class, organizationId, jobRunId);
+    }
+
+    private static Long actor(long actorUserId) {
+        return actorUserId == 0 ? null : actorUserId;
+    }
+
+    private Batch batch(long organizationId, Map<String, Object> row, Refusal refusal) {
+        int revision = ((Number) row.get("revision")).intValue();
+        int done = db.queryForObject("""
+                SELECT count(*) FROM job_runs WHERE organization_id = ? AND job_key = ? AND purpose = 'CORRECTION' AND revision = ? AND status = 'SUCCEEDED'""",
+                Integer.class, organizationId, JOB_KEY, revision);
+        LocalDate failed = db.queryForList("""
+                SELECT basis_date FROM job_runs WHERE organization_id = ? AND job_key = ? AND purpose = 'CORRECTION' AND revision = ? AND status = 'FAILED'
+                ORDER BY basis_date LIMIT 1""", Date.class, organizationId, JOB_KEY, revision).stream().findFirst().map(Date::toLocalDate).orElse(null);
+        return new Batch(((Number) row.get("id")).longValue(), ((Date) row.get("from_date")).toLocalDate(), ((Date) row.get("to_date")).toLocalDate(),
+                revision, (String) row.get("status"), done, failed, refusal);
+    }
+
+    private static Batch refused(Refusal refusal) {
+        return new Batch(0, null, null, 0, "REFUSED", 0, null, refusal);
+    }
+
+    static String sha256(String text) {
+        try {
+            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(text.getBytes(StandardCharsets.UTF_8)));
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+}

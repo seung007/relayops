@@ -108,6 +108,34 @@ public class CustomerStateService {
         return new State(customerId, result, contactOnly, sources, future[0], watermark, now);
     }
 
+    /**
+     * 정정 실행: 그 날짜의 상점 주기를 지금 원천으로 다시 계산해 새 revision 행으로 넣고 활성 행을 바꾼다(옛 행은 남김, 부록 B-8 "과거 날짜 정정 실행").
+     * 같은 날짜·같은 revision이 이미 있으면(재개) 그대로 둔다. 호출하는 쪽 트랜잭션 안에서 부른다.
+     */
+    public void correctStoreCycle(long organizationId, LocalDate date, int revision, long jobRunId) {
+        Instant now = clock.instant();
+        CompanySettings company = settings(organizationId);
+        long watermark = db.queryForObject("SELECT COALESCE(max(id), 0) FROM orders WHERE organization_id = ?", Long.class, organizationId);
+        Map<Long, TreeSet<LocalDate>> dates = new HashMap<>();
+        db.query("SELECT o.customer_id, o.ordered_at " + VALID_ORDERS + " AND o.ordered_at <= ?", rs -> {
+            dates.computeIfAbsent(rs.getLong("customer_id"), id -> new TreeSet<>()).add(rs.getTimestamp("ordered_at").toInstant().atZone(company.zone()).toLocalDate());
+        }, organizationId, Timestamp.from(now));
+        StoreCycle computed = StoreCycleCalculator.calculate(date, List.copyOf(dates.values().stream()
+                .map(set -> (List<LocalDate>) new ArrayList<>(set)).toList()), company.settings().defaultStoreCycleDays());
+        int inserted = db.update("""
+                INSERT INTO crm_store_cycle_daily(organization_id, cycle_date, revision, cycle_days, raw_mean_days, source, interval_count, customer_count,
+                    window_start, window_end, as_of_at, input_watermark, settings_version_id, calc_version, job_run_id, is_active)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, FALSE) ON CONFLICT (organization_id, cycle_date, revision) DO NOTHING""",
+                organizationId, date, revision, computed.cycleDays(), computed.rawMeanDays(), computed.source().name(), computed.intervalCount(),
+                computed.customerCount(), date.minusDays(StoreCycleCalculator.WINDOW_DAYS), date.minusDays(1), Timestamp.from(now), watermark,
+                company.settings().version(), LifecycleModel.CALC_VERSION, jobRunId);
+        if (inserted == 1) {
+            db.update("UPDATE crm_store_cycle_daily SET is_active = FALSE WHERE organization_id = ? AND cycle_date = ? AND is_active", organizationId, date);
+            db.update("UPDATE crm_store_cycle_daily SET is_active = TRUE WHERE organization_id = ? AND cycle_date = ? AND revision = ?",
+                    organizationId, date, revision);
+        }
+    }
+
     private boolean onlyContactRecords(long organizationId, long customerId) {
         List<String> kinds = db.queryForList("""
                 SELECT r.record_kind FROM source_customer_records r
