@@ -2042,6 +2042,18 @@ teams·team_members(용량·응대 상태·마지막 배정), saved_views(검증
 | 사건 | `recovery_confirmation_events`(추가형): 회사·고객·진입·basis_revision·대상 상담 집합·응답·요청 키·발생 시각. RESOLVED이고 현재 근거 전체를 덮으면 진입의 `first_confirmed_at`을 처음 한 번만 고정. NOT_RESOLVED는 근거 상담마다 관계 위험 근거 가(고객이 해결 안 됨 선택)로 기록(같은 응답으로 중복 기록 없음) |
 | 결과 집계 | `GET /api/console/crm/recovery-results`(OWNER·ADMIN·MARKETER, 3부 1장 "A/B·흐름 결과"). 군마다 배정 진입 수, 창이 닫힌 수, 관측 중 수, 37일 결과 4종(2부 3장), 창 안 재구매·재문의(새 상담 시작)·수신 거부. 해결 확인율의 군 차이는 "회복 메시지 추가 효과"로 이름 붙이고 Newcombe 95% 구간, 닫힌 진입이 군마다 30 미만이면 표본 부족. 불리한 경험은 진입 뒤 경험 시각 기준 |
 
+#### 회복 보상 요청·승인 첫 구현 (2026-10-26, 야간 위임 P2 다섯 번째 조각)
+
+정한 이유: 2부 4장 "보상: 확인 작업에서 요청, 별도 권한 승인 전 실행 없음"과 부록 A 회복6을 실제 상태로 만든다. 금액 한도·대표 예산 승인 매핑은 정해지지 않았으므로 B-3 "금액 한도 미설정 시 자동 금전 실행 0원, 사람 승인"을 그대로 적용하고, 그 밖의 승인 경로는 열지 않는다.
+
+| 항목 | 첫 구현 |
+|---|---|
+| 요청 | `POST /api/console/tasks/{id}/compensation-requests` `{kind, amountKrw, reason, idempotencyKey}`(작업 담당 AGENT 또는 MANAGER, CSRF). 진행 중인 회복 확인 작업에서만. `kind`는 COUPON·GOODWILL_REFUND, 금액은 1원 이상 정수. 요청 칸에 고객 가치(누적 구매액·등급)를 넣지 않음. 같은 요청자·같은 키는 같은 요청을 돌려주고 본문이 다르면 409 |
+| 승인 | `POST /api/console/compensation-requests/{id}/decision` `{decision, reason, expectedVersion}`(MANAGER). 회사 금액 한도가 없으므로 모든 요청이 승인 대상이며 위임 한도 자동 통과는 없음. 요청자 본인은 승인 못 함(다른 MANAGER가 없으면 대기). 대표의 예산·예외 승인은 매핑 확정 전이라 이 주소에서 받지 않음(OWNER는 403) |
+| 실행 | 승인되면 같은 트랜잭션에서 FAKE 실행 1회(키 `compensation:{id}:FAKE`, 결과는 FAKE 채널 결과 표를 따름). 실제 쿠폰·환불은 실행하지 않음. 결과 미상이면 `EXECUTION_UNKNOWN`으로 두고 완료로 표시하지 않음 |
+| 조회 | `GET /api/console/compensation-requests?status=`: MANAGER·OWNER 전체, AGENT 자기 요청. 업무 금액은 이 업무 담당자에게 보임 |
+| 상태 | REQUESTED → APPROVED → EXECUTED / EXECUTION_UNKNOWN, 또는 REJECTED. `row_version` 비교, 모든 변경에 감사 기록 |
+
 ### B-9. 작업 실행·재시도·복원
 
 #### 실행 순서

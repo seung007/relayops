@@ -1,0 +1,30 @@
+-- 회복 보상 요청·승인 첫 구현(부록 B-8 "회복 보상 요청·승인 첫 구현"). 추가형 변경만 한다.
+CREATE TABLE crm_compensation_requests (
+    id BIGSERIAL PRIMARY KEY,
+    organization_id BIGINT NOT NULL REFERENCES organizations(id),
+    task_id BIGINT NOT NULL,
+    customer_id BIGINT NOT NULL,
+    kind TEXT NOT NULL CHECK (kind IN ('COUPON', 'GOODWILL_REFUND')),
+    amount_krw BIGINT NOT NULL CHECK (amount_krw > 0),
+    reason TEXT NOT NULL,
+    requested_by BIGINT NOT NULL REFERENCES users(id),
+    idempotency_key TEXT NOT NULL,
+    request_sha256 TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'REQUESTED' CHECK (status IN ('REQUESTED', 'APPROVED', 'REJECTED', 'EXECUTED', 'EXECUTION_UNKNOWN')),
+    decided_by BIGINT REFERENCES users(id),
+    decision_reason TEXT,
+    decided_at TIMESTAMPTZ,
+    execution_key TEXT,
+    executed_at TIMESTAMPTZ,
+    is_fake_execution BOOLEAN NOT NULL DEFAULT TRUE,
+    row_version BIGINT NOT NULL DEFAULT 0,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE (organization_id, requested_by, idempotency_key),
+    UNIQUE (organization_id, execution_key),
+    FOREIGN KEY (organization_id, task_id) REFERENCES crm_tasks(organization_id, id),
+    FOREIGN KEY (customer_id, organization_id) REFERENCES customers(id, organization_id),
+    CHECK (decided_by IS NULL OR decided_by <> requested_by),
+    CHECK (status = 'REQUESTED' OR (decided_by IS NOT NULL AND decision_reason IS NOT NULL)),
+    CHECK (status NOT IN ('EXECUTED', 'EXECUTION_UNKNOWN') OR execution_key IS NOT NULL)
+);
+CREATE INDEX crm_compensation_requests_status ON crm_compensation_requests (organization_id, status, created_at);
