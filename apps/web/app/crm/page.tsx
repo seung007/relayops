@@ -167,7 +167,7 @@ function CustomerPanel({ canRisk }: { canRisk: boolean }) {
             <ol className="space-y-1">
               {timeline.items.map((item, index) => (
                 <li key={index} className="flex gap-3">
-                  <time className="w-44 text-slate-500">{new Date(item.occurredAt).toLocaleString("ko-KR")}</time>
+                  <time className="w-44 text-slate-500">{new Date(item.occurredAt).toLocaleString("ko-KR", { timeZone: "Asia/Seoul" })}</time>
                   <span>{timelineLabel[item.type] ?? item.type}{item.orderId && ` · 주문 ${item.orderId}`}{item.conversationId && ` · 상담 ${item.conversationId}`}
                     {item.status && ` · ${item.status}`}{item.score !== undefined && ` · ${item.score}점`}{item.validOrder === false && " · 유효 주문 아님"}</span>
                 </li>
@@ -226,7 +226,7 @@ function TaskPanel({ role, canClaim }: { role: string; canClaim: boolean }) {
               <tr key={task.id} className="border-t">
                 <td>{taskLabel[task.kind] ?? task.kind}</td>
                 <td>{taskLabel[task.reasonCode] ?? task.reasonCode}</td>
-                <td>{new Date(task.dueAt).toLocaleString("ko-KR")}</td>
+                <td>{new Date(task.dueAt).toLocaleString("ko-KR", { timeZone: "Asia/Seoul" })}</td>
                 <td>{taskLabel[task.status] ?? task.status}</td>
                 <td>{task.customerId ?? "가림"}</td>
                 <td className="space-x-1 text-right">
