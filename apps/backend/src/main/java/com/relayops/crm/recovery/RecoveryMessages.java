@@ -40,7 +40,7 @@ public class RecoveryMessages {
     }
 
     /** 보낼 수 있는 첫 시각: 기준 시각이 창 안이면 그대로, 18시 이후면 다음 날 10시, 10시 전이면 그날 10시. */
-    static Instant firstAllowed(Instant basis, ZoneId zone) {
+    public static Instant firstAllowed(Instant basis, ZoneId zone) {
         ZonedDateTime local = basis.atZone(zone);
         LocalTime time = local.toLocalTime();
         if (!time.isBefore(WINDOW_START) && time.isBefore(WINDOW_END)) return basis;

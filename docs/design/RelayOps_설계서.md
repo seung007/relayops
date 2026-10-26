@@ -1987,6 +1987,23 @@ teams·team_members(용량·응대 상태·마지막 배정), saved_views(검증
 | 문구 | 고정 템플릿 `RECOVERY_APOLOGY_V1`. 고객 가치·위험 점수·주의 표시·실험군을 넣지 않음 |
 | 실행 시점 | `POST /crm/recovery-evaluations`가 진입을 평가할 때 함께 처리(정기 작업자는 다음 단계) |
 
+#### 소모품 재구매 흐름 첫 구현 (2026-10-26, 야간 위임 P3 첫 조각)
+
+정한 이유: B-6 계약과 흐름 파일의 첫 흐름(2단계·쿠폰 없음)을 실제 진입·발송·측정 상태로 만든다. 실제 채널은 쓰지 않고 FAKE만 쓴다.
+
+| 항목 | 첫 구현 |
+|---|---|
+| 상품 주기 | `PUT /api/console/products/{id}/cycle` `{cycleDays, enabled, expectedVersion, reason}`(MARKETER, CSRF). 판 기록 표 `crm_product_cycles`(판마다 행, 7~365일). 마지막 판이 현재값. 바뀐 판은 새 진입부터 |
+| 흐름 설정 | `crm_flows`(회사·흐름 키 `CONSUMABLE_REORDER_V1`·켜짐·켠 시각·대조군 비율(시작 10, 1~15)·긴급 중지). `POST /api/console/flows/CONSUMABLE_REORDER_V1/enable`·`/disable`(MARKETER). 켠 시각 전 예정은 진입시키지 않음(초기 가져오기) |
+| 기준 구매·일정 | 상품마다 가장 최근 유효 구매 품목(`ordered_at, order_id, line_id` 순). 1단계 = 기준 구매일 + 주기 − 3일 10:00(회사 시간대), 2단계 = 1단계 원래 예정 + 3일 10:00, 측정 종료 = 2단계 원래 예정 + 5일. 진입 때 고정 |
+| 진입 조건 | 평가 시각이 1단계 예정 이상이고 예정 + 48시간 미만, 켜진 흐름, 켜진 상품 주기, 광고 동의 GRANTED, 주의 표시 없음, 회복 처리 중 아님(진입 자동 단계가 WAITING/READY이고 메시지가 끝나지 않았거나, 진행 중인 확인 작업이 있음). 고객당 진행 중 판촉 흐름 1개(상품이 여럿이면 예정 빠른 순 → 상품 ID 순으로 1개). 48시간을 넘긴 예정은 진입시키지 않고 `missed`로 셈 |
+| 중복 방지 | `UNIQUE(회사, 흐름 키, 고객, 상품, 기준 품목)`. 주기 판이 바뀌어도 재진입하지 않음 |
+| 배정 | 진입 때 고정. `sha256(회사:흐름:고객:상품:기준 품목)` 앞 8바이트 mod 100 < 대조군 비율이면 대조군. 이후 발송 실패·철회·중단도 분모에 남음 |
+| 단계 발송 | 발송군만. 각 단계 키 `flow:{진입}:{단계}:FAKE_EMAIL`, 유효 기한 = 원래 예정 + 48시간. 검사: 긴급 중지(보류) → 같은 상품 재구매(진입 STOPPED/PURCHASE) → 동의 철회·불명(STOPPED/CONSENT) → 주의 표시(STOPPED/CAUTION) → 고객 광고 상한(모든 판촉 흐름 합쳐 최근 168시간 ACCEPTED·UNKNOWN 2건, 넘으면 그 단계 SKIPPED `AD_CAP`) → 시간 창 → FAKE 결과. 사과형 문구: 발송 업무일 d의 `[d−29일, d+1일)` 안 관계 위험 확정 근거 또는 IN_PROGRESS·SNOOZED 상담이 있으면 `CONSUMABLE_REORDER_APOLOGY_V1`, 아니면 `CONSUMABLE_REORDER_V1` |
+| 진입 종료 | 두 단계가 ACCEPTED·SKIPPED·EXPIRED 등 끝난 상태면 COMPLETED, 중단이면 STOPPED. UNKNOWN은 대사 대상으로 남김 |
+| 측정 | `GET /api/console/flows/CONSUMABLE_REORDER_V1/results`(MARKETER·OWNER·ADMIN). 군마다 배정 고객 수, 창이 닫힌 고객 수, 창 `[진입 시각, 측정 종료)` 안 같은 상품 유효 재구매 고객 수·비율, 다른 상품 구매 고객 수, 관측 중 수. 두 군 비율 차이와 Newcombe(Wilson) 95% 구간, 군마다 닫힌 고객 30명 미만이면 `INSUFFICIENT_SAMPLE`. FAKE 결과임을 응답에 표시 |
+| 실행 시점 | `POST /api/console/crm/flow-evaluations` `{customerId}`(ADMIN·MARKETER). 정기 작업자는 다음 단계 |
+
 ### B-9. 작업 실행·재시도·복원
 
 #### 실행 순서
