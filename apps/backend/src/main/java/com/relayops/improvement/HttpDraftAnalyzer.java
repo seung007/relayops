@@ -1,6 +1,7 @@
 package com.relayops.improvement;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.relayops.security.AiCallGate;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.MediaType;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
@@ -21,9 +22,9 @@ public class HttpDraftAnalyzer implements DraftAnalyzer {
 
     public HttpDraftAnalyzer(ObjectMapper json, @Value("${relayops.ai.base-url:http://localhost:8000}") String baseUrl,
                              @Value("${relayops.ai.enabled:false}") boolean enabled,
-                             @Value("${relayops.voc.timeout-seconds:60}") long timeoutSeconds) {
+                             @Value("${relayops.voc.timeout-seconds:60}") long timeoutSeconds, AiCallGate aiCalls) {
         this.json = json;
-        this.enabled = enabled;
+        this.enabled = aiCalls.permits(enabled);
         SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
         factory.setConnectTimeout(Duration.ofSeconds(2));
         factory.setReadTimeout(Duration.ofSeconds(timeoutSeconds));

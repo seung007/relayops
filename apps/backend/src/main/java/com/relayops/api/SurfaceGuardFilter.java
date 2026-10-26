@@ -5,6 +5,7 @@ import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.core.Ordered;
+import org.springframework.context.annotation.Profile;
 import org.springframework.core.annotation.Order;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Component;
@@ -16,8 +17,10 @@ import java.nio.charset.StandardCharsets;
 /**
  * 고객 화면과 콘솔은 다른 앱이고 서버는 하나다(ADR-055, CONTRACTS 3절).
  * 고객 경로에 작업자 신원이 오거나 콘솔 경로에 고객 신원이 오면 컨트롤러에 닿기 전에 403 SURFACE_MISMATCH로 거절한다.
+ * f0 검증 설정에서는 머리글 신원을 쓰지 않고 서버 세션으로만 정하므로 이 필터를 두지 않는다(F0 준비 문서 3-1절).
  */
 @Component
+@Profile("!f0")
 @Order(Ordered.HIGHEST_PRECEDENCE)
 public class SurfaceGuardFilter extends OncePerRequestFilter {
     static final String ACTOR_HEADER = "X-Actor-Id";

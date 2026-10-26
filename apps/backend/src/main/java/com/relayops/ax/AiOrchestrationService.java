@@ -1,5 +1,6 @@
 package com.relayops.ax;
 
+import com.relayops.security.AiCallGate;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.slf4j.Logger;
@@ -41,14 +42,15 @@ public class AiOrchestrationService {
     public AiOrchestrationService(JdbcTemplate db, ObjectMapper json, AxRoutingService routing,
                                   ContextSnapshotService snapshots, PlatformTransactionManager transactions,
                                   @Value("${relayops.ai.base-url:http://localhost:8000}") String baseUrl,
-                                  @Value("${relayops.ai.enabled:false}") boolean enabled) {
+                                  @Value("${relayops.ai.enabled:false}") boolean enabled,
+                                  AiCallGate aiCalls) {
         this.db = db;
         this.json = json;
         this.routing = routing;
         this.snapshots = snapshots;
         this.newTransaction = new TransactionTemplate(transactions);
         this.newTransaction.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
-        this.enabled = enabled;
+        this.enabled = aiCalls.permits(enabled);
         this.client = client(baseUrl, Duration.ofSeconds(12));
     }
 

@@ -69,3 +69,9 @@
 - 2026-10-26T09:54:30.433Z · changed · `docs/design/RelayOps_설계서.md`
 - 2026-10-26T09:54:32.861Z · changed · `docs/design/RelayOps_설계서.md`
 - 2026-10-26T09:54:37.211Z · changed · `docs/design/RelayOps_설계서.md`
+- 2026-10-26T09:55:08.536Z · changed · `docs/design/RelayOps_설계서.md`
+- 2026-10-26T09:55:16.360Z · changed · `docs/AI_HANDOFF.md`
+- 2026-10-26T09:55:20.536Z · changed · `docs/AI_HANDOFF.md`
+- 2026-10-26T09:55:22.384Z · changed · `docs/AI_HANDOFF.md`
+- 2026-10-26T09:55:29.229Z · changed · `docs/AI_HANDOFF.md`
+- 2026-10-26T09:55:44.599Z · changed · `docs/CHANGELOG.md`
