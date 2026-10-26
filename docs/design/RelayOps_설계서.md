@@ -1417,8 +1417,19 @@ LLM을 모든 일에 쓰면 비용·지연이 커요. 작은 모델부터 쓰고
 | 묶음 | `apps/ai/models/cstype/<모델 판>/`에 `model.joblib`·`manifest.json`(유형 순서·문턱·데이터 요약값·코드 판·scikit-learn 판·모델 해시)·`evaluation.json`. 사용할 판은 `apps/ai/models/cstype/ACTIVE`. 시작할 때 해시를 확인하고, 실패하면 키워드 규칙(`keyword-rules-v1`)으로 돌아가며 모든 제안을 기각으로 표시 |
 | `POST /ai/classify` 요청 | `requestId`, `organizationId`, `sourceId`, `sourceRevision`, `texts`(같은 상담 고객 글 1~3개, 위 "입력" 행과 맞춤 — 기존 "글" 한 칸 표현과의 차이를 이 판으로 닫음), `inputCutoff`, `taxonomyVersion`(`cs-route-map-v1`), `allowedModelVersions`(비면 거부), `deadline` |
 | `POST /ai/classify` 응답 | `requestId`, `suggestedType`, `scores`(상위 3개 유형·점수), `rejected`, `reason`(`LOW_CONFIDENCE`·`MODEL_NOT_ALLOWED`·`TAXONOMY_MISMATCH`·`DEADLINE_PASSED`·`MODEL_UNAVAILABLE`·없음), `modelVersion`, `inputHash`(sha256: sourceId·sourceRevision·inputCutoff·글), `elapsedMs`. 기각이어도 200. Java는 받은 모델 판·입력 요약값을 요청과 대조하고, 그 사이 상담·직원 확정이 바뀌었으면 늦은 제안으로 덮지 않음 |
-| 쓰임 | 그림자 실행·담당자 제안까지만. 처리 경로·권한·자동 발송·관계 위험 점수는 이 출력으로 바뀌지 않음. Java 쪽 제안·확정·수정 기록은 다음 조각 |
+| 쓰임 | 그림자 실행·담당자 제안까지만. 처리 경로·권한·자동 발송·관계 위험 점수는 이 출력으로 바뀌지 않음. Java 쪽 제안·확정·수정 기록은 아래 "Java 쪽 예측·확정 기록" |
 | 첫 실행 결과 | 2026-10-26 클라우드 작업 공간 실행 값은 `evaluation.json`과 CHANGELOG에 둠. 합성 계열 분할에서의 값이며 실제 상담 성능이 아님 |
+
+### Java 쪽 예측·확정 기록 (2026-10-26, 야간 위임 P5 두 번째 조각)
+
+| 항목 | 첫 구현 |
+|---|---|
+| 표 | V38 `ml_model_versions`(모델 판·유형 체계 판·단계 SHADOW/SUGGEST/BLOCKED), `ml_predictions`(회사·상담·원천 판·입력 끝 시각·입력 요약값·요청 번호·모델 판·제안 유형·상위 점수·기각·이유·걸린 시간·상태 SHADOW/SUGGESTED/STALE, `UNIQUE(회사, 상담, 원천 판, 모델 판)`), `ml_type_decisions`(직원 확정, 추가만: 유형·ACCEPTED/MODIFIED/MANUAL·예측 번호·원천 판·사유·직원). 묶어 둔 첫 모델 판은 SHADOW로 넣음(그림자 단계 유지, 사용자 확인 목록) |
+| 입력 고정 | 원천 판 = 그 상담의 삭제·내부 아닌 고객 글 중 가장 큰 글 번호, 입력 끝 시각 = 그 글의 작성 시각, 글 = 마지막 고객 글 1~3개. 입력 요약값은 Python `input_hash`와 같은 규칙(같은 고정값을 두 스택 시험이 확인) |
+| 요청·대조 | 허용 모델 판(SHADOW·SUGGEST)이 없으면 부르지 않음. 응답의 요청 번호·모델 판(허용 목록 안)·입력 요약값·유형(27종+UNKNOWN)을 대조하고 안 맞으면 저장하지 않음. 저장 직전에 상담 행을 잠그고 원천 판이 바뀌었거나 요청 뒤 직원 확정이 생겼으면 STALE로 저장(제안으로 보이지 않음) |
+| 보기 | `GET /api/console/conversations/{id}/type-suggestion`(MANAGER, 담당 AGENT): 현재 원천 판, 현재 판의 SUGGESTED 제안(그림자는 숨김), 마지막 확정 |
+| 확정 | `POST /api/console/conversations/{id}/type-decisions` `{type, predictionId?, sourceRevision, reason?}`(MANAGER, 담당 AGENT, CSRF). 원천 판이 바뀌었으면 409 `STALE_REVISION`. 제안과 같으면 ACCEPTED, 다르면 MODIFIED, 제안 없이면 MANUAL. 처리 경로·권한·자동 발송은 바뀌지 않음 |
+| Python 호출 | 요청 쪽은 서비스와 시험용 분류기로만 확인. `f0` 설정의 AI 호출 0 조건 때문에 실제 호출 연결과 그림자 실행 작업은 검색·분석 경로를 열 때 함께 |
 
 ### 파인튜닝 (미룸)
 

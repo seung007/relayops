@@ -77,3 +77,10 @@ def test_classify_endpoint_contract():
     assert client.post("/ai/classify", json={**body, "texts": ["a", "b", "c", "d"]}).status_code == 422
     again = client.post("/ai/classify", json={**body, "sourceRevision": 3}).json()
     assert again["inputHash"] != data["inputHash"]
+
+
+def test_input_hash_matches_the_java_side() -> None:
+    # Java TypeSuggestionApiTest와 같은 입력·같은 값(따옴표·줄바꿈·탭·제어 문자·역빗금 포함)
+    from app.cstype.model import input_hash
+    texts = ['배송이 "아직" 안 와요\n언제 와요?', "tab\there \x01 끝\\"]
+    assert input_hash("42", 7, "2026-10-26T01:02:03Z", texts) == "226666915f9cb304f9aa83d319f3443d52c3bd319977bb99aa32306b5508ec3f"

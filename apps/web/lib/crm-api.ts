@@ -37,6 +37,24 @@ export type Task = {
   customerId?: string; assigneeUserId?: string | null; note?: string | null;
 };
 
+export type TypeSuggestion = {
+  conversationId: string; sourceRevision: number;
+  suggestion: { predictionId: string; suggestedType: string; rejected: boolean; reason: string | null; modelVersion: string;
+    scores: Array<{ type: string; score: number }> | null } | null;
+  lastDecision: { type: string; decision: string; predictionId: string | null; sourceRevision: number; decidedBy: string; decidedAt: string } | null;
+  types: Array<{ code: string; name: string }>;
+};
+
+export type Compensation = {
+  id: string; taskId: string; customerId: string; kind: string; amountKrw: number; reason: string; requestedBy: string; status: string;
+  decidedBy: string | null; decisionReason: string | null; executionKey: string | null; fakeExecution: boolean; rowVersion: number; createdAt: string;
+};
+
+export type RunResult = {
+  runId: string; basisDate: string; status: string; attemptNo: number; processedCount: number; lastCustomerId: string | null; skipped: boolean;
+  errorCode: string | null;
+};
+
 let csrfToken: string | null = null;
 
 async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
@@ -85,6 +103,16 @@ export const crm = {
   claim: (task: Task) => call<Task>("POST", `/tasks/${task.id}/claim`, { expectedVersion: task.rowVersion }),
   complete: (task: Task, resolutionCode: string, note: string) =>
     call<Task>("POST", `/tasks/${task.id}/complete`, { expectedVersion: task.rowVersion, resolutionCode, note }),
+  typeSuggestion: (conversationId: string) => call<TypeSuggestion>("GET", `/conversations/${encodeURIComponent(conversationId)}/type-suggestion`),
+  decideType: (conversationId: string, body: { type: string; sourceRevision: number; predictionId?: string; reason?: string }) =>
+    call<TypeSuggestion["lastDecision"]>("POST", `/conversations/${encodeURIComponent(conversationId)}/type-decisions`, body),
+  compensations: (status?: string) => call<{ items: Compensation[] }>("GET", `/compensation-requests${status ? `?status=${status}` : ""}`),
+  requestCompensation: (task: Task, kind: string, amountKrw: number, reason: string) =>
+    call<Compensation>("POST", `/tasks/${task.id}/compensation-requests`, { kind, amountKrw, reason, idempotencyKey: crypto.randomUUID() }),
+  decideCompensation: (item: Compensation, decision: "APPROVED" | "REJECTED", reason: string) =>
+    call<Compensation>("POST", `/compensation-requests/${item.id}/decision`, { decision, reason, expectedVersion: item.rowVersion }),
+  runRecoveryEvaluation: () => call<RunResult>("POST", "/crm/recovery-evaluation-runs", {}),
+  runFlowEvaluation: () => call<RunResult>("POST", "/crm/flow-evaluation-runs", {}),
 };
 
 // 화면 문구. 코드 값을 그대로 보이지 않는다.
@@ -111,4 +139,8 @@ export const taskLabel: Record<string, string> = {
   RECOVERY_CHECK: "회복 확인", SEVERE_REVIEW: "심각 의견 즉시 검토", NOT_READY_BY_WAIT_DEADLINE: "대기 기한까지 처리 준비 안 됨",
   MESSAGE_SKIPPED: "회복 메시지를 보낼 수 없음", MESSAGE_EXPIRED: "회복 메시지 기한 지남", CONFIRMED_HIGH_VOC: "직원이 확인한 심각한 의견",
   OPEN: "대기", IN_PROGRESS: "진행 중", DONE: "완료", CANCELLED: "취소",
+};
+export const compensationLabel: Record<string, string> = {
+  COUPON: "쿠폰", GOODWILL_REFUND: "호의 환불", REQUESTED: "승인 대기", APPROVED: "승인됨", REJECTED: "기각",
+  EXECUTED: "실행됨(FAKE)", EXECUTION_UNKNOWN: "실행 결과 미상", ACCEPTED: "제안 수락", MODIFIED: "제안 수정", MANUAL: "직접 지정",
 };

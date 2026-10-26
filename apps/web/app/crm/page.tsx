@@ -3,7 +3,8 @@
 // 세션 신원 업무 화면(최소 연결). 시각 디자인은 별도 작업이 정한다. 여기서는 실제 API·역할·상태·실패를 그대로 보인다.
 import { FormEvent, useCallback, useEffect, useState } from "react";
 import {
-  ApiError, conditionLabel, crm, CustomerRisk, CustomerState, LoginResult, Me, reasonLabel, stageLabel, Task, taskLabel, Timeline, timelineLabel,
+  ApiError, Compensation, compensationLabel, conditionLabel, crm, CustomerRisk, CustomerState, LoginResult, Me, reasonLabel, RunResult, stageLabel, Task,
+  taskLabel, Timeline, timelineLabel, TypeSuggestion,
 } from "@/lib/crm-api";
 
 function message(error: unknown): string {
@@ -86,7 +87,13 @@ export default function CrmPage() {
         <>
           <p className="text-slate-600">이 역할이 쓸 수 있는 기능: {me.capabilities.length ? me.capabilities.join(", ") : "없음"}</p>
           {me.capabilities.includes("CUSTOMER_STATE_READ") && <CustomerPanel canRisk={me.capabilities.includes("CUSTOMER_RISK_READ")} />}
-          {me.capabilities.includes("TASK_READ") && <TaskPanel role={me.role ?? ""} canClaim={me.capabilities.includes("TASK_CLAIM")} />}
+          {me.capabilities.includes("TASK_READ") && <TaskPanel role={me.role ?? ""} canClaim={me.capabilities.includes("TASK_CLAIM")}
+            canRequestCompensation={me.capabilities.includes("COMPENSATION_REQUEST")} />}
+          {me.capabilities.includes("COMPENSATION_READ") && <CompensationPanel canDecide={me.capabilities.includes("COMPENSATION_DECIDE")} />}
+          {me.capabilities.includes("CONVERSATION_TYPE_READ") && <ConversationTypePanel />}
+          {(me.capabilities.includes("RECOVERY_EVALUATE") || me.capabilities.includes("FLOW_EVALUATE")) && (
+            <RunPanel recovery={me.capabilities.includes("RECOVERY_EVALUATE")} flow={me.capabilities.includes("FLOW_EVALUATE")} />
+          )}
         </>
       )}
     </main>
@@ -181,7 +188,7 @@ function CustomerPanel({ canRisk }: { canRisk: boolean }) {
   );
 }
 
-function TaskPanel({ role, canClaim }: { role: string; canClaim: boolean }) {
+function TaskPanel({ role, canClaim, canRequestCompensation }: { role: string; canClaim: boolean; canRequestCompensation: boolean }) {
   const [scope, setScope] = useState<"queue" | "mine" | "all">(role === "AGENT" ? "mine" : "all");
   const [tasks, setTasks] = useState<Task[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -238,11 +245,170 @@ function TaskPanel({ role, canClaim }: { role: string; canClaim: boolean }) {
                       if (note) act(() => crm.complete(task, "CONTACTED", note));
                     }}>끝내기</button>
                   )}
+                  {canRequestCompensation && task.kind === "RECOVERY_CHECK" && task.status === "IN_PROGRESS" && (
+                    <button className="rounded border px-2" onClick={() => {
+                      const amount = Number(window.prompt("보상 금액(원, 쿠폰)") ?? "");
+                      const reason = amount > 0 ? window.prompt("요청 사유") : null;
+                      if (amount > 0 && reason) act(() => crm.requestCompensation(task, "COUPON", amount, reason));
+                    }}>보상 요청</button>
+                  )}
                 </td>
               </tr>
             ))}
           </tbody>
         </table>
+      )}
+    </section>
+  );
+}
+
+function CompensationPanel({ canDecide }: { canDecide: boolean }) {
+  const [items, setItems] = useState<Compensation[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const load = useCallback(async () => {
+    setError(null);
+    try {
+      setItems((await crm.compensations()).items);
+    } catch (failure) {
+      setError(message(failure));
+    }
+  }, []);
+
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  async function decide(item: Compensation, decision: "APPROVED" | "REJECTED") {
+    const reason = window.prompt(decision === "APPROVED" ? "승인 사유" : "기각 사유");
+    if (!reason) return;
+    try {
+      await crm.decideCompensation(item, decision, reason);
+    } catch (failure) {
+      setError(message(failure)); // 본인 요청·판 충돌은 서버가 거절한다
+    }
+    await load();
+  }
+
+  return (
+    <section className="space-y-3 rounded border p-4">
+      <h2 className="font-medium">회복 보상 요청</h2>
+      <p className="text-xs text-slate-500">금액 한도가 정해지지 않아 모든 요청이 팀장 승인 대상이에요. 실행은 FAKE예요.</p>
+      {error && <p role="alert" className="text-red-700">{error}</p>}
+      {items === null ? <p className="text-slate-600">불러오는 중…</p> : items.length === 0 ? <p className="text-slate-600">요청이 없어요.</p> : (
+        <table className="w-full text-left">
+          <thead><tr className="text-slate-500"><th>종류</th><th>금액</th><th>사유</th><th>상태</th><th>고객</th><th /></tr></thead>
+          <tbody>
+            {items.map((item) => (
+              <tr key={item.id} className="border-t">
+                <td>{compensationLabel[item.kind] ?? item.kind}</td>
+                <td>{item.amountKrw.toLocaleString("ko-KR")}원</td>
+                <td>{item.reason}</td>
+                <td>{compensationLabel[item.status] ?? item.status}</td>
+                <td>{item.customerId}</td>
+                <td className="space-x-1 text-right">
+                  {canDecide && item.status === "REQUESTED" && (
+                    <>
+                      <button className="rounded border px-2" onClick={() => decide(item, "APPROVED")}>승인</button>
+                      <button className="rounded border px-2" onClick={() => decide(item, "REJECTED")}>기각</button>
+                    </>
+                  )}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </section>
+  );
+}
+
+function ConversationTypePanel() {
+  const [conversationId, setConversationId] = useState("");
+  const [view, setView] = useState<TypeSuggestion | null>(null);
+  const [choice, setChoice] = useState("");
+  const [error, setError] = useState<string | null>(null);
+
+  async function lookup(event?: FormEvent) {
+    event?.preventDefault();
+    setError(null);
+    try {
+      const next = await crm.typeSuggestion(conversationId);
+      setView(next);
+      setChoice(next.suggestion?.suggestedType ?? next.lastDecision?.type ?? "");
+    } catch (failure) {
+      setView(null);
+      setError(message(failure));
+    }
+  }
+
+  async function confirm() {
+    if (!view || !choice) return;
+    const changed = view.suggestion && choice !== view.suggestion.suggestedType;
+    const reason = changed ? window.prompt("제안과 다르게 고른 이유") ?? undefined : undefined;
+    try {
+      await crm.decideType(conversationId, { type: choice, sourceRevision: view.sourceRevision, predictionId: view.suggestion?.predictionId, reason });
+    } catch (failure) {
+      setError(message(failure)); // 새 고객 글이 오면 409로 다시 보게 한다
+    }
+    await lookup();
+  }
+
+  const name = (code: string) => view?.types.find((type) => type.code === code)?.name ?? code;
+  return (
+    <section className="space-y-3 rounded border p-4">
+      <h2 className="font-medium">상담 유형 확인</h2>
+      <p className="text-xs text-slate-500">모델 제안은 참고용이에요. 고른 유형은 처리 경로·권한·자동 발송을 바꾸지 않아요.</p>
+      <form onSubmit={lookup} className="flex gap-2">
+        <input value={conversationId} onChange={(event) => setConversationId(event.target.value)} placeholder="상담 번호" required
+          className="w-40 rounded border px-2 py-1" />
+        <button className="rounded border px-3 py-1">보기</button>
+      </form>
+      {error && <p role="alert" className="text-red-700">{error}</p>}
+      {view && (
+        <div className="space-y-2">
+          <p>{view.suggestion
+            ? `모델 제안: ${name(view.suggestion.suggestedType)}${view.suggestion.rejected ? " (확신 낮음, 직접 골라 주세요)" : ""}`
+            : "지금 글에 대한 모델 제안이 없어요."}</p>
+          {view.lastDecision && <p className="text-slate-600">마지막 확정: {name(view.lastDecision.type)} · {compensationLabel[view.lastDecision.decision] ?? view.lastDecision.decision}</p>}
+          <div className="flex gap-2">
+            <select value={choice} onChange={(event) => setChoice(event.target.value)} className="rounded border px-2 py-1">
+              <option value="">유형 고르기</option>
+              {view.types.map((type) => <option key={type.code} value={type.code}>{type.code} {type.name}</option>)}
+            </select>
+            <button className="rounded bg-slate-900 px-3 py-1 text-white" onClick={confirm} disabled={!choice}>확정</button>
+          </div>
+        </div>
+      )}
+    </section>
+  );
+}
+
+function RunPanel({ recovery, flow }: { recovery: boolean; flow: boolean }) {
+  const [result, setResult] = useState<RunResult | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  async function run(action: () => Promise<RunResult>) {
+    setError(null);
+    try {
+      setResult(await action());
+    } catch (failure) {
+      setError(message(failure));
+    }
+  }
+
+  return (
+    <section className="space-y-2 rounded border p-4">
+      <h2 className="font-medium">하루 실행</h2>
+      <p className="text-xs text-slate-500">자동 예약은 꺼져 있어요. 같은 날 두 번 누르면 이미 끝난 실행을 보여 줘요.</p>
+      <div className="flex gap-2">
+        {recovery && <button className="rounded border px-3 py-1" onClick={() => run(crm.runRecoveryEvaluation)}>회복 평가 실행</button>}
+        {flow && <button className="rounded border px-3 py-1" onClick={() => run(crm.runFlowEvaluation)}>재구매 흐름 평가 실행</button>}
+      </div>
+      {error && <p role="alert" className="text-red-700">{error}</p>}
+      {result && (
+        <p>기준일 {result.basisDate} · {result.skipped ? "오늘 이미 끝남" : result.status} · 처리 {result.processedCount}명 · 시도 {result.attemptNo}번째
+          {result.errorCode && ` · 오류 ${result.errorCode}`}</p>
       )}
     </section>
   );
