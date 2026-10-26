@@ -48,8 +48,7 @@ class CrmSyntheticSchedulerTest {
 
     @BeforeEach
     void setUp() {
-        db.update("DELETE FROM job_attempts");
-        db.update("DELETE FROM job_runs");
+        clearDailyRuns(db);
         orgA = Long.parseLong(organizationId(db, F0SyntheticSeed.ORGANIZATION_A));
     }
 
@@ -66,10 +65,10 @@ class CrmSyntheticSchedulerTest {
         customerWithConversation();
         scheduler.tick();
         int organizations = db.queryForObject("SELECT count(*) FROM organizations", Integer.class);
-        assertThat(db.queryForObject("SELECT count(*) FROM job_runs WHERE status = 'SUCCEEDED'", Integer.class)).isEqualTo(organizations * 2);
+        assertThat(db.queryForObject("SELECT count(*) FROM job_runs WHERE status = 'SUCCEEDED'", Integer.class)).isEqualTo(organizations * 3);
         scheduler.tick();
-        assertThat(db.queryForObject("SELECT count(*) FROM job_runs", Integer.class)).as("같은 날 두 번째 예약은 새 실행 없음").isEqualTo(organizations * 2);
-        assertThat(db.queryForObject("SELECT count(*) FROM job_attempts", Integer.class)).isEqualTo(organizations * 2);
+        assertThat(db.queryForObject("SELECT count(*) FROM job_runs", Integer.class)).as("같은 날 두 번째 예약은 새 실행 없음").isEqualTo(organizations * 3);
+        assertThat(db.queryForObject("SELECT count(*) FROM job_attempts", Integer.class)).isEqualTo(organizations * 3);
         assertThat(db.queryForObject("SELECT count(*) FROM job_attempts WHERE started_by IS NOT NULL", Integer.class)).as("예약 행위자는 SYSTEM").isZero();
     }
 

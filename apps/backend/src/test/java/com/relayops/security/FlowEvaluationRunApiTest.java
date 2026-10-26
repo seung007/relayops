@@ -43,8 +43,7 @@ class FlowEvaluationRunApiTest {
     @BeforeEach
     void setUp() {
         db.update("DELETE FROM login_attempts");
-        db.update("DELETE FROM job_attempts");
-        db.update("DELETE FROM job_runs");
+        clearDailyRuns(db);
         orgA = Long.parseLong(organizationId(db, F0SyntheticSeed.ORGANIZATION_A));
         marketer = userId(db, MARKETER);
     }
@@ -89,6 +88,14 @@ class FlowEvaluationRunApiTest {
         return customer;
     }
 
+    /** 오늘 정기 상태 실행(운영 관리자). 흐름 진입은 이것이 성공한 뒤에만 시작한다. */
+    void stateRun() {
+        Session admin = as(ADMIN);
+        HttpProbe.Reply state = admin.http().post("/api/console/crm/state-runs", Map.of(), CSRF_HEADER, admin.token());
+        assertThat(state.status()).as(state.body()).isEqualTo(200);
+        assertThat(state.json().get("status").asText()).isEqualTo("SUCCEEDED");
+    }
+
     int enrollments(long customer) {
         return db.queryForObject("SELECT count(*) FROM crm_flow_enrollments WHERE customer_id = ?", Integer.class, customer);
     }
@@ -97,6 +104,15 @@ class FlowEvaluationRunApiTest {
     void aDailyRunEnrollsDueCustomersOnceAndTheSameDayIsSkipped() {
         flow(true);
         long c = dueCustomer();
+        HttpProbe.Reply blocked = run(as(MARKETER));
+        assertThat(blocked.status()).as("오늘 상태 실행 전").isEqualTo(409);
+        assertThat(blocked.json().get("code").asText()).isEqualTo("STATE_RUN_NOT_READY");
+        Session marketer = as(MARKETER);
+        assertThat(marketer.http().post("/api/console/crm/flow-evaluations", Map.of("customerId", Long.toString(c)), CSRF_HEADER, marketer.token())
+                .status()).as("고객 한 명 평가도 같은 순서").isEqualTo(409);
+        assertThat(db.queryForObject("SELECT count(*) FROM job_runs", Integer.class)).as("흐름 실행 행도 만들지 않음").isZero();
+        assertThat(enrollments(c)).isZero();
+        stateRun();
         HttpProbe.Reply first = run(as(MARKETER));
         assertThat(first.status()).as(first.body()).isEqualTo(200);
         System.out.println("[P3-RUN] " + first.body());
@@ -108,13 +124,15 @@ class FlowEvaluationRunApiTest {
         JsonNode second = run(as(ADMIN)).json();
         assertThat(second.get("skipped").asBoolean()).isTrue();
         assertThat(enrollments(c)).isEqualTo(1);
-        assertThat(db.queryForObject("SELECT job_key FROM job_runs", String.class)).isEqualTo("crm.flow-evaluation.CONSUMABLE_REORDER_V1");
+        assertThat(db.queryForList("SELECT job_key FROM job_runs ORDER BY id", String.class))
+                .containsExactly("crm.customer-state", "crm.flow-evaluation.CONSUMABLE_REORDER_V1");
     }
 
     @Test
     void aDisabledFlowTakesNoNewCustomers() {
         flow(false);
         long c = dueCustomer();
+        stateRun();
         JsonNode body = run(as(MARKETER)).json();
         assertThat(body.get("status").asText()).isEqualTo("SUCCEEDED");
         assertThat(enrollments(c)).isZero();

@@ -1,6 +1,7 @@
 package com.relayops.crm.synthetic;
 
 import com.relayops.crm.jobs.DailyCustomerRuns;
+import com.relayops.crm.state.CustomerStateDailyRun;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -30,7 +31,8 @@ public class CrmDailyScheduler {
     public CrmDailyScheduler(DailyCustomerRuns runs, List<DailyCustomerRuns.Job> jobs, JdbcTemplate db, SyntheticEnvironmentGuard guard,
                              ShadowClassifications shadow) {
         this.runs = runs;
-        this.jobs = jobs;
+        // 상태 실행을 먼저: 흐름 진입은 오늘 상태 실행이 SUCCEEDED인 뒤에만 시작한다(작업 정의의 선행 조건으로도 막음)
+        this.jobs = jobs.stream().sorted(java.util.Comparator.comparing(job -> !CustomerStateDailyRun.KEY.equals(job.key()))).toList();
         this.db = db;
         this.shadow = shadow;
     }

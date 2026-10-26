@@ -55,6 +55,9 @@ class FlowRunController {
         }
         DailyCustomerRuns.Run run = runs.runToday(job, membership.get().organizationId(), current.get().staff().id());
         if (run.busy()) return error(request, HttpStatus.CONFLICT, "JOB_RUNNING", "같은 날 실행이 진행 중입니다.");
+        if ("BLOCKED".equals(run.status())) {
+            return error(request, HttpStatus.CONFLICT, run.errorCode(), "오늘 고객 상태 계산이 끝난 뒤에 흐름을 평가할 수 있습니다.");
+        }
         return ResponseEntity.ok(RunResponse.of(run));
     }
 

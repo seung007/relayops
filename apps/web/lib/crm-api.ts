@@ -125,6 +125,7 @@ export const crm = {
   lineage: (from: "CONVERSATION" | "ISSUE", id: string) => call<Lineage>("GET", `/crm/lineage?from=${from}&id=${encodeURIComponent(id)}`),
   runRecoveryEvaluation: () => call<RunResult>("POST", "/crm/recovery-evaluation-runs", {}),
   runFlowEvaluation: () => call<RunResult>("POST", "/crm/flow-evaluation-runs", {}),
+  runStateCalculation: () => call<RunResult>("POST", "/crm/state-runs", {}),
 };
 
 // 화면 문구. 코드 값을 그대로 보이지 않는다.

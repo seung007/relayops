@@ -3,6 +3,7 @@ package com.relayops.crm.flow;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.relayops.crm.state.CrmProfile;
 import com.relayops.crm.state.CustomerStateService;
+import com.relayops.crm.state.CustomerStateDailyRun;
 import com.relayops.security.ApiErrors;
 import com.relayops.security.OpenedRoute;
 import com.relayops.security.StaffDirectory;
@@ -67,8 +68,11 @@ class FlowController {
     private final CustomerStateService states;
     private final ConsumableFlowService flows;
     private final FlowResults results;
+    private final CustomerStateDailyRun stateRun;
 
-    FlowController(StaffSessions sessions, JdbcTemplate db, CustomerStateService states, ConsumableFlowService flows, FlowResults results) {
+    FlowController(StaffSessions sessions, JdbcTemplate db, CustomerStateService states, ConsumableFlowService flows, FlowResults results,
+                   CustomerStateDailyRun stateRun) {
+        this.stateRun = stateRun;
         this.sessions = sessions;
         this.db = db;
         this.states = states;
@@ -147,6 +151,9 @@ class FlowController {
         Long customer = body == null || !body.hasNonNull("customerId") ? null : parse(body.get("customerId").asText());
         if (customer == null) return error(request, HttpStatus.BAD_REQUEST, "INVALID_REQUEST", "customerId가 필요합니다.");
         if (!states.customerExists(staff.organizationId(), customer)) return error(request, HttpStatus.NOT_FOUND, "CUSTOMER_NOT_FOUND", "볼 수 있는 고객이 없습니다.");
+        if (!stateRun.succeeded(staff.organizationId(), stateRun.today(staff.organizationId()))) {
+            return error(request, HttpStatus.CONFLICT, "STATE_RUN_NOT_READY", "오늘 고객 상태 계산이 끝난 뒤에 흐름을 평가할 수 있습니다.");
+        }
         ConsumableFlowService.Evaluation result = flows.evaluate(staff.organizationId(), customer, Instant.now());
         Map<String, Object> view = new LinkedHashMap<>();
         view.put("flowStatus", result.flowStatus());

@@ -94,8 +94,9 @@ export default function CrmPage() {
             canSetLimit={me.capabilities.includes("COMPENSATION_LIMIT_SET")} changes={changes} />}
           {me.capabilities.includes("CONVERSATION_TYPE_READ") && <ConversationTypePanel />}
           {me.capabilities.includes("LINEAGE_READ") && <LineagePanel />}
-          {(me.capabilities.includes("RECOVERY_EVALUATE") || me.capabilities.includes("FLOW_EVALUATE")) && (
-            <RunPanel recovery={me.capabilities.includes("RECOVERY_EVALUATE")} flow={me.capabilities.includes("FLOW_EVALUATE")} />
+          {(me.capabilities.includes("RECOVERY_EVALUATE") || me.capabilities.includes("FLOW_EVALUATE") || me.capabilities.includes("STATE_RUN")) && (
+            <RunPanel recovery={me.capabilities.includes("RECOVERY_EVALUATE")} flow={me.capabilities.includes("FLOW_EVALUATE")}
+              state={me.capabilities.includes("STATE_RUN")} />
           )}
         </>
       )}
@@ -411,7 +412,7 @@ function ConversationTypePanel() {
   );
 }
 
-function RunPanel({ recovery, flow }: { recovery: boolean; flow: boolean }) {
+function RunPanel({ recovery, flow, state }: { recovery: boolean; flow: boolean; state: boolean }) {
   const [result, setResult] = useState<RunResult | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -427,8 +428,9 @@ function RunPanel({ recovery, flow }: { recovery: boolean; flow: boolean }) {
   return (
     <section className="space-y-2 rounded border p-4">
       <h2 className="font-medium">하루 실행</h2>
-      <p className="text-xs text-slate-500">자동 예약은 꺼져 있어요. 같은 날 두 번 누르면 이미 끝난 실행을 보여 줘요.</p>
+      <p className="text-xs text-slate-500">자동 예약은 꺼져 있어요. 같은 날 두 번 누르면 이미 끝난 실행을 보여 줘요. 재구매 흐름은 오늘 고객 상태 계산이 끝난 뒤에 돌아요.</p>
       <div className="flex gap-2">
+        {state && <button className="rounded border px-3 py-1" onClick={() => run(crm.runStateCalculation)}>오늘 상태 계산</button>}
         {recovery && <button className="rounded border px-3 py-1" onClick={() => run(crm.runRecoveryEvaluation)}>회복 평가 실행</button>}
         {flow && <button className="rounded border px-3 py-1" onClick={() => run(crm.runFlowEvaluation)}>재구매 흐름 평가 실행</button>}
       </div>

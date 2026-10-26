@@ -42,8 +42,7 @@ class RecoveryEvaluationRunApiTest {
     @BeforeEach
     void setUp() {
         db.update("DELETE FROM login_attempts");
-        db.update("DELETE FROM job_attempts");
-        db.update("DELETE FROM job_runs");
+        clearDailyRuns(db);
         orgA = Long.parseLong(organizationId(db, F0SyntheticSeed.ORGANIZATION_A));
         today = LocalDate.now(SEOUL);
     }

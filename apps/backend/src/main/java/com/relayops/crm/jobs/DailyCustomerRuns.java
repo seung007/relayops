@@ -50,6 +50,24 @@ public class DailyCustomerRuns {
         List<Long> candidates(long organizationId, LocalDate basis, long after, int limit);
 
         void evaluate(long organizationId, long customerId, long actorUserId);
+
+        /** 시작 전 조건. 값이 있으면 실행 행을 만들지 않고 그 코드로 멈춘다(예: 오늘 상태 실행이 아직 성공하지 않음). */
+        default String precondition(long organizationId, LocalDate basis) {
+            return null;
+        }
+
+        /** 실행권을 잡은 뒤(시도마다) 한 번. 실행 결과를 담을 행 준비 등. */
+        default void begin(long organizationId, long jobRunId, LocalDate basis) {
+        }
+
+        /** 실행 안의 고객 한 명. 기본은 실행 번호를 쓰지 않는 평가. */
+        default void evaluateInRun(long organizationId, long customerId, long actorUserId, long jobRunId, LocalDate basis) {
+            evaluate(organizationId, customerId, actorUserId);
+        }
+
+        /** SUCCEEDED로 바꾸는 같은 트랜잭션 안에서 결과를 발행. 실패하면 run은 FAILED로 남는다. */
+        default void publish(long organizationId, long jobRunId, LocalDate basis) {
+        }
     }
 
     public record Run(long id, LocalDate basisDate, String status, int attemptNo, int processedCount, Long lastCustomerId, boolean skipped,
@@ -60,10 +78,19 @@ public class DailyCustomerRuns {
     public Run runToday(Job job, long organizationId, long actorUserId) {
         Instant now = clock.instant();
         LocalDate basis = LocalDate.ofInstant(now, states.settings(organizationId).zone());
+        String blocked = job.precondition(organizationId, basis);
+        if (blocked != null) return new Run(0, basis, "BLOCKED", 0, 0, null, false, false, blocked);
         String owner = UUID.randomUUID().toString();
         Object claimed = transaction.execute(status -> claim(job.key(), organizationId, basis, now, owner, actorUserId));
         if (claimed instanceof Run decided) return decided;
         Claim claim = (Claim) claimed;
+        try {
+            transaction.executeWithoutResult(tx -> job.begin(organizationId, claim.runId(), basis));
+        } catch (RuntimeException failure) {
+            log.error("Daily run {} could not begin", claim.runId(), failure);
+            finish(organizationId, claim, owner, claim.lastCustomerId(), claim.processed(), "FAILED", "BEGIN_FAILED", null);
+            return load(organizationId, claim.runId(), claim.attemptNo(), false, "BEGIN_FAILED");
+        }
 
         Long last = claim.lastCustomerId();
         int processed = claim.processed();
@@ -72,10 +99,10 @@ public class DailyCustomerRuns {
             if (customers.isEmpty()) break;
             for (Long customer : customers) {
                 try {
-                    job.evaluate(organizationId, customer, actorUserId);
+                    job.evaluateInRun(organizationId, customer, actorUserId, claim.runId(), basis);
                 } catch (RuntimeException failure) {
                     log.error("Daily run {} failed at customer {}; resume continues after {}", claim.runId(), customer, last, failure);
-                    finish(organizationId, claim, owner, last, processed, "FAILED", "CUSTOMER_EVALUATION_FAILED");
+                    finish(organizationId, claim, owner, last, processed, "FAILED", "CUSTOMER_EVALUATION_FAILED", null);
                     return load(organizationId, claim.runId(), claim.attemptNo(), false, "CUSTOMER_EVALUATION_FAILED");
                 }
                 last = customer;
@@ -86,7 +113,13 @@ public class DailyCustomerRuns {
                 return load(organizationId, claim.runId(), claim.attemptNo(), false, "LEASE_LOST");
             }
         }
-        finish(organizationId, claim, owner, last, processed, "SUCCEEDED", null);
+        try {
+            finish(organizationId, claim, owner, last, processed, "SUCCEEDED", null, () -> job.publish(organizationId, claim.runId(), basis));
+        } catch (RuntimeException failure) {
+            log.error("Daily run {} could not publish; resume publishes again", claim.runId(), failure);
+            finish(organizationId, claim, owner, last, processed, "FAILED", "PUBLISH_FAILED", null);
+            return load(organizationId, claim.runId(), claim.attemptNo(), false, "PUBLISH_FAILED");
+        }
         return load(organizationId, claim.runId(), claim.attemptNo(), false, null);
     }
 
@@ -124,13 +157,14 @@ public class DailyCustomerRuns {
                 last, processed, Timestamp.from(clock.instant().plus(LEASE)), organizationId, claim.runId(), owner) == 1;
     }
 
-    private void finish(long organizationId, Claim claim, String owner, Long last, int processed, String status, String errorCode) {
+    private void finish(long organizationId, Claim claim, String owner, Long last, int processed, String status, String errorCode, Runnable publish) {
         transaction.executeWithoutResult(tx -> {
             int updated = db.update("""
                     UPDATE job_runs SET status = ?, cursor = jsonb_build_object('lastCustomerId', ?::bigint), processed_count = ?, heartbeat_at = now(),
                         lease_owner = NULL, lease_until = NULL, finished_at = now()
                     WHERE organization_id = ? AND id = ? AND status = 'RUNNING' AND lease_owner = ?""",
                     status, last, processed, organizationId, claim.runId(), owner);
+            if (updated == 1 && publish != null) publish.run(); // 실패하면 이 트랜잭션 전체가 되돌려진다
             endAttempt(organizationId, claim, updated == 1 ? status : "LEASE_LOST", updated == 1 ? errorCode : "LEASE_LOST");
         });
     }

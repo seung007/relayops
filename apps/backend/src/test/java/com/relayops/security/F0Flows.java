@@ -53,6 +53,17 @@ final class F0Flows {
         return http.post("/api/console/auth/organization", Map.of("organizationId", organizationId), CSRF_HEADER, token);
     }
 
+    /** 하루 실행 기록을 지운다. 상태 실행 결과가 job_runs를 참조하므로 그 표들을 먼저 지운다. */
+    static void clearDailyRuns(JdbcTemplate db) {
+        db.update("DELETE FROM crm_state_active_runs");
+        db.update("DELETE FROM customer_stage_transitions");
+        db.update("DELETE FROM customer_state_values");
+        db.update("DELETE FROM customer_state_runs");
+        db.update("DELETE FROM crm_state_corrections");
+        db.update("DELETE FROM job_attempts");
+        db.update("DELETE FROM job_runs");
+    }
+
     static String organizationId(JdbcTemplate db, String name) {
         return Long.toString(db.queryForObject("SELECT id FROM organizations WHERE name=?", Long.class, name));
     }

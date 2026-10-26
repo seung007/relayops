@@ -2,6 +2,7 @@ package com.relayops.crm.flow;
 
 import com.relayops.crm.jobs.DailyCustomerRuns;
 import com.relayops.crm.state.CrmProfile;
+import com.relayops.crm.state.CustomerStateDailyRun;
 import org.springframework.context.annotation.Profile;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
@@ -20,10 +21,18 @@ import java.util.List;
 class FlowEvaluationRuns implements DailyCustomerRuns.Job {
     private final JdbcTemplate db;
     private final ConsumableFlowService flows;
+    private final CustomerStateDailyRun stateRun;
 
-    FlowEvaluationRuns(JdbcTemplate db, ConsumableFlowService flows) {
+    FlowEvaluationRuns(JdbcTemplate db, ConsumableFlowService flows, CustomerStateDailyRun stateRun) {
         this.db = db;
         this.flows = flows;
+        this.stateRun = stateRun;
+    }
+
+    /** 흐름 진입은 오늘 정기 상태 실행이 SUCCEEDED인 뒤에만(설계서 2부 6장, 부록 B-8 "회사 전체 상태 정기 발행 첫 구현"). */
+    @Override
+    public String precondition(long organizationId, LocalDate basis) {
+        return stateRun.succeeded(organizationId, basis) ? null : "STATE_RUN_NOT_READY";
     }
 
     @Override
