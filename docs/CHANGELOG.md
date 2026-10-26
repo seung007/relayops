@@ -19,7 +19,8 @@
 - 단계 1 시험(보강 전 코드): LoginLimitBehaviorTest 4건 통과, LoginLimitConcurrencyTest 1건 실패(결함 재현).
 - 단계 2 시험: CxManager 2개 클래스·AuthMigration·AuthF0Integration·기존 9개 클래스 등 14개 클래스 81건 통과.
 - 단계 3 시험: LoginLimitConcurrencyTest 6종 × 20회 반복 = 120건 통과, LoginLimitInterruptionTest 2건, LoginAttemptMigrationTest 3건, LoginLimitBehaviorTest 6건 통과.
-- 최종 판 전체 Java 시험과 문서 검사 비교: 아래 "F0 인수 보강 최종 검증"에 적는다.
+- 최종 판 전체 Java 시험(커밋 4bc17d0, 깨끗한 작업 트리, `./gradlew test --no-daemon` 1회): 41개 클래스 381건 통과·실패 0·건너뜀 0. 그중 기존 28개 클래스 208건, F0 7개 클래스 37건, 새 보강 6개 클래스 136건(LoginLimitConcurrencyTest 120 = 6종 × 20회 반복, CxManagerLegacyRowTest 4, CxManagerLoginExclusionTest 1, LoginAttemptMigrationTest 3, LoginLimitBehaviorTest 6, LoginLimitInterruptionTest 2). 기존 9개 클래스는 준비 코드가 바뀐 최종 판에서 통과.
+- 문서 검사(최종 판): `docs-check` 통과, `docs-lint` 오류 0·경고 50. 경고 목록이 기준선과 같음(새 0, 사라짐 0).
 
 ### 직원 로그인 F0 (2026-10-26, 브랜치 `f0-auth`, 설계서 부록 B-4·B-7·B-8·3부 1장)
 
