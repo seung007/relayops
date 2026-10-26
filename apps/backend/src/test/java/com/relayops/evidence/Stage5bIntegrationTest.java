@@ -1,5 +1,6 @@
 package com.relayops.evidence;
 
+import com.relayops.support.LegacyCxManagerFixture;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.relayops.api.ApiException;
 import org.junit.jupiter.api.BeforeEach;
@@ -34,7 +35,8 @@ class Stage5bIntegrationTest {
         db.execute("TRUNCATE organizations,users,mock_commerce_orders,mock_cancellation_results,products,cdp_ingestion_runs RESTART IDENTITY CASCADE");
         db.update("INSERT INTO organizations(id,name) VALUES(1,'Demo')");
         db.update("INSERT INTO users(id,display_name) VALUES(1,'Manager'),(2,'Agent'),(3,'CX'),(4,'Planner')");
-        db.update("INSERT INTO organization_members(organization_id,user_id,role) VALUES(1,1,'MANAGER'),(1,2,'AGENT'),(1,3,'CX_MANAGER'),(1,4,'PLANNER')");
+        db.update("INSERT INTO organization_members(organization_id,user_id,role) VALUES(1,1,'MANAGER'),(1,2,'AGENT'),(1,4,'PLANNER')");
+        LegacyCxManagerFixture.restore(db, 1, 3);
         db.update("INSERT INTO organization_settings(organization_id) VALUES(1)");
     }
 
