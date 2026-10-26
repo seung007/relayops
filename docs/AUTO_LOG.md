@@ -98,3 +98,4 @@
 - 2026-10-26T12:25:16.175Z · changed · `apps/backend/src/main/java/com/relayops/crm/state/CustomerStateService.java`
 - 2026-10-26T12:25:37.798Z · changed · `apps/backend/src/main/java/com/relayops/crm/state/CustomerStateController.java`
 - 2026-10-26T12:26:31.444Z · changed · `apps/backend/src/test/java/com/relayops/security/CustomerStateApiTest.java`
+- 2026-10-26T12:32:11.475Z · changed · `apps/backend/src/main/java/com/relayops/crm/state/CustomerTimelineService.java`

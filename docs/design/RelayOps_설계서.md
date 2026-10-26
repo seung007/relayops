@@ -1925,6 +1925,7 @@ teams·team_members(용량·응대 상태·마지막 배정), saved_views(검증
 | 고객 종류 | 유효 주문이 없고 연결된 원천 고객 기록이 모두 CONTACT면 상태표에 넣지 않고 `stage = null`, `reasonCode = CONTACT_NOT_IDENTIFIED`. 그 밖의 주문 없는 고객은 가입만 |
 | `/me` 허용 기능 | `crm`을 켰을 때 역할에 따라 `CUSTOMER_STATE_READ`(OWNER·ADMIN·MANAGER·MARKETER·AGENT) |
 | 기록 | 읽기라 판단 설명 기록·감사 기록을 남기지 않음. 판단 설명 기록은 상태 실행이 만든 결과에 남김(다음 단계) |
+| 타임라인 | `GET /api/console/customers/{id}/timeline?cursor&limit&eventTypes`. 신원·역할·범위 판정은 상태 조회와 같음(허용 기능 `CUSTOMER_TIMELINE_READ`). 사건 종류: `ORDER_PLACED`(주문 ID·주문 상태·유효 주문 여부), `ORDER_CANCELED`, `RETURN_REQUESTED`, `RETURN_REFUNDED`, `CONVERSATION_STATUS_CHANGED`(상담 ID·바뀐 상태, 사유 문장 없음), `SATISFACTION_SUBMITTED`(점수는 OWNER·ADMIN·MANAGER·AGENT만, 의견 문장 없음). 금액·상담 제목·원문·고객 가치는 넣지 않음(업무 금액 투영은 금액이 필요한 업무 화면에서 따로). 정렬은 발생 시각·종류·원천 ID 내림차순, `limit` 기본 50·최대 100, `nextCursor`는 마지막 항목의 세 값을 담은 불투명 문자열, `asOfAt`은 조회 시각. 알 수 없는 종류·잘못된 cursor는 400 `INVALID_REQUEST` |
 
 ### B-9. 작업 실행·재시도·복원
 

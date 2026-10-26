@@ -17,6 +17,8 @@ import java.sql.Timestamp;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.ZonedDateTime;
+import java.util.ArrayList;
+import java.util.List;
 
 import static com.relayops.security.F0Flows.*;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -187,7 +189,7 @@ class CustomerStateApiTest {
     @Test
     void meListsTheCapabilityOnlyForRolesThatMayUseIt() {
         assertThat(as(OWNER, orgA).get("/api/console/me").json().get("capabilities")).extracting(JsonNode::asText)
-                .containsExactly("CUSTOMER_STATE_READ");
+                .containsExactly("CUSTOMER_STATE_READ", "CUSTOMER_TIMELINE_READ");
         assertThat(as(PLANNER, orgA).get("/api/console/me").json().get("capabilities")).isEmpty();
         assertThat(as(MANAGER, null).get("/api/console/me").json().get("capabilities")).as("회사 미선택").isEmpty();
     }
@@ -198,7 +200,8 @@ class CustomerStateApiTest {
         HttpProbe.Reply closed = owner.get("/api/console/customers");
         assertThat(closed.status()).isEqualTo(403);
         assertThat(closed.json().get("code").asText()).isEqualTo("FEATURE_NOT_ENABLED");
-        assertThat(owner.get("/api/console/customers/1/timeline").status()).isEqualTo(403);
+        assertThat(owner.get("/api/console/conversations").status()).isEqualTo(403);
+        assertThat(owner.post("/api/console/customers/1/state", null).status()).as("열린 것은 GET뿐").isIn(403);
     }
 
     @Test
@@ -217,5 +220,60 @@ class CustomerStateApiTest {
 
         long member = customer(orgA, "member-no-order");
         assertThat(state(as(OWNER, orgA), member, "").json().get("stage").asText()).isEqualTo("SIGNED_UP_ONLY");
+    }
+
+    @Test
+    void theTimelinePagesThroughProjectedEventsWithoutAmountsOrText() {
+        long c = customer(orgA, "timeline");
+        long first = order(orgA, c, daysAgo(40), "PAID");
+        long canceled = order(orgA, c, daysAgo(20), "CANCELED");
+        db.update("UPDATE orders SET canceled_at = ? WHERE id = ?", Timestamp.from(daysAgo(19).toInstant()), canceled);
+        db.update("INSERT INTO order_returns(order_id, organization_id, requested_at, received_at, refunded_at) VALUES (?, ?, ?, ?, ?)",
+                first, orgA, Timestamp.from(daysAgo(10).toInstant()), Timestamp.from(daysAgo(9).toInstant()), Timestamp.from(daysAgo(8).toInstant()));
+        long conversation = db.queryForObject("""
+                INSERT INTO conversations(organization_id, customer_id, subject, created_at) VALUES (?, ?, '비밀 제목 문장', ?) RETURNING id""",
+                Long.class, orgA, c, Timestamp.from(daysAgo(7).toInstant()));
+        db.update("""
+                INSERT INTO conversation_status_history(organization_id, conversation_id, from_status, to_status, reason, actor_type, created_at)
+                VALUES (?, ?, 'IN_PROGRESS', 'RESOLVED', '사유 원문 문장', 'SYSTEM', ?)""", orgA, conversation, Timestamp.from(daysAgo(6).toInstant()));
+        db.update("""
+                INSERT INTO customer_satisfaction_responses(organization_id, conversation_id, customer_id, score, comment, submitted_at)
+                VALUES (?, ?, ?, 2, '의견 원문 문장', ?)""", orgA, conversation, c, Timestamp.from(daysAgo(5).toInstant()));
+
+        HttpProbe owner = as(OWNER, orgA);
+        HttpProbe.Reply all = owner.get("/api/console/customers/" + c + "/timeline");
+        assertThat(all.status()).as(all.body()).isEqualTo(200);
+        System.out.println("[P1-TIMELINE] " + all.body());
+        assertThat(all.json().get("items")).extracting(item -> item.get("type").asText()).containsExactly(
+                "SATISFACTION_SUBMITTED", "CONVERSATION_STATUS_CHANGED", "RETURN_REFUNDED", "RETURN_REQUESTED", "ORDER_CANCELED",
+                "ORDER_PLACED", "ORDER_PLACED");
+        assertThat(all.json().get("items").get(0).get("score").asInt()).isEqualTo(2);
+        assertThat(all.json().get("items").get(6).get("validOrder").asBoolean()).as("반품 환불된 첫 주문").isFalse();
+        assertThat(all.json().get("nextCursor").isNull()).isTrue();
+        assertThat(all.body()).doesNotContain("비밀 제목").doesNotContain("사유 원문").doesNotContain("의견 원문")
+                .doesNotContainIgnoringCase("amount").doesNotContain("10000");
+
+        // 3건씩 넘기면 같은 순서로 끝까지 이어짐
+        List<String> paged = new ArrayList<>();
+        String cursor = null;
+        for (int page = 0; page < 5; page++) {
+            HttpProbe.Reply reply = owner.get("/api/console/customers/" + c + "/timeline?limit=3" + (cursor == null ? "" : "&cursor=" + cursor));
+            reply.json().get("items").forEach(item -> paged.add(item.get("type").asText()));
+            if (reply.json().get("nextCursor").isNull()) break;
+            cursor = reply.json().get("nextCursor").asText();
+        }
+        assertThat(paged).hasSize(7);
+
+        // 종류 거르기, 마케터에게는 만족도 점수 없음
+        JsonNode orders = owner.get("/api/console/customers/" + c + "/timeline?eventTypes=ORDER_PLACED").json();
+        assertThat(orders.get("items")).hasSize(2);
+        JsonNode marketer = as(MARKETER, orgA).get("/api/console/customers/" + c + "/timeline?eventTypes=SATISFACTION_SUBMITTED").json();
+        assertThat(marketer.get("items").get(0).has("score")).isFalse();
+
+        assertThat(owner.get("/api/console/customers/" + c + "/timeline?eventTypes=NOPE").status()).isEqualTo(400);
+        assertThat(owner.get("/api/console/customers/" + c + "/timeline?cursor=bm9wZQ").status()).isEqualTo(400);
+        assertThat(owner.get("/api/console/customers/" + c + "/timeline?limit=101").status()).isEqualTo(400);
+        assertThat(as(PLANNER, orgA).get("/api/console/customers/" + c + "/timeline").status()).isEqualTo(403);
+        assertThat(as(OWNER, orgA).get("/api/console/customers/" + customer(orgB, "x") + "/timeline").status()).isEqualTo(404);
     }
 }
