@@ -1,7 +1,7 @@
 # RelayOps AI 인수인계
 
 마지막 갱신: 2026-10-26 (야간 위임, 브랜치 `crm-overnight`)
-현재 단계: **설계 확정(결정사항 D31~D38). 첫 구현 묶음 중 직원 로그인·회사 선택·본인 정보·로그아웃(F0)을 `f0-auth` 브랜치에 구현·시험함. main 병합 전.**
+현재 단계: **설계 확정(결정사항 D31~D38). F0 인수 보강은 `f0-auth`(3f45d37), 야간 위임 P1~P7 첫 조각들은 `crm-overnight`(F0에서 갈라짐)에 구현·시험함. 둘 다 main 병합 전, 사용자 검토 대기.**
 
 ## 0. 판단 근거
 
@@ -35,7 +35,9 @@
 
 ## 3. 다음 한 단계
 
-사용자가 `f0-auth` 브랜치의 F0 결과(인수 보강 포함)를 검토하고 병합 여부를 정한다. 그 뒤 묶음(역할 이전 2단계를 포함한 권한 코드 묶음 등)은 사용자가 정한다.
+사용자가 ① `f0-auth`의 F0 인수 보강, ② `crm-overnight`의 P1~P7 결과를 따로 검토하고 병합 여부와 "사용자 확인 필요" 목록(CHANGELOG 야간 위임 절)을 정한다. 이어서 할 구현을 고르면 그 묶음의 남은 조각부터 진행한다(아래 "야간 위임" 절의 "아직 없음").
+
+재개 명령: `git fetch origin crm-overnight && git checkout crm-overnight && cd apps/backend && ./gradlew test --no-daemon`(Java 17·Docker 필요), `cd apps/ai && uv sync --group dev && uv run pytest`, `cd apps/web && npm ci && npx tsc --noEmit`, `node scripts/docs-check.mjs && node scripts/docs-lint.mjs`. 업무 주소를 직접 띄우려면 백엔드를 `--spring.profiles.active=f0,crm`으로 실행.
 
 ## 4. 승인 경계
 
@@ -67,7 +69,8 @@
 
 - 진행: P1 고객 상태(상태·타임라인 API), P2 관계 위험(점수·구간·위험 API, 회복 진입·확인 작업·가져가기·FAKE 회복 메시지), P3 소모품 재구매 흐름(진입·2단계 FAKE 발송·결과·메시지→문의 연결), P4 회사별 정책 색인 격리, P6 화면 `/crm` 최소 연결·합성 부하·백업 복원 리허설, P5 상담 유형 모델 첫 학습·`/ai/classify`. 계약은 설계서 부록 B-8 새 절 3개와 5부 3장 "첫 구현".
 - 업무 주소는 `spring.profiles.active=f0,crm`일 때만 열린다. 기본 설정(머리글 방식)과 `f0`만 켠 설정은 바뀌지 않음.
-- 아직 없음: P2 보상 승인·고객 확인·정기 평가 작업자·37일 결과 집계, P3 개선 기능 계보 연결·정기 작업자·고객 링크 토큰 연결, P4 색인 판 교체 기록·관련성·계보·내부 자격증명, P5의 Java 쪽 제안·수정 기록, P6 직책별 다른 화면 연결·정기 작업자·관측, P7 포트폴리오.
+- P7: `portfolio/2026-10-26/`에 슬라이드 15장·화면 녹화(자막)·캡처. 음성은 작업 공간에서 만들지 못함(README에 이유).
+- 아직 없음: P2 보상 승인·고객 확인·정기 평가 작업자·37일 결과 집계, P3 개선 기능 계보 연결·정기 작업자·고객 링크 토큰 연결, P4 색인 판 교체 기록·관련성·계보·내부 자격증명, P5의 Java 쪽 제안·수정 기록, P6 직책별 다른 화면 연결·정기 작업자·관측, P7 음성·성과 화면 녹화.
 - Python 실행: `cd apps/ai && uv sync --group dev && uv run pytest`. 모델 다시 학습: `uv run python -m app.cstype.train --out models/cstype --code-version <sha>`.
 
 ## 작업 종료 체크리스트
