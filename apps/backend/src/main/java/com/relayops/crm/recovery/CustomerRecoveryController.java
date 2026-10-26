@@ -8,6 +8,8 @@ import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Profile;
+import org.springframework.http.CacheControl;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -32,6 +34,13 @@ import java.util.regex.Pattern;
 class CustomerRecoveryController {
     static final String TOKEN_HEADER = "X-Customer-Token";
     static final Set<String> ANSWERS = Set.of("RESOLVED", "NOT_RESOLVED");
+    /** 토큰 신원 응답은 공유 캐시에 남기지 않고, 이 페이지에서 다른 곳으로 갈 때 주소를 넘기지 않는다. */
+    static final HttpHeaders PRIVATE = new HttpHeaders();
+
+    static {
+        PRIVATE.setCacheControl(CacheControl.noStore().cachePrivate());
+        PRIVATE.set("Referrer-Policy", "no-referrer");
+    }
 
     @Configuration
     @Profile(CrmProfile.WITH_F0)
@@ -65,7 +74,7 @@ class CustomerRecoveryController {
     ResponseEntity<?> view(@PathVariable("id") String id, @RequestHeader(name = TOKEN_HEADER, required = false) String token, HttpServletRequest request) {
         Optional<RecoveryConfirmations.Grant> grant = grant(id, token);
         if (grant.isEmpty()) return error(request, HttpStatus.NOT_FOUND, "RECOVERY_NOT_FOUND", "확인할 수 있는 내용이 없어요.");
-        return ResponseEntity.ok(confirmations.view(grant.get()));
+        return ResponseEntity.ok().headers(PRIVATE).body(confirmations.view(grant.get()));
     }
 
     @PostMapping("/{id}/confirmation")
@@ -80,7 +89,7 @@ class CustomerRecoveryController {
         }
         RecoveryConfirmations.Result result = confirmations.confirm(grant.get(), body.get("basisRevision").asInt(), body.get("answer").asText(),
                 body.get("idempotencyKey").asText(), Instant.now());
-        if (result.failure() == null) return ResponseEntity.ok(result.view());
+        if (result.failure() == null) return ResponseEntity.ok().headers(PRIVATE).body(result.view());
         Map<String, Object> error = new LinkedHashMap<>(ApiErrors.body(request, switch (result.failure()) {
             case STALE_BASIS -> "STALE_BASIS";
             case IDEMPOTENCY_CONFLICT -> "IDEMPOTENCY_CONFLICT";
@@ -91,10 +100,10 @@ class CustomerRecoveryController {
             case TOKEN_USED -> "이미 응답했어요.";
         }));
         error.put("details", result.view());
-        return ResponseEntity.status(result.failure() == RecoveryConfirmations.Failure.TOKEN_USED ? HttpStatus.GONE : HttpStatus.CONFLICT).body(error);
+        return ResponseEntity.status(result.failure() == RecoveryConfirmations.Failure.TOKEN_USED ? HttpStatus.GONE : HttpStatus.CONFLICT).headers(PRIVATE).body(error);
     }
 
     private static ResponseEntity<?> error(HttpServletRequest request, HttpStatus status, String code, String message) {
-        return ResponseEntity.status(status).body(ApiErrors.body(request, code, message));
+        return ResponseEntity.status(status).headers(PRIVATE).body(ApiErrors.body(request, code, message));
     }
 }
