@@ -74,11 +74,12 @@ public class CustomerStateService {
                 Boolean.class, customerId, organizationId));
     }
 
-    /** 상담 담당자가 이 고객을 볼 근거: 지금 담당자로 지정된 상담(설계서 3부 1장). 작업 근거는 작업 표가 생기면 더한다. */
+    /** 상담 담당자가 이 고객을 볼 근거(설계서 3부 1장): 지금 담당자로 지정된 상담, 또는 자기에게 배정된 끝나지 않은 작업. */
     public boolean agentHasBasis(long organizationId, long customerId, long userId) {
         return Boolean.TRUE.equals(db.queryForObject("""
-                SELECT EXISTS (SELECT 1 FROM conversations WHERE organization_id = ? AND customer_id = ? AND assigned_user_id = ?)""",
-                Boolean.class, organizationId, customerId, userId));
+                SELECT EXISTS (SELECT 1 FROM conversations WHERE organization_id = ? AND customer_id = ? AND assigned_user_id = ?)
+                    OR EXISTS (SELECT 1 FROM crm_tasks WHERE organization_id = ? AND customer_id = ? AND assignee_user_id = ? AND status = 'IN_PROGRESS')""",
+                Boolean.class, organizationId, customerId, userId, organizationId, customerId, userId));
     }
 
     public State state(long organizationId, long customerId, LocalDate basisDate) {

@@ -1955,6 +1955,24 @@ teams·team_members(용량·응대 상태·마지막 배정), saved_views(검증
 | 품질 표시 | `coverage`에 조건별 원천 상태(다·라 `DERIVED`, 가·나·마 `EVENTS_ONLY`)를 넣어 0점이 "신호 없음"인지 "원천 없음"인지 구분 |
 | 37일 결과 | 순수 계산(`RecoveryOutcome`)만 먼저: 창 `[entered_at, +37일)`, 창이 열려 있으면 관측 중, 확인 시각과 같은 시각의 불리한 경험은 있는 것으로 봄. 회복 진입 표가 생기면 연결 |
 
+#### 회복 진입·확인 작업 첫 구현 (2026-10-26, 야간 위임 P2 두 번째 조각)
+
+정한 이유: 2부 4장의 진입·대기·미해결 기한·확인 작업과 3부 1장의 작업 처리 권한을 먼저 실제 상태로 만든다. 메시지 발송은 FAKE 채널 조각에서 붙이고, 그 전에는 메시지 단계를 "채널 설정 필요"로 두며 완료로 표시하지 않는다.
+
+| 항목 | 첫 구현 |
+|---|---|
+| 평가 실행 | `POST /api/console/crm/recovery-evaluations` `{customerId}`(ADMIN·MANAGER, CSRF). 같은 고객을 다시 평가해도 결과가 같다(멱등). 정기 실행 작업자는 다음 단계 |
+| 진입 | 오늘 기준 열린 위험 구간이 있고 그 구간의 진입이 없으면 1개 만듦(`UNIQUE(회사, 고객, 구간 시작일)`). 근거 상담 집합(그날 점수에 든 상담 ID)·집합 revision 1·진입 시각·대기 기한(진입 + 회사값 `recovery_wait_days`, 시작 7)을 고정 |
+| 실험 배정 | 진입 때 고정. `sha256(회사:고객:구간 시작일)`의 앞 8바이트를 100으로 나눈 나머지가 회사값 `recovery_control_percent`(시작 10, 1~15) 미만이면 대조군. 배정 뒤 바꾸지 않음 |
+| 처리 준비 | 근거 상담마다: RESOLVED, 또는 CLOSED이고 결과가 CONFIRMED_RESOLVED·ASSUMED_RESOLVED면 준비. CLOSED FAILED 등은 그 상담을 `related_conversation_id`로 가리키는 후속 상담이 위 조건이면 준비. 모두 준비되면 처음 그 시각을 `send_basis_at`, +48시간을 `send_expires_at`으로 고정 |
+| 메시지 단계 | 발송군은 `CHANNEL_NOT_ENABLED`(FAKE 채널 조각 전), 대조군은 `NOT_APPLICABLE_CONTROL`. 이 조각에서는 메시지 만료로 작업을 만들지 않음 |
+| 미해결 기한 | 평가 시각이 대기 기한 이상인데 준비가 안 됐으면 자동 단계 EXPIRED와 확인 작업(`RECOVERY_CHECK`) 1개(`UNIQUE(회사, 종류, 진입)`). 두 군 같은 조건. 이후 준비돼도 자동 단계를 되살리지 않음 |
+| 심각 의견 | 점수에 든 조건 마 근거마다 즉시 검토 작업(`SEVERE_REVIEW`, `UNIQUE(회사, 종류, 원천 참조)`), 올릴 역할 MANAGER. 점수·진입과 별개 |
+| 작업 상태 | OPEN → IN_PROGRESS → DONE / CANCELLED. 기한은 만든 날 다음 날 18:00(회사 시간대, 영업일 달력은 아직 반영 안 함). `row_version` 비교 |
+| 작업 주소 | `GET /api/console/tasks?scope=queue|mine|all`: OWNER·MANAGER 전체, AGENT는 `mine`(가져간 작업 전체 칸)과 `queue`(종류·이유·기한만, 고객 ID 없음). `POST /tasks/{id}/claim`(AGENT·MANAGER, OPEN에서만, 동시 요청 한 명만 성공·나머지 409), `/assign`(MANAGER, 대상은 그 회사의 사용 중 AGENT·MANAGER), `/complete`(담당자 또는 MANAGER, 결과 코드·메모 필수), `/cancel`(MANAGER, 사유 필수). 모두 CSRF·`expectedVersion`·감사 기록 |
+| 볼 수 있는 근거 | AGENT의 고객 근거에 "자기에게 배정된 끝나지 않은 작업(IN_PROGRESS, 담당 = 본인)"을 더함(3부 1장). 완료·취소·재배정되면 다른 근거가 없을 때 못 봄 |
+| 충돌(사용자 확인 필요) | 이 절 위 표의 `GET /tasks` 권한 "ADMIN 전체"와 3부 1장 "회복 작업 배정·기한·팀 대기열 관리: 시스템 운영 관리자 —"가 다름. 더 좁은 3부 1장을 따라 ADMIN은 작업 목록을 못 봄 |
+
 ### B-9. 작업 실행·재시도·복원
 
 #### 실행 순서

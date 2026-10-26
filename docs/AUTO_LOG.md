@@ -104,3 +104,5 @@
 - 2026-10-26T12:42:09.749Z · changed · `apps/ai/app/cstype/synthetic.py`
 - 2026-10-26T12:43:16.800Z · changed · `apps/ai/app/cstype/train.py`
 - 2026-10-26T12:44:40.524Z · changed · `apps/ai/app/cstype/model.py`
+- 2026-10-26T12:48:01.616Z · changed · `apps/backend/src/main/resources/db/migration/V30__crm_recovery_entries_and_tasks.sql`
+- 2026-10-26T12:49:04.917Z · changed · `apps/backend/src/main/java/com/relayops/crm/recovery/TaskService.java`
