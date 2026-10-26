@@ -1961,7 +1961,7 @@ teams·team_members(용량·응대 상태·마지막 배정), saved_views(검증
 
 | 항목 | 첫 구현 |
 |---|---|
-| 평가 실행 | `POST /api/console/crm/recovery-evaluations` `{customerId}`(ADMIN·MANAGER, CSRF). 같은 고객을 다시 평가해도 결과가 같다(멱등). 정기 실행 작업자는 다음 단계 |
+| 평가 실행 | `POST /api/console/crm/recovery-evaluations` `{customerId}`(ADMIN·MANAGER, CSRF). 같은 고객을 다시 평가해도 결과가 같다(멱등). 회사 전체 하루 실행은 아래 "회복 평가 하루 실행 첫 구현" |
 | 진입 | 오늘 기준 열린 위험 구간이 있고 그 구간의 진입이 없으면 1개 만듦(`UNIQUE(회사, 고객, 구간 시작일)`). 근거 상담 집합(그날 점수에 든 상담 ID)·집합 revision 1·진입 시각·대기 기한(진입 + 회사값 `recovery_wait_days`, 시작 7)을 고정 |
 | 실험 배정 | 진입 때 고정. `sha256(회사:고객:구간 시작일)`의 앞 8바이트를 100으로 나눈 나머지가 회사값 `recovery_control_percent`(시작 10, 1~15) 미만이면 대조군. 배정 뒤 바꾸지 않음 |
 | 처리 준비 | 근거 상담마다: RESOLVED, 또는 CLOSED이고 결과가 CONFIRMED_RESOLVED·ASSUMED_RESOLVED면 준비. CLOSED FAILED 등은 그 상담을 `related_conversation_id`로 가리키는 후속 상담이 위 조건이면 준비. 모두 준비되면 처음 그 시각을 `send_basis_at`, +48시간을 `send_expires_at`으로 고정 |
@@ -2053,6 +2053,21 @@ teams·team_members(용량·응대 상태·마지막 배정), saved_views(검증
 | 실행 | 승인되면 같은 트랜잭션에서 FAKE 실행 1회(키 `compensation:{id}:FAKE`, 결과는 FAKE 채널 결과 표를 따름). 실제 쿠폰·환불은 실행하지 않음. 결과 미상이면 `EXECUTION_UNKNOWN`으로 두고 완료로 표시하지 않음 |
 | 조회 | `GET /api/console/compensation-requests?status=`: MANAGER·OWNER 전체, AGENT 자기 요청. 업무 금액은 이 업무 담당자에게 보임 |
 | 상태 | REQUESTED → APPROVED → EXECUTED / EXECUTION_UNKNOWN, 또는 REJECTED. `row_version` 비교, 모든 변경에 감사 기록 |
+
+#### 회복 평가 하루 실행 첫 구현 (2026-10-26, 야간 위임 P2 여섯 번째 조각)
+
+정한 이유: 고객 한 명씩 부르는 평가를 회사 전체에 하루 한 번 돌리되, 같은 날 두 번 돌지 않고 끊기면 같은 실행을 이어 가게 한다(2부 6장, 3부 2장 작업). 업무 주소는 `f0` 위 `crm` 설정에서만 열리는데 `f0`는 예약 작업 0이 안전 조건이라(F0 준비 문서 3-5절), 자동 예약은 이 조각에서 켜지 않고 명시 호출만 연다.
+
+| 항목 | 첫 구현 |
+|---|---|
+| 표 | V36 `job_runs`·`job_attempts`(3부 2장 칸). `UNIQUE(회사, job_key, basis_date, purpose, revision)`, 정기는 `SCHEDULED`·revision 0. 상태 READY → RUNNING → SUCCEEDED / FAILED. 재개는 같은 run의 새 attempt |
+| 주소 | `POST /api/console/crm/recovery-evaluation-runs` `{}`(ADMIN·MANAGER, CSRF). 기준일은 회사 시간대의 오늘로 서버가 정함(과거 날짜 정정 실행은 다음 단계) |
+| 대상 | 기준일까지 400일 안에 상담 또는 위험 근거 사건이 있는 고객, 고객 번호 오름차순. 한 고객 평가는 기존 `recovery-evaluations`와 같은 계산·같은 멱등 |
+| 중복 실행 | 같은 날 SUCCEEDED면 다시 돌지 않고 그 실행을 돌려줌(`skipped=true`). 다른 실행권이 살아 있으면 409 `JOB_RUNNING` |
+| 실행권 | 시작 때 `lease_owner`(무작위)·`lease_until`(5분)을 잡고, 묶음(100명)마다 커서·`heartbeat_at`을 실행권 확인과 함께 저장. 실행권을 잃으면 멈추고 덮어쓰지 않음 |
+| 실패 재개 | 한 고객 평가가 실패하면 run FAILED, attempt에 `error_code`, 커서는 마지막 성공 고객. 다음 호출은 같은 run ID로 새 attempt를 만들고 커서 다음 고객부터 이어 감. 실행권이 만료된 RUNNING도 같은 방식으로 이어 감 |
+| 행동 | 정기 실행만 진입·작업을 만듦(2부 6장 "정정과 실제 행동의 경계"). 작업·진입 감사의 행위자는 호출한 직원 |
+| 자동 예약 | 보류(설정 필요). `f0` 안전 조건을 바꾸는 결정 뒤에 켬 |
 
 ### B-9. 작업 실행·재시도·복원
 
