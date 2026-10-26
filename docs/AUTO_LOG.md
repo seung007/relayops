@@ -76,3 +76,16 @@
 - 2026-10-26T09:55:29.229Z · changed · `docs/AI_HANDOFF.md`
 - 2026-10-26T09:55:44.599Z · changed · `docs/CHANGELOG.md`
 - 2026-10-26T10:08:39.893Z · changed · `docs/CHANGELOG.md`
+- 2026-10-26T11:50:01.108Z · changed · `apps/backend/src/test/java/com/relayops/security/F0Flows.java`
+- 2026-10-26T11:50:19.638Z · changed · `apps/backend/src/test/java/com/relayops/security/LoginLimitBehaviorTest.java`
+- 2026-10-26T11:50:28.922Z · changed · `apps/backend/src/test/java/com/relayops/security/LoginLimitBehaviorTest.java`
+- 2026-10-26T11:50:41.783Z · changed · `apps/backend/src/test/java/com/relayops/security/LoginLimitConcurrencyTest.java`
+- 2026-10-26T11:57:15.661Z · changed · `apps/backend/src/test/java/com/relayops/security/CxManagerLegacyRowTest.java`
+- 2026-10-26T11:57:30.369Z · changed · `apps/backend/src/test/java/com/relayops/support/LegacyCxManagerFixture.java`
+- 2026-10-26T11:57:32.104Z · changed · `apps/backend/src/test/java/com/relayops/support/LegacyCxManagerFixture.java`
+- 2026-10-26T11:57:33.903Z · changed · `apps/backend/src/test/java/com/relayops/support/LegacyCxManagerFixture.java`
+- 2026-10-26T11:57:35.437Z · changed · `apps/backend/src/test/java/com/relayops/security/CxManagerLegacyRowTest.java`
+- 2026-10-26T11:57:47.923Z · changed · `apps/backend/src/test/java/com/relayops/security/CxManagerLoginExclusionTest.java`
+- 2026-10-26T12:06:59.011Z · changed · `apps/backend/src/test/java/com/relayops/security/LoginLimitInterruptionTest.java`
+- 2026-10-26T12:08:01.854Z · changed · `apps/backend/src/test/java/com/relayops/security/LoginAttemptMigrationTest.java`
+- 2026-10-26T12:08:10.429Z · changed · `apps/backend/src/test/java/com/relayops/security/LoginLimitBehaviorTest.java`

@@ -4,6 +4,23 @@
 
 ## Unreleased
 
+### 직원 로그인 F0 인수 보강 (2026-10-26, 브랜치 `f0-auth`, 설계서 부록 B-4·B-7·3부 1장·7부 3장)
+
+- 이유: F0 인수 검토에서 두 가지를 찾았다. ① 로그인 실패 제한이 조회 → 비밀번호 확인 → 기록으로 따로 실행돼 동시 요청이 한도를 넘어 비밀번호를 시험할 수 있음 ② 로그인 정보가 없는 직원에게는 새 `CX_MANAGER` 소속을 넣을 수 있었음(승인 규칙은 "새 행 금지").
+- 단계 1(보강 전 코드 c3e7528에서 실행): 순차 실패 5회까지 401, 다음 요청 429(N=5, 계약 문구와 같음). 성공 뒤 계정 실패 초기화, IP는 초기화 안 됨, `Retry-After`는 마지막 실패 + 15분 기준, 제한 중 시도는 기록 안 됨, 마지막 실패 + 15분 직전 429·직후 200. 같은 계정·같은 IP 동시 실패 20건 → 401 20건·실패 행 20개(결함 재현, 기대 5).
+- 단계 2(사용자 결정 A): V26으로 새 `CX_MANAGER` 소속을 로그인 정보 유무와 관계없이 모두 거부. 옛 시연 행은 그대로. 기존 시험 9개 클래스는 소속 삽입 한 줄만 바꿔 시험 전용 도우미 `LegacyCxManagerFixture`(한 트랜잭션 안의 `SET LOCAL session_replication_role = replica`)로 옛 행을 되살림. 확인문은 고치지 않았다. 시험 DB 사용자(Testcontainers 기본 슈퍼유저)에서 `SET LOCAL`이 성공해 A안이 성립했다.
+- 단계 3: V27로 `login_attempts`에 상태(PENDING·FAILED·SUCCEEDED·ABANDONED)·예약 만료·확정 시각을 더하고, 판정을 "예약 → 확정"으로 바꿨다(advisory 잠금 계정 → IP, 확정은 PENDING에서 1회, 만료 예약은 세지 않음). 예약이 한도를 채운 순간의 요청은 2초 동안 다시 판정하고 그래도 차 있으면 429·`Retry-After` 1~2초·실패 기록 없음·사유 `RESERVATIONS_FULL`(계약에 없던 기술 동작, 사용자 확인 필요). 기존 `succeeded`는 상태에서 파생하는 칸으로 남겼다(결론 난 행만 참·거짓, 예약·중단은 NULL).
+- 단계 4: 설계서 7부 3장에 남은 조건 4개(VocAxesBackfill, 합성 비밀번호·해시 키 기본값, 운영 계정 초기 비밀번호 변경, 프록시 IP)를 기록만 했다. 새 운영 기능은 더하지 않았다.
+
+#### F0 인수 보강 검증 결과
+
+- 보강 전(사용자 검토에서 실행, 첨부 원출력): c3e7528의 F0 시험 7개 클래스 37개 통과.
+- 이번 세션 기준선(c3e7528, 클라우드 작업 공간): 전체 `./gradlew test --no-daemon` 35개 클래스 245개 통과·실패 0. `docs-check` 통과, `docs-lint` 오류 0·경고 50.
+- 단계 1 시험(보강 전 코드): LoginLimitBehaviorTest 4건 통과, LoginLimitConcurrencyTest 1건 실패(결함 재현).
+- 단계 2 시험: CxManager 2개 클래스·AuthMigration·AuthF0Integration·기존 9개 클래스 등 14개 클래스 81건 통과.
+- 단계 3 시험: LoginLimitConcurrencyTest 6종 × 20회 반복 = 120건 통과, LoginLimitInterruptionTest 2건, LoginAttemptMigrationTest 3건, LoginLimitBehaviorTest 6건 통과.
+- 최종 판 전체 Java 시험과 문서 검사 비교: 아래 "F0 인수 보강 최종 검증"에 적는다.
+
 ### 직원 로그인 F0 (2026-10-26, 브랜치 `f0-auth`, 설계서 부록 B-4·B-7·B-8·3부 1장)
 
 - 이유: 지금 코드는 화면이 보낸 회사·직원 번호 머리글을 그대로 믿어서 회사 분리를 설명할 수 없다(결정사항 D36). 첫 묶음으로 직원 로그인·회사 선택·본인 정보·로그아웃을 서버 세션으로 만든다.
