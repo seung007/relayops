@@ -21,6 +21,11 @@ final class F0Flows {
     static final String MARKETER = "f0-marketer@f0.relayops.test";
     static final String PLANNER = "f0-planner@f0.relayops.test";
     static final String B_OWNER = "f0-b-owner@f0.relayops.test";
+    /**
+     * 로그인 제한이 걸리기 전까지 허용되는 실패 수 N. 보강 전 코드(c3e7528)에서 LoginLimitBehaviorTest로 순차 실패를 보내
+     * 확인한 값이다(N번째 실패까지 401, 그다음 요청부터 429). 동시성 시험의 기대값은 이 값을 쓴다.
+     */
+    static final int LIMIT_N = 5;
 
     private F0Flows() {
     }
