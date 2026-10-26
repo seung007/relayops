@@ -42,6 +42,7 @@ class RecoveryController {
     static final Set<String> CLAIM = Set.of("AGENT", "MANAGER");
     static final Set<String> MANAGE = Set.of("MANAGER");
     static final Set<String> COMPLETE = Set.of("AGENT", "MANAGER");
+    static final Set<String> RESULTS = Set.of("OWNER", "ADMIN", "MARKETER");
 
     @Configuration
     @Profile(CrmProfile.WITH_F0)
@@ -49,6 +50,11 @@ class RecoveryController {
         @Bean
         OpenedRoute recoveryEvaluateRoute() {
             return new OpenedRoute("POST", Pattern.compile("/api/console/crm/recovery-evaluations"), "RECOVERY_EVALUATE", EVALUATE);
+        }
+
+        @Bean
+        OpenedRoute recoveryResultsRoute() {
+            return new OpenedRoute("GET", Pattern.compile("/api/console/crm/recovery-results"), "RECOVERY_RESULTS_READ", RESULTS);
         }
 
         @Bean
@@ -81,12 +87,21 @@ class RecoveryController {
     private final CustomerStateService states;
     private final RecoveryService recovery;
     private final TaskService tasks;
+    private final RecoveryResults results;
 
-    RecoveryController(StaffSessions sessions, CustomerStateService states, RecoveryService recovery, TaskService tasks) {
+    RecoveryController(StaffSessions sessions, CustomerStateService states, RecoveryService recovery, TaskService tasks, RecoveryResults results) {
         this.sessions = sessions;
         this.states = states;
         this.recovery = recovery;
         this.tasks = tasks;
+        this.results = results;
+    }
+
+    @GetMapping("/crm/recovery-results")
+    ResponseEntity<?> results(HttpServletRequest request) {
+        Staff staff = staff(request, RESULTS);
+        if (staff.denied() != null) return staff.denied();
+        return ResponseEntity.ok(results.results(staff.organizationId(), Instant.now()));
     }
 
     record Staff(long organizationId, long userId, String role, ResponseEntity<?> denied) {}

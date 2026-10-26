@@ -47,16 +47,18 @@ public class RecoveryService {
     private final CustomerRiskService risks;
     private final TaskService tasks;
     private final RecoveryMessages messages;
+    private final RecoveryConfirmations confirmations;
     private final Clock clock;
 
     public RecoveryService(JdbcTemplate db, TransactionTemplate transaction, CustomerStateService states, CustomerRiskService risks,
-                           TaskService tasks, RecoveryMessages messages) {
+                           TaskService tasks, RecoveryMessages messages, RecoveryConfirmations confirmations) {
         this.db = db;
         this.transaction = transaction;
         this.states = states;
         this.risks = risks;
         this.tasks = tasks;
         this.messages = messages;
+        this.confirmations = confirmations;
         this.clock = Clock.systemUTC();
     }
 
@@ -138,6 +140,13 @@ public class RecoveryService {
                         outcome.status(), current.id());
                 audit(organizationId, "RECOVERY_ENTRY", current.id(), "RECOVERY_MESSAGE_" + outcome.status(), actorUserId,
                         outcome.reason() == null ? "FAKE_EMAIL" : outcome.reason());
+            }
+            if ("ACCEPTED".equals(outcome.status())) {
+                // 고객 확인 토큰(진입마다 1개). 원문은 FAKE 메시지 미리보기에만 남긴다.
+                confirmations.issue(organizationId, customerId, current.id(), current.basisRevision(), current.enteredAt()).ifPresent(token ->
+                        db.update("""
+                                UPDATE crm_message_attempts SET rendered_preview = rendered_preview || ? WHERE organization_id = ? AND entry_id = ? AND step = 1""",
+                                " 확인하기: /customer/recoveries/" + current.id() + "#token=" + token, organizationId, current.id()));
             }
             if ("SKIPPED".equals(outcome.status()) || "EXPIRED".equals(outcome.status())) {
                 tasks.createIfAbsent(organizationId, customerId, current.id(), "RECOVERY_CHECK", "MESSAGE_" + outcome.status(), null, null, zone,

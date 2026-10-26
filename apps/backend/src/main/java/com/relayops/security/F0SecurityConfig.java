@@ -66,10 +66,14 @@ public class F0SecurityConfig {
     @Bean
     SecurityFilterChain f0Security(HttpSecurity http, StaffSessions sessions, CsrfTokenRepository csrfTokens,
                                    ObjectProvider<OpenedRoute> openedRoutes) throws Exception {
-        F0AccessFilter access = new F0AccessFilter(sessions, openedRoutes.orderedStream().toList());
+        java.util.List<OpenedRoute> routes = openedRoutes.orderedStream().toList();
+        F0AccessFilter access = new F0AccessFilter(sessions, routes);
+        java.util.List<OpenedRoute> tokenRoutes = routes.stream().filter(OpenedRoute::customerToken).toList();
         return http
                 .addFilterBefore(access, CsrfFilter.class)
-                .csrf(csrf -> csrf.csrfTokenRepository(csrfTokens))
+                // 고객 토큰 주소는 쿠키 신원이 아니라 머리글 토큰 신원이라 CSRF 검사에서 뺀다(부록 B-8 "고객 해결 확인·37일 결과 첫 구현").
+                .csrf(csrf -> csrf.csrfTokenRepository(csrfTokens)
+                        .ignoringRequestMatchers(request -> tokenRoutes.stream().anyMatch(route -> route.matches(request))))
                 .authorizeHttpRequests(requests -> requests
                         .dispatcherTypeMatchers(DispatcherType.ERROR, DispatcherType.FORWARD).permitAll()
                         .requestMatchers(access::allowed).permitAll()

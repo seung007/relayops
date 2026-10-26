@@ -18,35 +18,15 @@ import java.util.Map;
 @Profile(CrmProfile.WITH_F0)
 public class FlowResults {
     static final int MIN_CLOSED_PER_GROUP = 30;
-    static final double Z = 1.959964;
-
     private final JdbcTemplate db;
 
     public FlowResults(JdbcTemplate db) {
         this.db = db;
     }
 
-    record Wilson(double low, double high) {}
-
-    static Wilson wilson(int successes, int n) {
-        if (n == 0) return new Wilson(0, 1);
-        double p = (double) successes / n;
-        double z2 = Z * Z;
-        double center = (p + z2 / (2 * n)) / (1 + z2 / n);
-        double half = Z * Math.sqrt(p * (1 - p) / n + z2 / (4.0 * n * n)) / (1 + z2 / n);
-        return new Wilson(Math.max(0, center - half), Math.min(1, center + half));
-    }
-
-    /** Newcombe 방법 10: 두 비율 차이 p1 − p2의 95% 구간. */
+    /** Newcombe 방법 10: 두 비율 차이 p1 − p2의 95% 구간({@link NewcombeInterval}). */
     static double[] newcombe(int x1, int n1, int x2, int n2) {
-        double p1 = (double) x1 / n1;
-        double p2 = (double) x2 / n2;
-        Wilson w1 = wilson(x1, n1);
-        Wilson w2 = wilson(x2, n2);
-        double diff = p1 - p2;
-        double low = diff - Math.sqrt(Math.pow(p1 - w1.low(), 2) + Math.pow(w2.high() - p2, 2));
-        double high = diff + Math.sqrt(Math.pow(w1.high() - p1, 2) + Math.pow(p2 - w2.low(), 2));
-        return new double[]{diff, low, high};
+        return NewcombeInterval.difference(x1, n1, x2, n2);
     }
 
     public Map<String, Object> results(long organizationId, Instant now) {
