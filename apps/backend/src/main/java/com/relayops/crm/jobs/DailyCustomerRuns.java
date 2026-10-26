@@ -27,6 +27,8 @@ import java.util.UUID;
 @Profile(CrmProfile.WITH_F0)
 public class DailyCustomerRuns {
     static final int BATCH = 100;
+    /** 예약 실행의 행위자. 감사 기록에는 SYSTEM으로 남는다. */
+    public static final long SYSTEM = 0L;
     static final Duration LEASE = Duration.ofMinutes(5);
     private static final Logger log = LoggerFactory.getLogger(DailyCustomerRuns.class);
 
@@ -110,7 +112,7 @@ public class DailyCustomerRuns {
                 UPDATE job_runs SET status = 'RUNNING', lease_owner = ?, lease_until = ?, heartbeat_at = now(), finished_at = NULL
                 WHERE organization_id = ? AND id = ?""", owner, Timestamp.from(now.plus(LEASE)), organizationId, runId);
         db.update("INSERT INTO job_attempts(organization_id, job_run_id, attempt_no, started_by) VALUES (?, ?, ?, ?)",
-                organizationId, runId, attempts + 1, actorUserId);
+                organizationId, runId, attempts + 1, actorUserId == SYSTEM ? null : actorUserId);
         Long last = run.get("last_customer_id") == null ? null : ((Number) run.get("last_customer_id")).longValue();
         return new Claim(runId, attempts + 1, owner, last, ((Number) run.get("processed_count")).intValue());
     }

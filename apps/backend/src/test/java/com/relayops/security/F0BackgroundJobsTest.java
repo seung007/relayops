@@ -120,6 +120,20 @@ class F0BackgroundJobsTest {
     }
 
     @Test
+    void f0AndCrmWithoutTheSyntheticProfileStayAtZeroEvenWithTheSchedulerForcedOn() {
+        // CRM 합성 설정(crm-synthetic)이 없으면 예약을 강제로 켜도 예약기 빈이 생기지 않는다(부록 B-8 "CRM 합성 통합 검증 설정").
+        try (ConfigurableApplicationContext context = start(Map.of(
+                "RELAYOPS_CRM_SYNTHETIC_SCHEDULERENABLED", "true",
+                "RELAYOPS_CRM_SYNTHETIC_ACKNOWLEDGED", "true",
+                "RELAYOPS_AI_ENABLED", "true",
+                "RELAYOPS_AI_BASEURL", aiUrl()), "--spring.profiles.active=f0,crm")) {
+            assertThat(context.getEnvironment().getProperty("relayops.crm.synthetic.scheduler-enabled")).isEqualTo("true");
+            assertThat(context.getBeanNamesForType(com.relayops.crm.synthetic.CrmDailyScheduler.class)).isEmpty();
+            assertNoWorkersNoSchedulesNoAiCalls(context);
+        }
+    }
+
+    @Test
     void f0IgnoresWorkersAndAiForcedOnBySystemProperties() {
         Map<String, String> forced = Map.of(
                 "relayops.commerce.worker-enabled", "true",

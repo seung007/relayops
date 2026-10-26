@@ -125,7 +125,8 @@ public class TaskService {
     private void audit(long organizationId, long taskId, String event, long actorUserId, String reason) {
         db.update("""
                 INSERT INTO audit_events(organization_id, aggregate_type, aggregate_id, event_type, actor_type, actor_id, reason)
-                VALUES (?, 'CRM_TASK', ?, ?, 'USER', ?, ?)""", organizationId, taskId, event, actorUserId,
+                VALUES (?, 'CRM_TASK', ?, ?, ?, ?, ?)""", organizationId, taskId, event, actorUserId == 0 ? "SYSTEM" : "USER",
+                actorUserId == 0 ? null : actorUserId, // 0 = 예약 실행(SYSTEM)
                 reason == null ? null : reason.substring(0, Math.min(300, reason.length())));
     }
 

@@ -216,6 +216,7 @@ public class RecoveryService {
     private void audit(long organizationId, String aggregate, long id, String event, long actorUserId, String reason) {
         db.update("""
                 INSERT INTO audit_events(organization_id, aggregate_type, aggregate_id, event_type, actor_type, actor_id, reason)
-                VALUES (?, ?, ?, ?, 'USER', ?, ?)""", organizationId, aggregate, id, event, actorUserId, reason);
+                VALUES (?, ?, ?, ?, ?, ?, ?)""", organizationId, aggregate, id, event, actorUserId == 0 ? "SYSTEM" : "USER",
+                actorUserId == 0 ? null : actorUserId, reason); // 0 = 예약 실행(SYSTEM)
     }
 }

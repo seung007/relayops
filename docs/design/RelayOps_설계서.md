@@ -2015,6 +2015,18 @@ teams·team_members(용량·응대 상태·마지막 배정), saved_views(검증
 | 측정 | `GET /api/console/flows/CONSUMABLE_REORDER_V1/results`(MARKETER·OWNER·ADMIN). 군마다 배정 고객 수, 창이 닫힌 고객 수, 창 `[진입 시각, 측정 종료)` 안 같은 상품 유효 재구매 고객 수·비율, 다른 상품 구매 고객 수, 관측 중 수. 두 군 비율 차이와 Newcombe(Wilson) 95% 구간, 군마다 닫힌 고객 30명 미만이면 `INSUFFICIENT_SAMPLE`. FAKE 결과임을 응답에 표시 |
 | 실행 시점 | `POST /api/console/crm/flow-evaluations` `{customerId}`(ADMIN·MARKETER). 회사 전체 하루 실행은 아래 "흐름 평가 하루 실행 첫 구현" |
 
+#### CRM 합성 통합 검증 설정 (2026-10-27, 야간 후속 지시 ①)
+
+정한 이유: 순수 `f0`의 "예약 작업 0·AI 호출 0"은 F0 회귀 조건으로 그대로 둔다. 그러나 이 조건을 CRM의 로컬 ML·FAKE 정기 실행을 영원히 막는 제품 규칙으로 넓히지 않는다(후속 지시 3.1절). 그래서 별도 설정에서만 예약 실행과 로컬 Python을 켜고, 그 설정도 F0의 서버 세션 인증·회사·역할·객체·칸 권한을 그대로 쓴다.
+
+| 항목 | 첫 구현 |
+|---|---|
+| 설정 | `spring.profiles.active=f0,crm,crm-synthetic`. `f0`만, `f0,crm`에서는 아래 빈이 생기지 않음(예약 강제 켜기에도 0, F0BackgroundJobsTest) |
+| 시작 검사 | `relayops.crm.synthetic.acknowledged=true`, DB의 회사가 합성·시연 회사(`RelayOps Demo`, F0 시험 회사 A·B)뿐, Python 주소가 loopback. 하나라도 아니면 서버가 뜨지 않음 |
+| 예약 | `relayops.crm.synthetic.scheduler-enabled=true`일 때 `relayops.crm.synthetic.scheduler-cron`(기본 서울 00:10)에 회사마다 회복·흐름 하루 실행을 부름. 손 호출과 같은 job_run을 쓰므로 같은 날 두 번째는 건너뜀. 행위자는 SYSTEM(감사 기록 `actor_type=SYSTEM`, 시도의 시작 직원 없음) |
+| 막는 것 | 옛 AI 분석 호출(`AiCallGate`)은 `f0`라서 계속 꺼짐. 실제 메시지·쿠폰·환불·쇼핑몰·유료 LLM·배포 없음. 로컬 Python 호출은 ⑤·④ 조각에서 이 설정에만 붙임 |
+| 실제 회사 | 운영 회사의 예약 켜기는 별도 결정. 이 설정은 합성 DB 검사 때문에 실제 회사 DB에서 뜨지 않음 |
+
 #### 흐름 평가 하루 실행 첫 구현 (2026-10-26, 야간 위임 P3 세 번째 조각)
 
 정한 이유: 회복 평가와 같은 하루 실행 틀(`job_runs`·`job_attempts`, 같은 날 하나, 같은 run으로 재개, 실행권)을 흐름에도 쓴다. 틀은 하나로 두고 작업 정의(작업 키·후보·고객 한 명 평가)만 다르다.
@@ -2108,7 +2120,7 @@ teams·team_members(용량·응대 상태·마지막 배정), saved_views(검증
 | 실행권 | 시작 때 `lease_owner`(무작위)·`lease_until`(5분)을 잡고, 묶음(100명)마다 커서·`heartbeat_at`을 실행권 확인과 함께 저장. 실행권을 잃으면 멈추고 덮어쓰지 않음 |
 | 실패 재개 | 한 고객 평가가 실패하면 run FAILED, attempt에 `error_code`, 커서는 마지막 성공 고객. 다음 호출은 같은 run ID로 새 attempt를 만들고 커서 다음 고객부터 이어 감. 실행권이 만료된 RUNNING도 같은 방식으로 이어 감 |
 | 행동 | 정기 실행만 진입·작업을 만듦(2부 6장 "정정과 실제 행동의 경계"). 작업·진입 감사의 행위자는 호출한 직원 |
-| 자동 예약 | 보류(설정 필요). `f0` 안전 조건을 바꾸는 결정 뒤에 켬 |
+| 자동 예약 | 순수 `f0`·`f0,crm`에서는 없음. 합성 DB 검증은 아래 "CRM 합성 통합 검증 설정"(2026-10-27). 실제 회사 켜기는 별도 결정 |
 
 ### B-9. 작업 실행·재시도·복원
 
