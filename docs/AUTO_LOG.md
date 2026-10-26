@@ -100,3 +100,7 @@
 - 2026-10-26T12:26:31.444Z · changed · `apps/backend/src/test/java/com/relayops/security/CustomerStateApiTest.java`
 - 2026-10-26T12:32:11.475Z · changed · `apps/backend/src/main/java/com/relayops/crm/state/CustomerTimelineService.java`
 - 2026-10-26T12:36:30.153Z · changed · `apps/backend/src/test/java/com/relayops/crm/risk/RiskScorerTest.java`
+- 2026-10-26T12:40:53.897Z · changed · `apps/ai/app/cstype/labels.py`
+- 2026-10-26T12:42:09.749Z · changed · `apps/ai/app/cstype/synthetic.py`
+- 2026-10-26T12:43:16.800Z · changed · `apps/ai/app/cstype/train.py`
+- 2026-10-26T12:44:40.524Z · changed · `apps/ai/app/cstype/model.py`

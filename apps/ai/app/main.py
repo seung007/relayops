@@ -18,6 +18,8 @@ from app.summary.rules import SummaryProvider
 from app.improvement import ProposalDraftRequest, ProposalDraftResponse, build_draft_provider
 from app.improvement.providers import DraftProvider
 from app.workflow import AnalysisWorkflow
+from app.cstype.contracts import ClassifyRequest, ClassifyResponse, TypeScore
+from app.cstype.model import Bundle, input_hash, load_bundle, suggest
 
 app = FastAPI(title="RelayOps AI", version="0.1.0")
 
@@ -38,6 +40,24 @@ def workflow(index: PolicyIndex = Depends(policy_index)) -> AnalysisWorkflow:
         return AnalysisWorkflow(build_provider(), index)
     except RuntimeError as exception:
         raise HTTPException(status_code=503, detail=str(exception)) from exception
+
+
+@lru_cache
+def cstype_bundle() -> Bundle:
+    # 프로그램 시작 뒤 처음 쓸 때 한 번 읽는다. 해시가 안 맞으면 키워드 규칙으로 돌아가고 모든 제안을 기각으로 표시한다.
+    return load_bundle()
+
+
+@app.post("/ai/classify", response_model=ClassifyResponse, response_model_by_alias=True)
+def classify(request: ClassifyRequest, bundle: Bundle = Depends(cstype_bundle)) -> ClassifyResponse:
+    """설계서 5부 3장 "첫 구현". 상담 유형 제안만 한다. 기각이어도 200이며, 처리 경로·권한·자동 발송은 Java 규칙 그대로다."""
+    result = suggest(bundle, request.texts, request.allowed_model_versions, request.taxonomy_version, request.deadline)
+    return ClassifyResponse(
+        request_id=request.request_id, suggested_type=result.suggested_type,
+        scores=[TypeScore(type=label, score=score) for label, score in result.scores], rejected=result.rejected,
+        reason=result.reason, model_version=result.model_version,
+        input_hash=input_hash(request.source_id, request.source_revision, request.input_cutoff, request.texts),
+        elapsed_ms=result.elapsed_ms)
 
 
 @app.get("/health")

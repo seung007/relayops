@@ -1406,6 +1406,20 @@ LLM을 모든 일에 쓰면 비용·지연이 커요. 작은 모델부터 쓰고
 - 모델 묶음에 모델 파일·유형 순서·기각 기준·데이터 요약값·코드 판을 함께 넣고, 요약값을 확인한 뒤 프로그램 시작 때 한 번 읽어요.
 - 단계: **그림자 실행 → 담당자에게 제안 → 수정 기록**. 요청은 source_revision·입력 cutoff·해시를 고정하고 응답의 모델 판·해시를 대조해요. 그 사이 상담 내용·직원 확정이 바뀌면 늦은 예측으로 덮어쓰지 않아요. 기각 후 정밀도와 함께 채택 범위(coverage)를 표시해요. 모델 묶음 검증 실패면 이전 승인 모델 또는 규칙으로 돌아가요. 담당자 수정 한 건마다 즉시 재학습하지 않아요.
 
+### 첫 구현 (2026-10-26, 야간 위임 P5)
+
+| 항목 | 첫 구현 |
+|---|---|
+| 데이터 | 생성기 `apps/ai/app/cstype/synthetic.py`(판 `cstype-synthetic-v1`, 시드 20261026). 유형 27종 + 모름마다 상황 계열 6개 × 변형 40개 = 6,720문장, 모두 합성·임시 정답. 변형은 상품·인사·끝맺음·오타·띄어쓰기·두 번째 의도 덧붙이기 |
+| 분할 | 계열 단위: 계열 0~3 학습(4,480), 4 검증(1,120), 5 시험(1,120). 같은 계열은 한 분할에만. 분할 사이 같은 문장·글자 3-gram 자카드 0.8 이상 유사 문장 수를 기록 |
+| 비교 | 가장 흔한 유형, 키워드 규칙(유형 이름 낱말), 글자 2~5 TF-IDF + 로지스틱 회귀, 단어 1~2 TF-IDF + 로지스틱 회귀, 글자 TF-IDF + 선형 SVM(3겹 확률 보정). 모두 학습 분할로만 fit. 후보 선택은 검증 macro F1 |
+| 기각 | 최고 확률이 문턱 미만이면 기각(`LOW_CONFIDENCE`). 문턱은 검증 분할에서 받아들인 제안 정확도 0.95 이상이 되는 가장 낮은 값(0.05 간격, 시작 가설). 시험 분할은 선택·문턱을 정한 뒤 한 번만 평가 |
+| 묶음 | `apps/ai/models/cstype/<모델 판>/`에 `model.joblib`·`manifest.json`(유형 순서·문턱·데이터 요약값·코드 판·scikit-learn 판·모델 해시)·`evaluation.json`. 사용할 판은 `apps/ai/models/cstype/ACTIVE`. 시작할 때 해시를 확인하고, 실패하면 키워드 규칙(`keyword-rules-v1`)으로 돌아가며 모든 제안을 기각으로 표시 |
+| `POST /ai/classify` 요청 | `requestId`, `organizationId`, `sourceId`, `sourceRevision`, `texts`(같은 상담 고객 글 1~3개, 위 "입력" 행과 맞춤 — 기존 "글" 한 칸 표현과의 차이를 이 판으로 닫음), `inputCutoff`, `taxonomyVersion`(`cs-route-map-v1`), `allowedModelVersions`(비면 거부), `deadline` |
+| `POST /ai/classify` 응답 | `requestId`, `suggestedType`, `scores`(상위 3개 유형·점수), `rejected`, `reason`(`LOW_CONFIDENCE`·`MODEL_NOT_ALLOWED`·`TAXONOMY_MISMATCH`·`DEADLINE_PASSED`·`MODEL_UNAVAILABLE`·없음), `modelVersion`, `inputHash`(sha256: sourceId·sourceRevision·inputCutoff·글), `elapsedMs`. 기각이어도 200. Java는 받은 모델 판·입력 요약값을 요청과 대조하고, 그 사이 상담·직원 확정이 바뀌었으면 늦은 제안으로 덮지 않음 |
+| 쓰임 | 그림자 실행·담당자 제안까지만. 처리 경로·권한·자동 발송·관계 위험 점수는 이 출력으로 바뀌지 않음. Java 쪽 제안·확정·수정 기록은 다음 조각 |
+| 첫 실행 결과 | 2026-10-26 클라우드 작업 공간 실행 값은 `evaluation.json`과 CHANGELOG에 둠. 합성 계열 분할에서의 값이며 실제 상담 성능이 아님 |
+
 ### 파인튜닝 (미룸)
 
 들어갈 조건: 정답·데이터 섞임 검사 통과, 가벼운 모델의 오류가 문맥·부정문·복합 표현에 몰림, 정답을 보강해도 안 풀림, 메모리·비용을 확인할 수 있음. 그러면 한국어로 미리 학습된 모델(`klue/roberta-base`)을 같은 시험지로 비교해요. 이 작업 환경의 GPU 사용 가능 여부는 아직 미확인이에요. 드라이버 도구 부재만으로 물리 GPU가 없다고 단정하지 않아요. 학습 환경·비용을 확인한 뒤 후보를 정해요.
