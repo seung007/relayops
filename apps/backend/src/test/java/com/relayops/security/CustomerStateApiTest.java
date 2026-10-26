@@ -189,7 +189,7 @@ class CustomerStateApiTest {
     @Test
     void meListsTheCapabilityOnlyForRolesThatMayUseIt() {
         assertThat(as(OWNER, orgA).get("/api/console/me").json().get("capabilities")).extracting(JsonNode::asText)
-                .containsExactly("CUSTOMER_STATE_READ", "CUSTOMER_TIMELINE_READ");
+                .containsExactly("CUSTOMER_RISK_READ", "CUSTOMER_STATE_READ", "CUSTOMER_TIMELINE_READ");
         assertThat(as(PLANNER, orgA).get("/api/console/me").json().get("capabilities")).isEmpty();
         assertThat(as(MANAGER, null).get("/api/console/me").json().get("capabilities")).as("회사 미선택").isEmpty();
     }

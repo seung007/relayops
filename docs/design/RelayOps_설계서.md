@@ -1927,6 +1927,20 @@ teams·team_members(용량·응대 상태·마지막 배정), saved_views(검증
 | 기록 | 읽기라 판단 설명 기록·감사 기록을 남기지 않음. 판단 설명 기록은 상태 실행이 만든 결과에 남김(다음 단계) |
 | 타임라인 | `GET /api/console/customers/{id}/timeline?cursor&limit&eventTypes`. 신원·역할·범위 판정은 상태 조회와 같음(허용 기능 `CUSTOMER_TIMELINE_READ`). 사건 종류: `ORDER_PLACED`(주문 ID·주문 상태·유효 주문 여부), `ORDER_CANCELED`, `RETURN_REQUESTED`, `RETURN_REFUNDED`, `CONVERSATION_STATUS_CHANGED`(상담 ID·바뀐 상태, 사유 문장 없음), `SATISFACTION_SUBMITTED`(점수는 OWNER·ADMIN·MANAGER·AGENT만, 의견 문장 없음). 금액·상담 제목·원문·고객 가치는 넣지 않음(업무 금액 투영은 금액이 필요한 업무 화면에서 따로). 정렬은 발생 시각·종류·원천 ID 내림차순, `limit` 기본 50·최대 100, `nextCursor`는 마지막 항목의 세 값을 담은 불투명 문자열, `asOfAt`은 조회 시각. 알 수 없는 종류·잘못된 cursor는 400 `INVALID_REQUEST` |
 
+#### 관계 위험 조회 첫 구현 (2026-10-26, 야간 위임 P2 첫 조각)
+
+정한 이유: 2부 3장 점수 정의를 고객 한 명 단위로 재현·설명할 수 있게 하고, 회복 진입·작업·발송(다음 조각)이 같은 계산을 쓰게 한다.
+
+| 항목 | 첫 구현 |
+|---|---|
+| 계산 | 순수 계산(`RiskScorer`): 기준일 d(회사 시간대)에 경험 시각이 `[d−89일 00:00, d+1일 00:00)` 안이고 취소되지 않은 근거가 하나 이상인 **서로 다른 상담 수**. 상담 한 건은 근거가 여럿이어도 1점. 조건 마(사람이 확인한 HIGH 이상)는 점수와 별도로 `severeReview` 목록에 올림 |
+| 위험 구간 | 기준일까지 최근 365일의 일별 점수로 계산. 점수가 2 이상이 된 날 시작, 2 미만이 된 첫날 끝(끝난 날 미포함). 응답에는 기준일이 속한 구간의 시작일 |
+| 근거 원천(지금 스키마) | 다: `conversations.resolution_outcome = 'FAILED'`, 경험 시각은 그 상담이 CLOSED로 바뀐 상태 기록 시각(없으면 `updated_at`). 라: `customer_satisfaction_responses.score` 1~2, 경험 시각은 제출 시각. 가·나·마: 고객 부정 응답·직원 같은 문제 확인·직원 심각도 확인을 담는 원천이 아직 없어 새 사건 표 `crm_risk_evidence_events`(V29, 추가형·append-only)에 기록된 것만 셈. 이 표는 어느 조건이든 같은 원천 참조의 근거를 취소(`CANCEL`)할 수 있음. 기록하는 API는 회복 작업 조각에서 |
+| 주소 | `GET /api/console/customers/{id}/risk?basisDate=YYYY-MM-DD`(f0 + crm, 허용 기능 `CUSTOMER_RISK_READ`). 신원·회사·범위 판정은 고객 상태 조회와 같음 |
+| 칸 투영(3부 1장 "관계 위험 점수·근거") | OWNER·ADMIN·MANAGER: 점수·근거(상담 ID·조건·경험 시각)·심각 검토 목록·구간. AGENT: 근거 고객의 같은 사실. MARKETER: 점수와 조건 코드만(상담 ID·시각 가림). PLANNER: 403 `ROLE_FORBIDDEN`(합계만, 합계 화면은 다음 단계) |
+| 품질 표시 | `coverage`에 조건별 원천 상태(다·라 `DERIVED`, 가·나·마 `EVENTS_ONLY`)를 넣어 0점이 "신호 없음"인지 "원천 없음"인지 구분 |
+| 37일 결과 | 순수 계산(`RecoveryOutcome`)만 먼저: 창 `[entered_at, +37일)`, 창이 열려 있으면 관측 중, 확인 시각과 같은 시각의 불리한 경험은 있는 것으로 봄. 회복 진입 표가 생기면 연결 |
+
 ### B-9. 작업 실행·재시도·복원
 
 #### 실행 순서
