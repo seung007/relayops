@@ -26,7 +26,7 @@ public class LineageService {
 
     public Map<String, Object> lineage(long org, long actorId, String from, long id) {
         List<String> roles = db.queryForList("SELECT role FROM organization_members WHERE organization_id=? AND user_id=?", String.class, org, actorId);
-        if (roles.isEmpty() || "AGENT".equals(roles.get(0))) throw new ApiException(HttpStatus.FORBIDDEN, "PERMISSION_DENIED", "계보는 상담사가 볼 수 없습니다.");
+        if (roles.isEmpty() || "AGENT".equals(roles.get(0)) || "MARKETER".equals(roles.get(0))) throw new ApiException(HttpStatus.FORBIDDEN, "PERMISSION_DENIED", "계보는 상담사가 볼 수 없습니다.");
         boolean masked = "PLANNER".equals(roles.get(0));
         Set<Long> issues = new TreeSet<>();
         switch (from == null ? "" : from) {
@@ -37,7 +37,10 @@ public class LineageService {
             case "SOURCE_RECORD" -> issues.addAll(db.queryForList("""
                     SELECT DISTINCT l.issue_id FROM voc_sources s JOIN issue_observation_links l ON l.source_id=s.id
                     WHERE s.organization_id=? AND s.source_customer_record_id=?""", Long.class, org, id));
-            default -> throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_LINEAGE_FROM", "from은 OUTCOME·ISSUE·SOURCE_RECORD입니다.");
+            // 흐름 메시지 뒤 문의에서 출발(부록 B-8 "기존 개선 계보 연결 첫 구현")
+            case "CONVERSATION" -> issues.addAll(db.queryForList("SELECT issue_id FROM issue_inquiry_links WHERE organization_id=? AND conversation_id=?",
+                    Long.class, org, id));
+            default -> throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_LINEAGE_FROM", "from은 OUTCOME·ISSUE·SOURCE_RECORD·CONVERSATION입니다.");
         }
         if (issues.isEmpty() && !"SOURCE_RECORD".equals(from)) throw new ApiException(HttpStatus.NOT_FOUND, "NOT_FOUND", "시작점을 찾을 수 없습니다.");
         Long[] ids = issues.toArray(Long[]::new);
@@ -67,6 +70,17 @@ public class LineageService {
             return m;
         }, org, ids);
         view.put("observations", observations);
+        view.put("inquiries", db.query("""
+                SELECT q.issue_id, q.conversation_id, l.step, l.basis, l.enrollment_id FROM issue_inquiry_links q
+                JOIN crm_conversation_message_links l ON l.id = q.message_link_id
+                WHERE q.organization_id=? AND q.issue_id = ANY(?) ORDER BY q.id""", (rs, n) -> {
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("issueId", rs.getLong(1));
+            m.put("conversationId", masked ? null : rs.getLong(2)); // 기획 담당자에게는 상담을 가린다
+            m.put("flowStep", rs.getInt(3));
+            m.put("basis", rs.getString(4));
+            return m;
+        }, org, ids));
         view.put("sources", db.query("""
                 SELECT DISTINCT s.id, s.source_type, s.occurred_at, s.order_id, s.source_customer_record_id FROM voc_sources s
                 JOIN issue_observation_links l ON l.source_id=s.id WHERE l.organization_id=? AND l.issue_id = ANY(?) ORDER BY s.id""", (rs, n) -> {

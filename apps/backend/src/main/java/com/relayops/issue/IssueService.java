@@ -427,7 +427,9 @@ public class IssueService {
                 WHERE l.organization_id=? AND l.issue_id=? AND NOT cv.dismissed
                   AND cv.subject_type=i.subject_type AND cv.attribute=i.attribute
                 """, Integer.class, org, issueId);
-        return n == null ? 0 : n;
+        // 직원이 확인한 흐름 메시지 뒤 문의도 근거(부록 B-8 "기존 개선 계보 연결 첫 구현")
+        Integer inquiries = db.queryForObject("SELECT count(*) FROM issue_inquiry_links WHERE organization_id=? AND issue_id=?", Integer.class, org, issueId);
+        return (n == null ? 0 : n) + (inquiries == null ? 0 : inquiries);
     }
 
     /** 목록(출력물 설계 1.3): 상태(후보→확정→반려·종결), 최고 심각도 내림차순, 원천 수 내림차순, id. 기본은 열린 Issue만. */

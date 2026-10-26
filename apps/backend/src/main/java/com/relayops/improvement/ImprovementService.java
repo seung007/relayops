@@ -212,9 +212,10 @@ public class ImprovementService {
 
     public Map<String, Object> decide(long org, long actorId, long proposalId, Approval a) {
         Actor actor = member(org, actorId);
-        Boolean plannerCan = db.queryForObject("SELECT planner_can_approve_improvements FROM organization_settings WHERE organization_id=?", Boolean.class, org);
-        if (!(actor.isManager() || (actor.role() == Actor.Role.PLANNER && Boolean.TRUE.equals(plannerCan)))) {
-            deny("개선 제안 결정은 팀장(설정 시 기획자)만 할 수 있습니다.");
+        boolean plannerCan = plannerCanApprove(org);
+        // 설계서 3부 1장 "개선 과제": 대표 승인. 옛 판단(운영 관리자+팀장)은 그대로 둔다
+        if (!(actor.isManager() || actor.role() == Actor.Role.OWNER || (actor.role() == Actor.Role.PLANNER && plannerCan))) {
+            deny("개선 제안 결정은 대표·팀장(설정 시 기획자)만 할 수 있습니다.");
         }
         if (!Set.of("APPROVED", "REJECTED").contains(a.decision())) bad("INVALID_DECISION", "decision은 APPROVED·REJECTED입니다.");
         if (blank(a.reason())) bad("REASON_REQUIRED", "결정 사유가 필요합니다.");
@@ -223,6 +224,10 @@ public class ImprovementService {
             cdp.lockOrganization(org);
             Map<String, Object> p = proposalRow(org, proposalId);
             if (!"DRAFT".equals(p.get("status"))) conflict("PROPOSAL_NOT_DRAFT", "이미 결정된 제안입니다.");
+            // 자기 요청을 자기가 승인하지 않는다(설계서 3부 1장, 모든 역할)
+            if (p.get("approval_requested_by") != null && ((Number) p.get("approval_requested_by")).longValue() == actorId) {
+                throw new ApiException(HttpStatus.FORBIDDEN, "SELF_APPROVAL_FORBIDDEN", "자기가 요청한 제안은 승인할 수 없습니다.");
+            }
             long issueId = ((Number) p.get("issue_id")).longValue();
             if ("APPROVED".equals(a.decision())) {
                 if (validEvidence(org, issueId) == 0) conflict("ISSUE_HAS_NO_EVIDENCE", "현재 유효 근거가 없어 승인할 수 없습니다.");
@@ -316,10 +321,10 @@ public class ImprovementService {
 
     public Map<String, Object> deliver(long org, long actorId, long proposalId, List<String> targets, String format) {
         Actor actor = member(org, actorId);
-        Boolean plannerCan = db.queryForObject("SELECT planner_can_approve_improvements FROM organization_settings WHERE organization_id=?", Boolean.class, org);
+        boolean plannerCan = plannerCanApprove(org);
         // 10.4: 전달은 팀장·CS/CX 관리자, 기획자는 설정 시만
         if (!(actor.isManager() || actor.role() == Actor.Role.CX_MANAGER
-                || (actor.role() == Actor.Role.PLANNER && Boolean.TRUE.equals(plannerCan)))) deny("보고서 전달 권한이 없습니다.");
+                || (actor.role() == Actor.Role.PLANNER && plannerCan))) deny("보고서 전달 권한이 없습니다.");
         if (!Set.of("IN_APP", "EXPORT").contains(format)) bad("INVALID_FORMAT", "format은 IN_APP·EXPORT입니다.");
         if (targets == null || targets.isEmpty() || !TARGETS.containsAll(targets)) bad("INVALID_TARGET", "반영 대상 값이 올바르지 않습니다.");
         return tx.execute(s -> {
@@ -671,7 +676,8 @@ public class ImprovementService {
 
     /** D57 자동 되돌림: 검수를 줄인 단계(2·3)에서 AI 초안 제안이 반려되면 1단계로 되돌리고 행위자 SYSTEM으로 남긴다. */
     private void revertReviewStageOnAiRejection(long org, long proposalId) {
-        Integer stage = db.queryForObject("SELECT report_review_stage FROM organization_settings WHERE organization_id=?", Integer.class, org);
+        Integer stage = db.queryForList("SELECT report_review_stage FROM organization_settings WHERE organization_id=?", Integer.class, org)
+                .stream().findFirst().orElse(null); // 설정 행이 없는 회사는 되돌릴 단계가 없다
         Integer ai = db.queryForObject("SELECT count(*) FROM improvement_proposal_revisions WHERE proposal_id=? AND origin='AI'", Integer.class, proposalId);
         if (stage != null && stage > 1 && ai != null && ai > 0) {
             db.update("UPDATE organization_settings SET report_review_stage=1 WHERE organization_id=?", org);
@@ -747,7 +753,9 @@ public class ImprovementService {
                 JOIN issues i ON i.id=l.issue_id AND i.organization_id=l.organization_id
                 WHERE l.organization_id=? AND l.issue_id=? AND NOT cv.dismissed AND cv.subject_type=i.subject_type AND cv.attribute=i.attribute
                 """, Integer.class, org, issueId);
-        return n == null ? 0 : n;
+        // 직원이 확인한 흐름 메시지 뒤 문의도 근거(부록 B-8 "기존 개선 계보 연결 첫 구현")
+        Integer inquiries = db.queryForObject("SELECT count(*) FROM issue_inquiry_links WHERE organization_id=? AND issue_id=?", Integer.class, org, issueId);
+        return (n == null ? 0 : n) + (inquiries == null ? 0 : inquiries);
     }
 
     private Map<String, Object> issueRow(long org, long issueId) {
@@ -760,6 +768,12 @@ public class ImprovementService {
         List<Map<String, Object>> rows = db.queryForList("SELECT * FROM improvement_proposals WHERE organization_id=? AND id=?", org, proposalId);
         if (rows.isEmpty()) throw new ApiException(HttpStatus.NOT_FOUND, "NOT_FOUND", "제안을 찾을 수 없습니다.");
         return rows.get(0);
+    }
+
+    /** 설정 행이 없는 회사(합성 회사 등)는 열 기본값(꺼짐)으로 본다. */
+    private boolean plannerCanApprove(long org) {
+        return db.queryForList("SELECT planner_can_approve_improvements FROM organization_settings WHERE organization_id=?", Boolean.class, org)
+                .stream().findFirst().orElse(false);
     }
 
     private Actor member(long org, long actorId) {

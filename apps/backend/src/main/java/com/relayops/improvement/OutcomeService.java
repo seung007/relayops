@@ -52,7 +52,9 @@ public class OutcomeService {
             throw new ApiException(HttpStatus.CONFLICT, "ACTION_NOT_MEASURING", "측정 중인 과제만 결과를 기록합니다.");
         }
         int period = ((Number) action.get("period_days")).intValue();
-        int maturation = Objects.requireNonNull(db.queryForObject("SELECT outcome_maturation_days FROM organization_settings WHERE organization_id=?", Integer.class, org));
+        // 설정 행이 없는 회사(합성 회사 등)는 열 기본값 30일
+        int maturation = db.queryForList("SELECT outcome_maturation_days FROM organization_settings WHERE organization_id=?", Integer.class, org)
+                .stream().findFirst().orElse(30);
         Instant measureFrom = ((Timestamp) action.get("measure_from")).toInstant();
         Instant measureTo = measureFrom.plus(Duration.ofDays(period));
         Instant approved = ((Timestamp) action.get("approved_as_of")).toInstant();
@@ -170,7 +172,10 @@ public class OutcomeService {
         v.put("limitations", r.get("limitations"));
         v.put("interpretation", r.get("interpretation"));
         v.put("fixedNote", FIXED_NOTE);
-        v.put("syntheticData", Boolean.TRUE.equals(db.queryForObject("SELECT synthetic_world FROM organization_settings WHERE organization_id=?", Boolean.class, org)));
+        // 설정 행이 없는 F0 시험 회사도 합성 데이터로 표시한다(합성 결과를 운영 결과처럼 보이지 않게)
+        v.put("syntheticData", db.queryForObject("""
+                SELECT COALESCE((SELECT synthetic_world FROM organization_settings WHERE organization_id = o.id), FALSE)
+                    OR o.name IN ('F0 시험 회사 A', 'F0 시험 회사 B') FROM organizations o WHERE o.id = ?""", Boolean.class, org));
         return v;
     }
 
