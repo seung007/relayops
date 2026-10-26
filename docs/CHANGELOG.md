@@ -4,6 +4,22 @@
 
 ## Unreleased
 
+### 직원 로그인 F0 (2026-10-26, 브랜치 `f0-auth`, 설계서 부록 B-4·B-7·B-8·3부 1장)
+
+- 이유: 지금 코드는 화면이 보낸 회사·직원 번호 머리글을 그대로 믿어서 회사 분리를 설명할 수 없다(결정사항 D36). 첫 묶음으로 직원 로그인·회사 선택·본인 정보·로그아웃을 서버 세션으로 만든다.
+- 기본 설정(지금 시연): 보안 규칙을 명시해 기존 주소 전부 허용, CSRF·세션·기본 계정·로그인 화면·HTTP Basic 없음, 인증 주소 5개 404, 화면 구분 필터 그대로. 오류 본문에 `requestId`·`details`가 늘었고 응답 머리글 `X-Request-Id`가 붙는다(기존 `code`·`message`는 그대로).
+- 검증 설정(profile `f0`): `GET /api/console/auth/csrf`, `POST /api/console/auth/login`·`/auth/organization`·`/auth/logout`, `GET /api/console/me`와 상태 확인 주소만 연다. 나머지(직원·고객·내부·actuator 기타)는 컨트롤러 전에 로그인 세션 없음 401 `UNAUTHENTICATED`, 있음 403 `FEATURE_NOT_ENABLED`. 취소·유예 종결 작업자는 프로필 조건으로 만들지 않고 AI 호출은 `AiCallGate`로 막아, 환경 변수·`-D`·실행 인자로 켜도 꺼진다.
+- 데이터: V24(직원 로그인 칸, 소속 사용 여부, 역할 CHECK 6종 + 임시 `CX_MANAGER`, 새 `CX_MANAGER` 지정 차단 트리거, `auth_events`, `login_attempts`), V25(Spring Session JDBC 공식 스키마). V1~V23은 고치지 않았다.
+- 문서: 설계서 3부 1장(역할 이전 두 단계, "관리자 여부" 18곳·고객경험 관리자 비교 목록), 부록 B-4·B-7·B-8(승인된 계약 차이), 7부 3장(기능을 시작하기 전에 정할 것 표).
+- 검증: 아래 "F0 검증 결과" 참고.
+
+#### F0 검증 결과
+
+- 기준선(d43e86f): Java 28파일 208개 통과·실패 0. `docs-check` 통과, `docs-lint` 오류 0·경고 50.
+- 단계별 전체 Java 시험(`./gradlew test --no-daemon`, 단계 커밋을 깨끗한 작업 트리에 꺼내 실행): A 29파일 214개, B 30파일 220개, C 33파일 236개, D 35파일 245개. 모두 실패 0·건너뜀 0. 기존 208개는 매번 포함해 통과.
+- 새 F0 시험 37개: DefaultProfileSecurityRegressionTest 6, AuthMigrationTest 6, AuthF0IntegrationTest 8, AuthF0CsrfFlowTest 4, SecurityErrorFormatTest 4, F0ProfileAccessTest 5, F0BackgroundJobsTest 4.
+- 문서 검사: `docs-check` 통과, `docs-lint` 오류 0·경고 50. 경고 목록(파일·규칙·문장)이 기준선과 같음(새 0, 사라짐 0).
+
 ### Codex 검토 반영, 옛 문서 격리, 교정 신호 (2026-10-26, 결정사항 D31~D38)
 
 - Codex 검토 묶음을 반영한 설계서·재구매·유지 흐름·결정 장부(D31~D38)를 기준 위치에 넣었다. 관계 회복 흐름의 ⑦ 결과 판정 4개마다 ⑧ 다음 단계를 붙였다(Codex 판에서 갈래별 다음 단계가 빠져 저장 검사에 걸렸음).

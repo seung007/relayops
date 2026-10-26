@@ -75,3 +75,4 @@
 - 2026-10-26T09:55:22.384Z · changed · `docs/AI_HANDOFF.md`
 - 2026-10-26T09:55:29.229Z · changed · `docs/AI_HANDOFF.md`
 - 2026-10-26T09:55:44.599Z · changed · `docs/CHANGELOG.md`
+- 2026-10-26T10:08:39.893Z · changed · `docs/CHANGELOG.md`

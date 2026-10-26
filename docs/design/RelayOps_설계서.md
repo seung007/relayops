@@ -850,6 +850,56 @@ CS 팀 대기열은 원문 없는 요약만 보여요. 가져가기는 같은 �
 - 고객 가치 정보는 대표·운영 관리자·마케팅 담당자만 볼 수 있게 "허용 목록"으로 검사해요. 지금 코드(고객 가치 서비스 303행)는 운영 관리자·팀장·고객경험 관리자·기획 담당자가 읽게 돼 있어서 바꿔야 해요 [코드 확인].
 - 지금 코드의 "관리자 여부" 판단(운영 관리자 + 팀장을 한데 묶음)을 새 승인표 대신 쓰지 않아요.
 - 지금 코드의 직원 역할은 5종(운영 관리자·팀장·상담 담당자·고객경험 관리자·기획 담당자)이고 대표·마케팅 담당자는 없어요 [코드 확인 `Actor.java` 6행]. 6종으로 바꾸는 일은 대표·마케팅 담당자 추가와 고객경험 관리자 합치기예요.
+- 이전은 두 단계로 해요(2026-10-26 사용자 승인). 목표 역할은 6종 그대로예요.
+  - 1단계(직원 로그인 묶음): DB 역할 값에 `OWNER`·`MARKETER`를 더하고 `CX_MANAGER`는 이전이 남은 옛 값으로 임시로 둬요. 새 직원·새 시드에는 쓰지 않고(로그인 정보가 있는 직원에게 새로 주거나 다른 역할을 바꿔 넣으면 DB가 거절), 로그인 때 회사 목록에서도 빠져요. 시연 직원 3번 행은 그대로예요 [코드 확인 `apps/backend/src/main/resources/db/migration/V24__staff_auth.sql`].
+  - 2단계(권한 코드를 바꾸는 묶음: 사람 작업·승인·회복): 아래 두 목록을 역할·권한별 판단으로 바꾸고, 같은 마이그레이션에서 `CX_MANAGER` 행을 `AGENT`로 옮긴 뒤 역할 값에서 빼요. 감사 작성자와 업무 연결은 보존해요.
+
+#### 2단계에서 바꿀 곳 — "관리자 여부" 판단 (코드는 아직 고치지 않음)
+
+"노출"은 그 판단을 거치는 주소가 열려 있는지예요. 기본 설정(지금 시연)에서는 모두 머리글 방식으로 열려 있고, 직원 로그인 검증 설정에서는 모두 닫혀 있어요(로그인 세션 없음 401, 있음 403 `FEATURE_NOT_ENABLED`) [코드 확인 2026-10-26, `apps/backend/src/main/java/com/relayops/` 아래].
+
+| # | 위치 | 업무 | 지금 허용 | 노출 (기본 / 검증 설정) |
+|---|---|---|---|---|
+| 1 | `api/Actor.java` 8행 | 판단 정의: 운영 관리자 + 팀장을 한데 묶음 | — | — |
+| 2 | `value/CustomerValueService.java` 300행 | 고객 가치 계산 실행·재계산 | 운영 관리자·팀장 | 열림 / 닫힘 |
+| 3 | `commerce/CancellationService.java` 86행 | 취소 요청 만들기 | 시스템·운영 관리자·팀장·담당 상담사 | 열림 / 닫힘 |
+| 4 | `commerce/CancellationService.java` 175행 | 취소 작업 실행 | 운영 관리자·팀장·담당 상담사 | 열림 / 닫힘 |
+| 5 | `commerce/CancellationService.java` 246행 | 취소 승인 결정(필요 권한이 팀장일 때. 그 밖은 담당 상담사) | 운영 관리자·팀장 | 열림 / 닫힘 |
+| 6 | `improvement/ImprovementService.java` 216행 | 개선 제안 승인 결정 | 운영 관리자·팀장, 회사 설정이 켜진 기획 담당자 | 열림 / 닫힘 |
+| 7 | `improvement/ImprovementService.java` 272행 | 개선 과제 상태 변경 | 운영 관리자·팀장·과제 담당자 | 열림 / 닫힘 |
+| 8 | `improvement/ImprovementService.java` 321행 | 개선 보고서 전달 | 운영 관리자·팀장·고객경험 관리자, 회사 설정이 켜진 기획 담당자 | 열림 / 닫힘 |
+| 9 | `improvement/ImprovementService.java` 370행 | 검수 단계 변경 | 운영 관리자·팀장 | 열림 / 닫힘 |
+| 10 | `improvement/OutcomeService.java` 44행 | 개선 성과 기록 | 운영 관리자·팀장·고객경험 관리자·과제 담당 기획 담당자 | 열림 / 닫힘 |
+| 11 | `conversation/ConversationService.java` 156행 | 상담 담당 배정 | 운영 관리자·팀장 | 열림 / 닫힘 |
+| 12 | `conversation/ConversationService.java` 202행 | 상담 메시지 삭제 | 작성자·운영 관리자·팀장 | 열림 / 닫힘 |
+| 13 | `conversation/ConversationService.java` 391행 | 상담 답장·상태 변경(쓰기 권한) | 운영 관리자·팀장·담당 상담사 | 열림 / 닫힘 |
+| 14 | `issue/IssueService.java` 461행 | 반복 문제 목록의 "결정 가능" 표시 | 운영 관리자·팀장·고객경험 관리자 | 열림 / 닫힘 |
+| 15 | `issue/IssueService.java` 553행 | 반복 문제 탐지·재계산·결정 | 운영 관리자·팀장·고객경험 관리자 | 열림 / 닫힘 |
+| 16 | `voc/VocService.java` 721행 | 안전 표현 기록 판정 | 운영 관리자·팀장·고객경험 관리자 | 열림 / 닫힘 |
+| 17 | `voc/VocService.java` 819행 | 고객 의견 수집·추출 실행 | 운영 관리자·팀장 | 열림 / 닫힘 |
+| 18 | `voc/VocService.java` 827행 | 고객 의견 분류 고치기·사람 추가 | 운영 관리자·팀장·고객경험 관리자(그 밖은 담당 상담 범위) | 열림 / 닫힘 |
+
+같은 뜻의 다른 도우미 `cdp/CdpService.java` 72행 `isAdminOrManager`(77·85·910행에서 사용)도 2단계에서 함께 봐요(위 18곳과 별도로 셈).
+
+#### 2단계에서 바꿀 곳 — 고객경험 관리자(`CX_MANAGER`) 비교 (코드는 아직 고치지 않음)
+
+| # | 위치 | 업무 | 노출 (기본 / 검증 설정) |
+|---|---|---|---|
+| 1 | `api/Actor.java` 5행(주석)·6행(역할 목록) | 역할 정의 | — |
+| 2 | `value/CustomerValueService.java` 303행(주석) | 고객 가치 결과 읽기 규칙 설명(실제 검사는 305행, 상담사만 막음) | 열림 / 닫힘 |
+| 3 | `evaluation/EvaluationService.java` 166행 | 평가 후보·세트 결정·내보내기 | 열림 / 닫힘 |
+| 4 | `cdp/CdpService.java` 85행 | 고객 식별 검토 결정 | 열림 / 닫힘 |
+| 5 | `cdp/CdpService.java` 910행 | 원천 레코드 목록 | 열림 / 닫힘 |
+| 6 | `improvement/ImprovementService.java` 200행 | 개선 승인 요청 | 열림 / 닫힘 |
+| 7 | `improvement/ImprovementService.java` 241행 | 개선 승인 때 과제 담당자 역할 확인 | 열림 / 닫힘 |
+| 8 | `improvement/ImprovementService.java` 321행 | 개선 보고서 전달 | 열림 / 닫힘 |
+| 9 | `improvement/OutcomeService.java` 44행 | 개선 성과 기록 | 열림 / 닫힘 |
+| 10 | `issue/IssueService.java` 461행 | 반복 문제 "결정 가능" 표시 | 열림 / 닫힘 |
+| 11 | `issue/IssueService.java` 553행 | 반복 문제 탐지·재계산·결정 | 열림 / 닫힘 |
+| 12 | `voc/VocService.java` 721행 | 안전 표현 기록 판정 | 열림 / 닫힘 |
+| 13 | `voc/VocService.java` 827행 | 고객 의견 분류 고치기 | 열림 / 닫힘 |
+
+`CX_MANAGER` 글자가 나오는 줄은 14줄(Actor.java 2줄 포함), 파일은 8개예요. 준비 문서의 "14곳(7파일)"과 파일 수가 하나 달라요(2026-10-26 직접 센 값, 주석 줄 포함 여부 차이로 [추론]).
 
 ## 2장. 상태가 바뀌는 규칙
 
@@ -1484,6 +1534,20 @@ LLM을 모든 일에 쓰면 비용·지연이 커요. 작은 모델부터 쓰고
 
 Jev 비교·군집화·확장 인프라는 지도에 그대로 두고, 그 기능을 설계할 때 깊게 공부해요.
 
+### 기능을 시작하기 전에 정할 것 (2026-10-26 사용자 승인, F0 준비 문서 2절 표 그대로)
+
+직원 로그인 묶음과 무관해서 그 준비를 멈추지 않는 것들이에요. 근거 줄 번호는 파악 결과 문서(`Codex_후속검토_파악결과_2026-10-26.md`)와 대응표 A1~A7에 있어요.
+
+| 시작 전에 정할 묶음 | 정할 것 |
+|---|---|
+| 고객 상태·조회·팀 권한 | 팀 상담 열람(사용자 동의 완료) — 장부 기록, 3부 1장·866행·부록 A 접근2 갱신. 볼 수 있는 객체·칸의 범위, 고객 가치 숨김(AI 입력 포함). 이어받기를 만들 때 정할 것: "기한 임박" 시작값(추천 15분), 부재 판정, 동시 이어받기, 알림. 판단 설명 기록의 칸(입력 범위·적용 규칙·이유 코드). 판단값 등록표의 버전 칸 |
+| 소모품·FAKE·문의 연결 | 고정 버전, 멱등, 배정, 시각, 연결 참조, 사건별 생산자·소비자. 흐름 225행 재문의 조건에 "직원의 같은 문제 확인" 추가. 확정 결정에 남은 "검토 대기" 표시(설계서 34·35·622·824행, 흐름 245행, 장부 481행) 정리 |
+| 사람 작업·승인·회복 | 사람 작업 표와 실행 표 분리. 승인 대상·FK·capability와 "관리자 여부" 18곳 매핑. 고객경험 관리자 비교 14곳(7파일) 매핑. 신호 중복 방지 키(3부 6장 1025행 vs B-7 1753행). 근거 상담이 이미 실패·미회신으로 끝났을 때 바로 작업을 만드는지(추천: 바로). 7일·48시간, 고객의 명시적 확인, "아직 도움 필요" 응답 처리, 진행 중 회복 1개 제약과 재진입. 역할·서버 주소·화면 불일치(980·821·1228·1231·1813·1814행). 직원 기록과 고객 확인 구분(1224·1463행). 199행과 860행 상태 전이 충돌 |
+| 정책·ML | 노션 N01~N10 세부(서버 간 자격증명 대상 제한, 문서 입력 방식, 청킹·계보, 관련성 판정 1130행, 평가 3군, 조용한 대체 fixture, 실행 기록). `/ai/classify` 요청 항목(990행 vs 1357행)과 예측 결과 중복 방지 키. 색인 판 상태(890행 vs 1101행). 931행 65%에 "재측정 필요" 표시. 8종 대응표를 채택하지 않으면 선행 조건이 아님 |
+| 부하·복원·운영 | 환경별 배치·포트·볼륨·자원, 목표 운영 구조, 백업 외부 보관, 앱·모델 따로 되돌리기, 문서 처리 작업자 위치. B-12 1915행 "서비스 수 유지"와 6부 1장 작업자 분리의 관계. 발표 구조도와 실제 구현 대조 |
+
+표 안의 행 번호는 준비 문서를 쓴 시점(사용자 PC 설계서 해시 `cfd1113c05cb`) 기준이라 지금 줄과 어긋날 수 있어요. "관리자 여부" 18곳과 고객경험 관리자 비교 목록은 3부 1장 "역할을 6종으로 바꿀 때"에 있어요.
+
 
 ---
 
@@ -1649,6 +1713,8 @@ Jev 비교·군집화·확장 인프라는 지도에 그대로 두고, 그 기�
 - `X-Organization-Id`·`X-Actor-Id`는 권한 근거로 받지 않는다. 인증된 서비스 통합만 별도 서비스 자격증명에 귀속된 회사로 수집 API를 호출한다.
 - 고객용 화면은 직원 세션과 분리한다. 시연은 특정 회사·고객에 귀속된 만료 토큰을 사용하고 고객 ID 쿼리만으로 접근하지 못한다. 실제 고객 로그인은 쇼핑몰의 검증된 고객 세션 연동 후 활성화한다.
 - 다른 회사의 리소스 ID는 404, 같은 회사지만 역할 권한 부족은 403이다. 회사는 모든 조회·수정·집계·다운로드에서 적용하며 외래키도 회사 범위를 검증한다.
+- 첫 구현(2026-10-26 승인, 직원 로그인 묶음): CSRF 토큰은 별도 주소 `GET /api/console/auth/csrf`로 받는다. 순서는 로그인 전 토큰 → 로그인 → 로그인 뒤 토큰 다시 받기 → 회사 선택·로그아웃이다. 로그인 성공 때 토큰이 새로 바뀌어 로그인 전 토큰은 403 `CSRF_INVALID`다. 변경 요청의 검사 순서는 CSRF → 실패 제한 → 인증 → 소속이다. 실패 제한은 DB 표(`login_attempts`)로 판정해 서버가 여러 대여도 같고, 인증 사건은 회사 선택 전 사건까지 `auth_events`에 남긴다(이메일·IP는 서버 비밀 키 해시로만). 절대 8시간은 세션에 둔 로그인 시각으로, 유휴 30분은 Spring Session으로 판정한다. 로그인 뒤 비밀번호가 바뀌거나 직원이 사용 중지되면 옛 세션은 다음 요청에서 폐기한다. 회사 선택·전환 때도 세션 ID를 바꾼다.
+- 첫 구현은 기본 설정(지금 시연, 머리글 방식 그대로·인증 주소 없음)과 검증 설정(profile `f0`, 인증 주소 5개와 상태 확인 주소만 엶)을 나눈다. 검증 설정에서 목록 밖 주소는 고객·내부 주소를 포함해 로그인 세션 없음 401 `UNAUTHENTICATED`, 있음 403 `FEATURE_NOT_ENABLED`이며 CSRF보다 먼저 판정한다. 이는 검증 환경 규칙이며 실제 고객 인증 정책이 아니다.
 
 ### B-5. 동의와 발송 직전 공통 검사
 
@@ -1729,8 +1795,10 @@ Jev 비교·군집화·확장 인프라는 지도에 그대로 두고, 그 기�
 | 표 | 핵심 컬럼(공통 컬럼 외) | 제약·인덱스 |
 |---|---|---|
 | 기존 users 확장 | email_normalized text, password_hash text, enabled boolean, credentials_changed_at timestamp | email_normalized UNIQUE. 원문 비밀번호 저장 금지 |
-| 기존 organization_members 확장 | user_id bigint, role text, enabled boolean | UNIQUE(organization,user). role은 3부 1장의 직원 6종. 고객경험 관리자 이전과 감사 이력 보존 |
+| 기존 organization_members 확장 | user_id bigint, role text, enabled boolean | UNIQUE(organization,user). role은 3부 1장의 직원 6종. 고객경험 관리자 이전과 감사 이력 보존. 이전 1단계 동안 CHECK는 6종 + 임시 `CX_MANAGER`이고 새 지정은 트리거가 막음(3부 1장 "역할을 6종으로 바꿀 때") |
 | Spring Session 관리 표 | 세션·속성·만료 | 라이브러리 공식 JDBC 스키마 재사용. 도메인 세션 표를 중복 구현하지 않음 |
+| auth_events | event_type text, user_id nullable, organization_id nullable, account_key_hash nullable, ip_hash nullable, reason nullable, request_id, occurred_at | 추가형(수정·삭제 트리거로 거절). 회사 선택 전 사건도 남김. 비밀번호·토큰·세션 ID 저장 금지 |
+| login_attempts | scope text(ACCOUNT/IP), key_hash text, succeeded boolean, attempted_at | (scope,key_hash,attempted_at). 계정·IP 각각 15분 5회 판정 |
 | crm_tenant_cursors | organization_id PK, committed_input_seq bigint, active_state_run_id bigint nullable, state_lease_owner text nullable, state_lease_until timestamp nullable, state_lease_token bigint | 수집 트랜잭션에서 행 잠금 후 연속 seq 할당. 상태 run 발행 포인터·회사별 계산 실행권 관리 |
 | crm_source_events | input_seq bigint, customer_id bigint, source_type text, source_id text, source_revision text, event_type text, occurred_at timestamp, received_at timestamp, payload jsonb, supersedes_id bigint nullable | UNIQUE(org,input_seq), UNIQUE(org,source_type,source_id,source_revision,event_type). (org,customer,occurred_at,id) |
 | consent_events | customer_id, channel, purpose, decision, occurred_at, received_at, source_event_id, evidence_ref text nullable, source_sequence text nullable | UNIQUE(org,source_event_id,channel,purpose). 증빙 없는 GRANTED는 UNKNOWN으로 투영 |
@@ -1789,14 +1857,15 @@ teams·team_members(용량·응대 상태·마지막 배정), saved_views(검증
 
 직원 기본 경로는 `/api/console`, 고객은 `/api/customer`, 내부 AI는 `/ai`다. 아래 표의 직원 상대 경로는 /api/console을 붙이며 고객 행은 명시된 전체 경로를 쓴다. 별도 /api/v1 API를 만들지 않는다. 직원의 회사·actor는 인증 컨텍스트에서만 읽는다. ID는 JSON 문자열, 시각은 ISO-8601 UTC, 업무일은 YYYY-MM-DD, 금액은 원 정수다. 조회 기본 50·최대100, `items,nextCursor,asOfAt`을 반환한다. 명령은 requestId를 반환하고 긴 작업은 202+runId, 즉시 생성은 201이다. 모든 변경은 CSRF와 감사 기록을 적용한다.
 
-오류 형식은 `{code,message,requestId,details}`. 400 형식 오류, 401 미인증, 403 역할 부족, 404 접근 가능한 리소스 없음, 409 중복 키 본문 불일치·버전 충돌·불가능 전이, 422 업무값 부적합, 429 제한 초과, 503 필수 의존 서비스 중단이다. 상세 오류에 다른 회사의 정보는 포함하지 않는다.
+오류 형식은 `{code,message,requestId,details}`. 400 형식 오류, 401 미인증, 403 역할 부족, 404 접근 가능한 리소스 없음, 409 중복 키 본문 불일치·버전 충돌·불가능 전이, 422 업무값 부적합, 429 제한 초과, 503 필수 의존 서비스 중단이다. 상세 오류에 다른 회사의 정보는 포함하지 않는다. `requestId`는 응답 머리글 `X-Request-Id`와 같은 값이며, 보안 필터에서 나는 401·403·429도 같은 형식이다. 직원 인증 오류 코드는 `UNAUTHENTICATED`·`INVALID_CREDENTIALS`(401), `CSRF_INVALID`·`ORGANIZATION_FORBIDDEN`·`FEATURE_NOT_ENABLED`(403), `LOGIN_RATE_LIMITED`(429, `Retry-After`)다.
 
 | API | 요청 핵심 | 응답 핵심 | 권한 |
 |---|---|---|---|
-| POST /auth/login | email,password | 사용자, 소속 회사 목록, CSRF 정보 | 미인증 직원 |
-| POST /auth/organization | organizationId | 검증된 회사·역할 | 로그인 사용자 본인 |
-| POST /auth/logout | 없음 | 204 | 로그인 사용자 |
-| GET /me | 없음 | 회사·역할·허용 기능 | 로그인 사용자 |
+| GET /auth/csrf | 없음 | token, headerName | 누구나(로그인 전후, 업무 변경 없음) |
+| POST /auth/login | email,password + CSRF | 사용자, 소속 회사 목록(6종 역할의 사용 중 소속만), 선택된 회사(소속 1개면 자동 선택, 여럿이면 null), 허용 기능. CSRF는 GET /auth/csrf로 따로 받음 | 미인증 직원 |
+| POST /auth/organization | organizationId + CSRF | 검증된 회사·역할·허용 기능. 소속 아님은 403 ORGANIZATION_FORBIDDEN(다른 회사 정보 없음) | 로그인 사용자 본인 |
+| POST /auth/logout | 없음 + CSRF | 204, 세션 폐기 | 로그인 사용자 |
+| GET /me | 없음 | 사용자·회사·역할·허용 기능. 회사 미선택이면 회사·역할 null. 검증 설정에서 허용 기능은 빈 목록 | 로그인 사용자 |
 | GET /customers/{id}/timeline | cursor,limit,eventTypes | 권한 투영 사건·nextCursor·asOfAt | 3부 1장의 고객 범위 |
 | GET /customers/{id}/state | 없음 | stage,cycleSource,calculatedAt,allowedFacts | 3부 1장의 고객 범위 |
 | GET /customers/{id}/consents | 없음 | channel,purpose,status,sourceOccurredAt | MANAGER/ADMIN 또는 담당 AGENT |
