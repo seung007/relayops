@@ -2,11 +2,20 @@
 [console anon] Failed to load resource: the server responded with a status of 401 (Unauthorized)
 [login error] 이메일 또는 비밀번호가 맞지 않습니다. (INVALID_CREDENTIALS)
 OK  잘못된 비밀번호 → 오류 문구
+[console marketer] Failed to load resource: the server responded with a status of 401 (Unauthorized)
+[console marketer] Failed to load resource: the server responded with a status of 409 (Conflict)
+[marketer flow before state] 오늘 고객 상태 계산이 끝난 뒤에 흐름을 평가할 수 있습니다. (STATE_RUN_NOT_READY)
+OK  오늘 상태 계산 전 재구매 흐름 실행 막힘
+[console admin] Failed to load resource: the server responded with a status of 401 (Unauthorized)
+[admin state run] 하루 실행 자동 예약은 꺼져 있어요. 같은 날 두 번 누르면 이미 끝난 실행을 보여 줘요. 재구매 흐름은 오늘 고객 상태 계산이 끝난 뒤에 돌아요. 오늘 상태 계산 회복 평가 실행 재구매 흐름 평가 실행 기준일 2026-10-27 · SUCCEEDED · 처리 3명 · 시도 1번째
+OK  운영 관리자 오늘 상태 계산 성공
+OK  상태 계산 뒤 재구매 흐름 실행 성공
+OK  같은 날 두 번째 상태 계산은 이미 끝남
 [console agent] Failed to load resource: the server responded with a status of 401 (Unauthorized)
 OK  상담 담당자 내 작업 빈 결과 표시
 OK  상담 담당자에게 보상 승인 기능 없음
 [console manager] Failed to load resource: the server responded with a status of 401 (Unauthorized)
-[manager run] 하루 실행 자동 예약은 꺼져 있어요. 같은 날 두 번 누르면 이미 끝난 실행을 보여 줘요. 회복 평가 실행 기준일 2026-10-27 · SUCCEEDED · 처리 3명 · 시도 1번째
+[manager run] 하루 실행 자동 예약은 꺼져 있어요. 같은 날 두 번 누르면 이미 끝난 실행을 보여 줘요. 재구매 흐름은 오늘 고객 상태 계산이 끝난 뒤에 돌아요. 회복 평가 실행 기준일 2026-10-27 · SUCCEEDED · 처리 3명 · 시도 1번째
 OK  같은 날 두 번째 하루 실행은 이미 끝남
 [console manager] Failed to load resource: the server responded with a status of 409 (Conflict)
 [manager stale claim] 작업이 그사이 바뀌었습니다. 다시 불러와 주세요. (VERSION_CONFLICT)
