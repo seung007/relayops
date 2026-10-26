@@ -113,7 +113,7 @@ class RecoveryTaskApiTest {
         assertThat(Duration.between(Instant.parse(entry.get("enteredAt").asText()), Instant.parse(entry.get("waitUntil").asText())))
                 .isEqualTo(Duration.ofDays(7));
         String group = entry.get("experimentGroup").asText();
-        assertThat(entry.get("messageStatus").asText()).isEqualTo("CONTROL".equals(group) ? "NOT_APPLICABLE_CONTROL" : "CHANNEL_NOT_ENABLED");
+        assertThat(entry.get("messageStatus").asText()).isEqualTo("CONTROL".equals(group) ? "NOT_APPLICABLE_CONTROL" : "WAITING_READY");
 
         JsonNode again = evaluate(manager, c);
         assertThat(again.get("entryCreated").asBoolean()).isFalse();
@@ -143,9 +143,13 @@ class RecoveryTaskApiTest {
         }
         JsonNode entry = evaluate(as(MANAGER), c).get("entry");
         assertThat(entry.get("autoStepStatus").asText()).isEqualTo("READY");
+        // 동의 사건이 없으므로 발송군이면 SKIPPED → 확인 작업 1개, 대조군이면 메시지 없음(작업 없음)
+        boolean treatment = "TREATMENT".equals(entry.get("experimentGroup").asText());
+        assertThat(entry.get("messageStatus").asText()).isEqualTo(treatment ? "SKIPPED" : "NOT_APPLICABLE_CONTROL");
+        assertThat(tasks(c, "RECOVERY_CHECK")).isEqualTo(treatment ? 1 : 0);
+        assertThat(entry.get("autoStepStatus").asText()).isEqualTo("READY");
         assertThat(Duration.between(Instant.parse(entry.get("sendBasisAt").asText()), Instant.parse(entry.get("sendExpiresAt").asText())))
                 .isEqualTo(Duration.ofHours(48));
-        assertThat(tasks(c, "RECOVERY_CHECK")).isZero();
     }
 
     @Test

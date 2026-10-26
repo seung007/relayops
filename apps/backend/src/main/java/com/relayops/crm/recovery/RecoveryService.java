@@ -38,21 +38,25 @@ import java.util.Optional;
 public class RecoveryService {
     private static final int CUSTOMER_GATE_LOCK = 0x5241_0101;
     private static final Duration SEND_WINDOW = Duration.ofHours(48);
+    /** 아직 끝나지 않은 메시지 상태. CHANNEL_NOT_ENABLED는 FAKE 채널 조각 전에 만든 진입의 값이다. */
+    private static final java.util.Set<String> OPEN_MESSAGE_STATES = java.util.Set.of("WAITING_READY", "CHANNEL_NOT_ENABLED", "SCHEDULED", "FAILED");
 
     private final JdbcTemplate db;
     private final TransactionTemplate transaction;
     private final CustomerStateService states;
     private final CustomerRiskService risks;
     private final TaskService tasks;
+    private final RecoveryMessages messages;
     private final Clock clock;
 
     public RecoveryService(JdbcTemplate db, TransactionTemplate transaction, CustomerStateService states, CustomerRiskService risks,
-                           TaskService tasks) {
+                           TaskService tasks, RecoveryMessages messages) {
         this.db = db;
         this.transaction = transaction;
         this.states = states;
         this.risks = risks;
         this.tasks = tasks;
+        this.messages = messages;
         this.clock = Clock.systemUTC();
     }
 
@@ -106,7 +110,7 @@ public class RecoveryService {
                     wait_until, message_status, settings_version_id)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id""", Long.class,
                 organizationId, customerId, episodeStart, Timestamp.from(now), group, basis.toArray(new Long[0]),
-                Timestamp.from(now.plus(Duration.ofDays(waitDays))), "CONTROL".equals(group) ? "NOT_APPLICABLE_CONTROL" : "CHANNEL_NOT_ENABLED",
+                Timestamp.from(now.plus(Duration.ofDays(waitDays))), "CONTROL".equals(group) ? "NOT_APPLICABLE_CONTROL" : "WAITING_READY",
                 ((Number) settings.get("version")).longValue());
         audit(organizationId, "RECOVERY_ENTRY", id, "RECOVERY_ENTERED", actorUserId, "위험 구간 " + episodeStart + " 진입, " + group);
     }
@@ -123,7 +127,27 @@ public class RecoveryService {
     }
 
     private Entry advance(long organizationId, long customerId, Entry entry, Instant now, ZoneId zone, long actorUserId, List<Long> created) {
-        if (!"WAITING".equals(entry.autoStepStatus())) return entry;
+        if ("WAITING".equals(entry.autoStepStatus())) waitOrExpire(organizationId, customerId, entry, now, zone, actorUserId, created);
+        Entry current = loadEntry(entry.id());
+        if ("READY".equals(current.autoStepStatus()) && "TREATMENT".equals(current.experimentGroup())
+                && OPEN_MESSAGE_STATES.contains(current.messageStatus())) {
+            RecoveryMessages.Outcome outcome = messages.dispatch(organizationId, customerId, current.id(), current.sendBasisAt(),
+                    current.sendExpiresAt(), zone, now);
+            if (!outcome.status().equals(current.messageStatus())) {
+                db.update("UPDATE crm_recovery_entries SET message_status = ?, row_version = row_version + 1, updated_at = now() WHERE id = ?",
+                        outcome.status(), current.id());
+                audit(organizationId, "RECOVERY_ENTRY", current.id(), "RECOVERY_MESSAGE_" + outcome.status(), actorUserId,
+                        outcome.reason() == null ? "FAKE_EMAIL" : outcome.reason());
+            }
+            if ("SKIPPED".equals(outcome.status()) || "EXPIRED".equals(outcome.status())) {
+                tasks.createIfAbsent(organizationId, customerId, current.id(), "RECOVERY_CHECK", "MESSAGE_" + outcome.status(), null, null, zone,
+                        now, actorUserId).ifPresent(created::add);
+            }
+        }
+        return loadEntry(entry.id());
+    }
+
+    private void waitOrExpire(long organizationId, long customerId, Entry entry, Instant now, ZoneId zone, long actorUserId, List<Long> created) {
         if (allReady(organizationId, entry.basisConversationIds())) {
             db.update("""
                     UPDATE crm_recovery_entries SET auto_step_status = 'READY', send_basis_at = ?, send_expires_at = ?,
@@ -138,7 +162,6 @@ public class RecoveryService {
             tasks.createIfAbsent(organizationId, customerId, entry.id(), "RECOVERY_CHECK", "NOT_READY_BY_WAIT_DEADLINE", null, null, zone, now,
                     actorUserId).ifPresent(created::add);
         }
-        return loadEntry(entry.id());
     }
 
     /** RESOLVED, 또는 CLOSED이고 확인·가정 종료면 준비. 그 밖의 종료는 그 상담을 가리키는 후속 상담이 같은 조건이어야 준비. */

@@ -1973,6 +1973,20 @@ teams·team_members(용량·응대 상태·마지막 배정), saved_views(검증
 | 볼 수 있는 근거 | AGENT의 고객 근거에 "자기에게 배정된 끝나지 않은 작업(IN_PROGRESS, 담당 = 본인)"을 더함(3부 1장). 완료·취소·재배정되면 다른 근거가 없을 때 못 봄 |
 | 충돌(사용자 확인 필요) | 이 절 위 표의 `GET /tasks` 권한 "ADMIN 전체"와 3부 1장 "회복 작업 배정·기한·팀 대기열 관리: 시스템 운영 관리자 —"가 다름. 더 좁은 3부 1장을 따라 ADMIN은 작업 목록을 못 봄 |
 
+#### 회복 메시지 FAKE 발송 첫 구현 (2026-10-26, 야간 위임 P2 세 번째 조각)
+
+정한 이유: 2부 4장 "메시지 후보·발송·불가·기한 경과"와 B-5 공통 검사를 첫 메시지 전에 실제 상태로 만든다. 실제 채널·대행사는 쓰지 않는다.
+
+| 항목 | 첫 구현 |
+|---|---|
+| 채널 | `FAKE_EMAIL` 하나. 결과는 FAKE 전용 표 `crm_fake_channel_outcomes`(회사·고객별 ACCEPTED·UNKNOWN·FAILED, 없으면 ACCEPTED)로 정함. 시연 통계에는 넣되 실제 운영 성과로 쓰지 않음 |
+| 동의 | 사건 표 `crm_consent_events`(채널·목적·GRANTED/REVOKED·원천·원천 ID·원천 발생 시각·수집 시각·증빙 참조·FAKE 여부, `UNIQUE(회사, 원천, 원천 ID)`). 현재값은 원천 발생 시각이 가장 늦은 사건, 같은 시각이면 철회 우선, 사건이 없으면 UNKNOWN. 회복 메시지는 `EMAIL`·`ADVERTISING` 동의가 GRANTED일 때만(B-5에 정의된 유일한 목적을 그대로 써 가장 보수적으로 고름 — 회복 메시지가 따로 요구할 목적은 사용자 확인 필요) |
+| 검사 순서 | 동의(철회·불명이면 SKIPPED `CONSENT_NOT_GRANTED`) → 주의 표시(지금 스키마의 `customers.automation_excluded`, 참이면 SKIPPED `CAUTION_FLAG`) → 시간 창(회사 시간대 10:00 이상 18:00 미만, 밖이면 다음 허용 시각으로 예약) → 기한(`send_expires_at` 이상이면 EXPIRED). 광고 상한(168시간 2건)은 광고 흐름에만 적용하므로 회복 메시지에는 쓰지 않음 |
+| 실행 키 | `recovery:{진입 ID}:1:FAKE_EMAIL`(회사 범위 유일). 같은 단계 재시도·재평가에서 새 키를 만들지 않음. UNKNOWN이면 다시 보내지 않고 대사 대상으로 둠 |
+| 상태 | 진입의 `message_status`에 WAITING_READY(처리 준비 전 발송군 진입의 시작값)·SCHEDULED·ACCEPTED·SKIPPED·EXPIRED·UNKNOWN·FAILED를 더함(V31). 이전 조각에서 만든 `CHANNEL_NOT_ENABLED` 값은 그대로 읽히고, 이 조각부터 새 발송군 진입은 WAITING_READY로 시작. SKIPPED·EXPIRED는 확인 작업 1개(진입당 유일, 2부 4장). FAILED는 기한 안에서 같은 키로 다시 시도 |
+| 문구 | 고정 템플릿 `RECOVERY_APOLOGY_V1`. 고객 가치·위험 점수·주의 표시·실험군을 넣지 않음 |
+| 실행 시점 | `POST /crm/recovery-evaluations`가 진입을 평가할 때 함께 처리(정기 작업자는 다음 단계) |
+
 ### B-9. 작업 실행·재시도·복원
 
 #### 실행 순서
