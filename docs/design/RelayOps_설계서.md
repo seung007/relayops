@@ -2083,12 +2083,14 @@ teams·team_members(용량·응대 상태·마지막 배정), saved_views(검증
 
 #### 회복 보상 요청·승인 첫 구현 (2026-10-26, 야간 위임 P2 다섯 번째 조각)
 
-정한 이유: 2부 4장 "보상: 확인 작업에서 요청, 별도 권한 승인 전 실행 없음"과 부록 A 회복6을 실제 상태로 만든다. 금액 한도·대표 예산 승인 매핑은 정해지지 않았으므로 B-3 "금액 한도 미설정 시 자동 금전 실행 0원, 사람 승인"을 그대로 적용하고, 그 밖의 승인 경로는 열지 않는다.
+정한 이유: 2부 4장 "보상: 확인 작업에서 요청, 별도 권한 승인 전 실행 없음"과 부록 A 회복6을 실제 상태로 만든다. B-3 "금액 한도 미설정 시 자동 금전 실행 0원, 사람 승인"을 적용하되, "사람 승인"이 팀장에게 금액 무관 승인 권한을 주는 것은 아니다(3부 1장: 대표 = 예산·예외, 팀장 = 위임 범위). 그래서 한도가 없거나 넘으면 실행하지 않고 대기한다(2026-10-27 정정, 야간 후속 지시 3.2절).
 
 | 항목 | 첫 구현 |
 |---|---|
 | 요청 | `POST /api/console/tasks/{id}/compensation-requests` `{kind, amountKrw, reason, idempotencyKey}`(작업 담당 AGENT 또는 MANAGER, CSRF). 진행 중인 회복 확인 작업에서만. `kind`는 COUPON·GOODWILL_REFUND, 금액은 1원 이상 정수. 요청 칸에 고객 가치(누적 구매액·등급)를 넣지 않음. 같은 요청자·같은 키는 같은 요청을 돌려주고 본문이 다르면 409 |
-| 승인 | `POST /api/console/compensation-requests/{id}/decision` `{decision, reason, expectedVersion}`(MANAGER). 회사 금액 한도가 없으므로 모든 요청이 승인 대상이며 위임 한도 자동 통과는 없음. 요청자 본인은 승인 못 함(다른 MANAGER가 없으면 대기). 대표의 예산·예외 승인은 매핑 확정 전이라 이 주소에서 받지 않음(OWNER는 403) |
+| 승인 | `POST /api/console/compensation-requests/{id}/decision` `{decision, reason, expectedVersion}`(MANAGER). 요청자 본인은 승인 못 함(다른 MANAGER가 없으면 대기). 위임 한도 자동 통과(승인 없이 실행)는 없음. **정정(2026-10-27)**: 팀장 승인은 대표가 정한 팀장 위임 한도 안에서만 됨(아래 "위임 한도"). 한도가 없으면 409 `COMPENSATION_LIMIT_NOT_CONFIGURED`, 한도를 넘으면 409 `OWNER_APPROVAL_REQUIRED`이고 요청은 REQUESTED로 남음(실행 0). 기각은 금전이 움직이지 않아 한도와 관계없이 팀장이 함 |
+| 위임 한도 | V39 `crm_compensation_limits`(회사·판·팀장 위임 한도 원·사유·정한 직원, 판마다 행, 마지막 판이 현재). `PUT /api/console/settings/compensation-limit` `{managerLimitKrw, reason, expectedVersion}`(OWNER, CSRF, 판 충돌 409). 제품 기본값은 없음(미설정). 승인 때 쓴 한도 판을 요청에 남김. 실제 금액은 회사가 정하며 시험의 값은 합성 |
+| 대표 경로 | 대표의 예산·예외 승인 주소는 아직 구현하지 않음. 그래서 결정 주소에서 OWNER는 403이고, 이는 "대표는 승인할 수 없음"이 아니라 "대표 승인 경로 미구현"이다. 한도를 넘은 요청은 그 경로가 생길 때까지 대기 |
 | 실행 | 승인되면 같은 트랜잭션에서 FAKE 실행 1회(키 `compensation:{id}:FAKE`, 결과는 FAKE 채널 결과 표를 따름). 실제 쿠폰·환불은 실행하지 않음. 결과 미상이면 `EXECUTION_UNKNOWN`으로 두고 완료로 표시하지 않음 |
 | 조회 | `GET /api/console/compensation-requests?status=`: MANAGER·OWNER 전체, AGENT 자기 요청. 업무 금액은 이 업무 담당자에게 보임 |
 | 상태 | REQUESTED → APPROVED → EXECUTED / EXECUTION_UNKNOWN, 또는 REJECTED. `row_version` 비교, 모든 변경에 감사 기록 |

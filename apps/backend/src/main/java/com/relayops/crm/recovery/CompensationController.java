@@ -17,6 +17,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -43,6 +44,7 @@ class CompensationController {
     static final Set<String> REQUEST = Set.of("AGENT", "MANAGER");
     static final Set<String> DECIDE = Set.of("MANAGER");
     static final Set<String> READ = Set.of("AGENT", "MANAGER", "OWNER");
+    static final Set<String> SET_LIMIT = Set.of("OWNER");
     static final Set<String> KINDS = Set.of("COUPON", "GOODWILL_REFUND");
 
     @Configuration
@@ -56,6 +58,11 @@ class CompensationController {
         @Bean
         OpenedRoute compensationDecisionRoute() {
             return new OpenedRoute("POST", Pattern.compile("/api/console/compensation-requests/[^/]+/decision"), "COMPENSATION_DECIDE", DECIDE);
+        }
+
+        @Bean
+        OpenedRoute compensationLimitRoute() {
+            return new OpenedRoute("PUT", Pattern.compile("/api/console/settings/compensation-limit"), "COMPENSATION_LIMIT_SET", SET_LIMIT);
         }
 
         @Bean
@@ -145,10 +152,25 @@ class CompensationController {
         }
         long version = body.get("expectedVersion").asLong();
         return transaction.execute(status -> {
+            Integer limitVersion = null;
+            if ("APPROVED".equals(decision)) {
+                // 팀장 승인은 대표가 정한 위임 한도 안에서만. 미설정·초과는 실행 없이 대기(REQUESTED 유지).
+                Map<String, Object> limit = db.queryForList("""
+                        SELECT version, manager_limit_krw FROM crm_compensation_limits WHERE organization_id = ? ORDER BY version DESC LIMIT 1""",
+                        staff.organizationId()).stream().findFirst().orElse(null);
+                if (limit == null) {
+                    return error(request, HttpStatus.CONFLICT, "COMPENSATION_LIMIT_NOT_CONFIGURED", "보상 위임 한도가 정해지지 않아 승인할 수 없습니다. 대표가 한도를 정해야 합니다.");
+                }
+                if (((Number) current.get("amount_krw")).longValue() > ((Number) limit.get("manager_limit_krw")).longValue()) {
+                    return error(request, HttpStatus.CONFLICT, "OWNER_APPROVAL_REQUIRED", "위임 한도를 넘는 금액이라 대표 승인이 필요합니다.");
+                }
+                limitVersion = ((Number) limit.get("version")).intValue();
+            }
             int updated = db.update("""
-                    UPDATE crm_compensation_requests SET status = ?, decided_by = ?, decision_reason = ?, decided_at = now(), row_version = row_version + 1
+                    UPDATE crm_compensation_requests SET status = ?, decided_by = ?, decision_reason = ?, decided_at = now(), decision_limit_version = ?,
+                        row_version = row_version + 1
                     WHERE organization_id = ? AND id = ? AND status = 'REQUESTED' AND row_version = ?""",
-                    decision, staff.userId(), reason, staff.organizationId(), requestId, version);
+                    decision, staff.userId(), reason, limitVersion, staff.organizationId(), requestId, version);
             if (updated == 0) {
                 Map<String, Object> now = load(staff.organizationId(), requestId);
                 return ((Number) now.get("row_version")).longValue() != version
@@ -177,6 +199,32 @@ class CompensationController {
         audit(staff, requestId, "COMPENSATION_" + status, "FAKE 실행");
     }
 
+    @PutMapping("/settings/compensation-limit")
+    ResponseEntity<?> setLimit(@RequestBody(required = false) JsonNode body, HttpServletRequest request) {
+        Staff staff = staff(request, SET_LIMIT);
+        if (staff.denied() != null) return staff.denied();
+        String reason = text(body, "reason");
+        if (body == null || reason == null || body.get("managerLimitKrw") == null || !body.get("managerLimitKrw").canConvertToLong()
+                || body.get("managerLimitKrw").asLong() < 0 || body.get("expectedVersion") == null || !body.get("expectedVersion").canConvertToLong()) {
+            return error(request, HttpStatus.BAD_REQUEST, "INVALID_REQUEST", "managerLimitKrw(0 이상)·reason·expectedVersion이 필요합니다.");
+        }
+        long expected = body.get("expectedVersion").asLong();
+        return transaction.execute(status -> {
+            db.queryForList("SELECT id FROM organizations WHERE id = ? FOR UPDATE", staff.organizationId());
+            int current = db.queryForObject("SELECT COALESCE(max(version), 0) FROM crm_compensation_limits WHERE organization_id = ?",
+                    Integer.class, staff.organizationId());
+            if (current != expected) return error(request, HttpStatus.CONFLICT, "VERSION_CONFLICT", "한도가 그사이 바뀌었습니다.");
+            long limit = body.get("managerLimitKrw").asLong();
+            db.update("INSERT INTO crm_compensation_limits(organization_id, version, manager_limit_krw, reason, set_by) VALUES (?, ?, ?, ?, ?)",
+                    staff.organizationId(), current + 1, limit, reason, staff.userId());
+            db.update("""
+                    INSERT INTO audit_events(organization_id, aggregate_type, aggregate_id, event_type, actor_type, actor_id, reason)
+                    VALUES (?, 'COMPENSATION_LIMIT', ?, 'COMPENSATION_LIMIT_SET', 'USER', ?, ?)""", staff.organizationId(), current + 1, staff.userId(),
+                    (limit + "원 · " + reason).substring(0, Math.min(300, (limit + "원 · " + reason).length())));
+            return ResponseEntity.ok(Map.of("version", current + 1, "managerLimitKrw", limit));
+        });
+    }
+
     @GetMapping("/compensation-requests")
     ResponseEntity<?> list(@RequestParam(name = "status", required = false) String status, HttpServletRequest request) {
         Staff staff = staff(request, READ);
@@ -192,8 +240,14 @@ class CompensationController {
             args.add(status);
         }
         sql.append(" ORDER BY created_at DESC, id DESC LIMIT 100");
-        return ResponseEntity.ok(Map.of("items", db.queryForList(sql.toString(), args.toArray()).stream().map(CompensationController::view).toList(),
-                "asOfAt", Instant.now().toString()));
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("items", db.queryForList(sql.toString(), args.toArray()).stream().map(CompensationController::view).toList());
+        body.put("limit", db.queryForList("""
+                SELECT version, manager_limit_krw FROM crm_compensation_limits WHERE organization_id = ? ORDER BY version DESC LIMIT 1""",
+                staff.organizationId()).stream().findFirst()
+                .map(row -> Map.of("version", row.get("version"), "managerLimitKrw", row.get("manager_limit_krw"))).orElse(null));
+        body.put("asOfAt", Instant.now().toString());
+        return ResponseEntity.ok(body);
     }
 
     private Map<String, Object> load(long organizationId, long id) {
@@ -214,6 +268,7 @@ class CompensationController {
         view.put("decisionReason", row.get("decision_reason"));
         view.put("executionKey", row.get("execution_key"));
         view.put("fakeExecution", row.get("is_fake_execution"));
+        view.put("decisionLimitVersion", row.get("decision_limit_version"));
         view.put("rowVersion", row.get("row_version"));
         view.put("createdAt", ((Timestamp) row.get("created_at")).toInstant().toString());
         return view;

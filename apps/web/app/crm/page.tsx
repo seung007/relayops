@@ -89,7 +89,8 @@ export default function CrmPage() {
           {me.capabilities.includes("CUSTOMER_STATE_READ") && <CustomerPanel canRisk={me.capabilities.includes("CUSTOMER_RISK_READ")} />}
           {me.capabilities.includes("TASK_READ") && <TaskPanel role={me.role ?? ""} canClaim={me.capabilities.includes("TASK_CLAIM")}
             canRequestCompensation={me.capabilities.includes("COMPENSATION_REQUEST")} />}
-          {me.capabilities.includes("COMPENSATION_READ") && <CompensationPanel canDecide={me.capabilities.includes("COMPENSATION_DECIDE")} />}
+          {me.capabilities.includes("COMPENSATION_READ") && <CompensationPanel canDecide={me.capabilities.includes("COMPENSATION_DECIDE")}
+            canSetLimit={me.capabilities.includes("COMPENSATION_LIMIT_SET")} />}
           {me.capabilities.includes("CONVERSATION_TYPE_READ") && <ConversationTypePanel />}
           {(me.capabilities.includes("RECOVERY_EVALUATE") || me.capabilities.includes("FLOW_EVALUATE")) && (
             <RunPanel recovery={me.capabilities.includes("RECOVERY_EVALUATE")} flow={me.capabilities.includes("FLOW_EVALUATE")} />
@@ -262,14 +263,17 @@ function TaskPanel({ role, canClaim, canRequestCompensation }: { role: string; c
   );
 }
 
-function CompensationPanel({ canDecide }: { canDecide: boolean }) {
+function CompensationPanel({ canDecide, canSetLimit }: { canDecide: boolean; canSetLimit: boolean }) {
+  const [limit, setLimit] = useState<{ version: number; managerLimitKrw: number } | null>(null);
   const [items, setItems] = useState<Compensation[] | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     setError(null);
     try {
-      setItems((await crm.compensations()).items);
+      const result = await crm.compensations();
+      setItems(result.items);
+      setLimit(result.limit);
     } catch (failure) {
       setError(message(failure));
     }
@@ -293,7 +297,21 @@ function CompensationPanel({ canDecide }: { canDecide: boolean }) {
   return (
     <section className="space-y-3 rounded border p-4">
       <h2 className="font-medium">회복 보상 요청</h2>
-      <p className="text-xs text-slate-500">금액 한도가 정해지지 않아 모든 요청이 팀장 승인 대상이에요. 실행은 FAKE예요.</p>
+      <p className="text-xs text-slate-500">팀장은 대표가 정한 위임 한도 안에서만 승인해요. 한도가 없거나 넘으면 실행하지 않고 대기해요. 실행은 FAKE예요.</p>
+      {canSetLimit && (
+        <button className="rounded border px-2 py-0.5" onClick={async () => {
+          const amount = Number(window.prompt("팀장 위임 한도(원)") ?? "");
+          const reason = Number.isFinite(amount) && amount >= 0 ? window.prompt("정한 이유") : null;
+          if (!reason) return;
+          try {
+            await crm.setCompensationLimit(amount, reason, limit?.version ?? 0);
+          } catch (failure) {
+            setError(message(failure)); // 다른 사람이 먼저 바꾸면 판 충돌로 알려 준다
+          }
+          await load();
+        }}>위임 한도 정하기</button>
+      )}
+      <p>팀장 위임 한도: {limit ? `${limit.managerLimitKrw.toLocaleString("ko-KR")}원 (판 ${limit.version})` : "미설정"}</p>
       {error && <p role="alert" className="text-red-700">{error}</p>}
       {items === null ? <p className="text-slate-600">불러오는 중…</p> : items.length === 0 ? <p className="text-slate-600">요청이 없어요.</p> : (
         <table className="w-full text-left">

@@ -39,6 +39,7 @@ class CompensationApiTest {
     void setUp() {
         db.update("DELETE FROM login_attempts");
         orgA = Long.parseLong(organizationId(db, F0SyntheticSeed.ORGANIZATION_A));
+        db.update("DELETE FROM crm_compensation_limits");
     }
 
     record Session(HttpProbe http, String token) {}
@@ -78,6 +79,13 @@ class CompensationApiTest {
         return new Task(customer, id);
     }
 
+    /** 합성 회사의 팀장 위임 한도(시험 값, 제품 기본값 아님). */
+    void limit(long krw) {
+        int next = db.queryForObject("SELECT COALESCE(max(version), 0) + 1 FROM crm_compensation_limits WHERE organization_id = ?", Integer.class, orgA);
+        db.update("INSERT INTO crm_compensation_limits(organization_id, version, manager_limit_krw, reason, set_by) VALUES (?, ?, ?, '합성 시험', ?)",
+                orgA, next, krw, userId(db, OWNER));
+    }
+
     Map<String, Object> body(String key, long amount) {
         return Map.of("kind", "COUPON", "amountKrw", amount, "reason", "배송 지연 사과", "idempotencyKey", key);
     }
@@ -108,6 +116,23 @@ class CompensationApiTest {
                 Map.of("decision", "APPROVED", "reason", "예산", "expectedVersion", 0)).status()).as("대표 예산 경로는 열지 않음").isEqualTo(403);
 
         Session manager = as(MANAGER);
+        HttpProbe.Reply unset = post(manager, "/api/console/compensation-requests/" + id + "/decision",
+                Map.of("decision", "APPROVED", "reason", "확인", "expectedVersion", 0));
+        assertThat(unset.status()).isEqualTo(409);
+        assertThat(unset.json().get("code").asText()).as("한도 미설정이면 팀장도 승인 못 함").isEqualTo("COMPENSATION_LIMIT_NOT_CONFIGURED");
+        assertThat(manager.http().send("PUT", "/api/console/settings/compensation-limit",
+                Map.of("managerLimitKrw", 3000, "reason", "x", "expectedVersion", 0), CSRF_HEADER, manager.token()).status()).as("한도는 대표가 정함").isEqualTo(403);
+        HttpProbe.Reply set = owner.http().send("PUT", "/api/console/settings/compensation-limit",
+                Map.of("managerLimitKrw", 3000, "reason", "합성 시험 한도", "expectedVersion", 0), CSRF_HEADER, owner.token());
+        assertThat(set.status()).as(set.body()).isEqualTo(200);
+        assertThat(owner.http().send("PUT", "/api/console/settings/compensation-limit",
+                Map.of("managerLimitKrw", 9000, "reason", "x", "expectedVersion", 0), CSRF_HEADER, owner.token()).status()).isEqualTo(409);
+        assertThat(post(manager, "/api/console/compensation-requests/" + id + "/decision",
+                Map.of("decision", "APPROVED", "reason", "확인", "expectedVersion", 0)).json().get("code").asText())
+                .as("5000원 > 한도 3000원").isEqualTo("OWNER_APPROVAL_REQUIRED");
+        assertThat(executed(t.customer())).as("미설정·초과에서는 실행 0").isZero();
+        assertThat(owner.http().send("PUT", "/api/console/settings/compensation-limit",
+                Map.of("managerLimitKrw", 10000, "reason", "합성 시험 한도 올림", "expectedVersion", 1), CSRF_HEADER, owner.token()).status()).isEqualTo(200);
         assertThat(post(manager, "/api/console/compensation-requests/" + id + "/decision",
                 Map.of("decision", "APPROVED", "reason", "확인", "expectedVersion", 5)).json().get("code").asText()).isEqualTo("VERSION_CONFLICT");
         HttpProbe.Reply approved = post(manager, "/api/console/compensation-requests/" + id + "/decision",
@@ -116,15 +141,18 @@ class CompensationApiTest {
         assertThat(approved.json().get("status").asText()).isEqualTo("EXECUTED");
         assertThat(approved.json().get("executionKey").asText()).isEqualTo("compensation:" + id + ":FAKE");
         assertThat(approved.json().get("fakeExecution").asBoolean()).isTrue();
+        assertThat(approved.json().get("decisionLimitVersion").asInt()).as("승인에 쓴 한도 판").isEqualTo(2);
         assertThat(post(manager, "/api/console/compensation-requests/" + id + "/decision",
                 Map.of("decision", "REJECTED", "reason", "다시", "expectedVersion", 2)).json().get("code").asText()).isEqualTo("INVALID_TRANSITION");
         assertThat(executed(t.customer())).isEqualTo(1);
+        assertThat(owner.http().get("/api/console/compensation-requests").json().get("limit").get("managerLimitKrw").asLong()).isEqualTo(10000);
         assertThat(db.queryForObject("SELECT count(*) FROM audit_events WHERE aggregate_type='COMPENSATION' AND aggregate_id=?", Integer.class,
                 Long.parseLong(id))).isEqualTo(3);
     }
 
     @Test
     void aManagerCannotApproveTheirOwnRequest() {
+        limit(100_000);
         Task t = task(MANAGER);
         Session manager = as(MANAGER);
         HttpProbe.Reply requested = post(manager, "/api/console/tasks/" + t.id() + "/compensation-requests", body("m-1", 3000));
@@ -138,6 +166,7 @@ class CompensationApiTest {
 
     @Test
     void anUnknownFakeResultIsNotShownAsExecutedAndRejectionRunsNothing() {
+        limit(100_000);
         Task unknown = task(AGENT);
         db.update("INSERT INTO crm_fake_channel_outcomes(organization_id, customer_id, outcome) VALUES (?, ?, 'UNKNOWN')", orgA, unknown.customer());
         Session agent = as(AGENT);
@@ -167,10 +196,16 @@ class CompensationApiTest {
         assertThat(post(agent, "/api/console/tasks/" + mine.id() + "/compensation-requests", body("x-4", 1000)).status()).isEqualTo(409);
 
         Session manager = as(MANAGER);
-        post(manager, "/api/console/tasks/" + other.id() + "/compensation-requests", body("x-5", 1000));
+        String managersOwn = post(manager, "/api/console/tasks/" + other.id() + "/compensation-requests", body("x-5", 1000)).json().get("id").asText();
+        Task live = task(AGENT);
+        String agentsOwn = post(agent, "/api/console/tasks/" + live.id() + "/compensation-requests", body("x-6", 1000)).json().get("id").asText();
         String agentId = Long.toString(userId(db, AGENT));
-        agent.http().get("/api/console/compensation-requests").json().get("items")
-                .forEach(item -> assertThat(item.get("requestedBy").asText()).as("담당자는 자기 요청만").isEqualTo(agentId));
+        java.util.List<String> ids = new java.util.ArrayList<>();
+        agent.http().get("/api/console/compensation-requests").json().get("items").forEach(item -> {
+            ids.add(item.get("id").asText());
+            assertThat(item.get("requestedBy").asText()).as("담당자는 자기 요청만").isEqualTo(agentId);
+        });
+        assertThat(ids).as("자기 요청은 있고 팀장 요청은 없음").contains(agentsOwn).doesNotContain(managersOwn);
         assertThat(as(OWNER).http().get("/api/console/compensation-requests?status=REQUESTED").json().get("items").size()).isGreaterThanOrEqualTo(1);
         assertThat(as(MARKETER).http().get("/api/console/compensation-requests").status()).isEqualTo(403);
     }

@@ -106,11 +106,13 @@ export const crm = {
   typeSuggestion: (conversationId: string) => call<TypeSuggestion>("GET", `/conversations/${encodeURIComponent(conversationId)}/type-suggestion`),
   decideType: (conversationId: string, body: { type: string; sourceRevision: number; predictionId?: string; reason?: string }) =>
     call<TypeSuggestion["lastDecision"]>("POST", `/conversations/${encodeURIComponent(conversationId)}/type-decisions`, body),
-  compensations: (status?: string) => call<{ items: Compensation[] }>("GET", `/compensation-requests${status ? `?status=${status}` : ""}`),
+  compensations: (status?: string) => call<{ items: Compensation[]; limit: { version: number; managerLimitKrw: number } | null }>("GET", `/compensation-requests${status ? `?status=${status}` : ""}`),
   requestCompensation: (task: Task, kind: string, amountKrw: number, reason: string) =>
     call<Compensation>("POST", `/tasks/${task.id}/compensation-requests`, { kind, amountKrw, reason, idempotencyKey: crypto.randomUUID() }),
   decideCompensation: (item: Compensation, decision: "APPROVED" | "REJECTED", reason: string) =>
     call<Compensation>("POST", `/compensation-requests/${item.id}/decision`, { decision, reason, expectedVersion: item.rowVersion }),
+  setCompensationLimit: (managerLimitKrw: number, reason: string, expectedVersion: number) =>
+    call<{ version: number; managerLimitKrw: number }>("PUT", "/settings/compensation-limit", { managerLimitKrw, reason, expectedVersion }),
   runRecoveryEvaluation: () => call<RunResult>("POST", "/crm/recovery-evaluation-runs", {}),
   runFlowEvaluation: () => call<RunResult>("POST", "/crm/flow-evaluation-runs", {}),
 };
@@ -142,5 +144,5 @@ export const taskLabel: Record<string, string> = {
 };
 export const compensationLabel: Record<string, string> = {
   COUPON: "쿠폰", GOODWILL_REFUND: "호의 환불", REQUESTED: "승인 대기", APPROVED: "승인됨", REJECTED: "기각",
-  EXECUTED: "실행됨(FAKE)", EXECUTION_UNKNOWN: "실행 결과 미상", ACCEPTED: "제안 수락", MODIFIED: "제안 수정", MANUAL: "직접 지정",
+  EXECUTED: "실행됨(FAKE)", COMPENSATION_LIMIT_NOT_CONFIGURED: "위임 한도 미설정", OWNER_APPROVAL_REQUIRED: "대표 승인 필요", EXECUTION_UNKNOWN: "실행 결과 미상", ACCEPTED: "제안 수락", MODIFIED: "제안 수정", MANUAL: "직접 지정",
 };
