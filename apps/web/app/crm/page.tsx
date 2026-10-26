@@ -1,0 +1,248 @@
+"use client";
+
+// 세션 신원 업무 화면(최소 연결). 시각 디자인은 별도 작업이 정한다. 여기서는 실제 API·역할·상태·실패를 그대로 보인다.
+import { FormEvent, useCallback, useEffect, useState } from "react";
+import {
+  ApiError, conditionLabel, crm, CustomerRisk, CustomerState, LoginResult, Me, reasonLabel, stageLabel, Task, taskLabel, Timeline, timelineLabel,
+} from "@/lib/crm-api";
+
+function message(error: unknown): string {
+  const known = error as ApiError;
+  return known?.message ? `${known.message} (${known.code})` : "요청을 처리하지 못했어요.";
+}
+
+export default function CrmPage() {
+  const [me, setMe] = useState<Me | null>(null);
+  const [login, setLogin] = useState<LoginResult | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    crm.me().then(setMe).catch(() => setMe(null));
+  }, []);
+
+  async function submitLogin(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    setError(null);
+    try {
+      const result = await crm.login(String(form.get("email")), String(form.get("password")));
+      setLogin(result);
+      setMe(await crm.me());
+    } catch (failure) {
+      setError(message(failure));
+    }
+  }
+
+  async function choose(organizationId: string) {
+    setError(null);
+    try {
+      setMe(await crm.selectOrganization(organizationId));
+    } catch (failure) {
+      setError(message(failure));
+    }
+  }
+
+  async function logout() {
+    await crm.logout().catch(() => undefined);
+    setMe(null);
+    setLogin(null);
+  }
+
+  return (
+    <main className="mx-auto max-w-5xl space-y-6 p-6 text-sm text-slate-900">
+      <header className="flex items-center justify-between">
+        <h1 className="text-lg font-semibold">고객 관계 업무</h1>
+        {me && (
+          <div className="flex items-center gap-3 text-slate-600">
+            <span>{me.user.displayName} · {me.organization ? `${me.organization.name} (${me.role})` : "회사 미선택"}</span>
+            <button className="rounded border px-2 py-1" onClick={logout}>로그아웃</button>
+          </div>
+        )}
+      </header>
+      {error && <p role="alert" className="rounded border border-red-300 bg-red-50 p-3 text-red-800">{error}</p>}
+
+      {!me && (
+        <form onSubmit={submitLogin} className="max-w-sm space-y-3 rounded border p-4">
+          <h2 className="font-medium">직원 로그인</h2>
+          <label className="block">이메일<input name="email" type="email" required className="mt-1 w-full rounded border px-2 py-1" /></label>
+          <label className="block">비밀번호<input name="password" type="password" required className="mt-1 w-full rounded border px-2 py-1" /></label>
+          <button className="rounded bg-slate-900 px-3 py-1.5 text-white">로그인</button>
+        </form>
+      )}
+
+      {me && !me.organization && (
+        <section className="space-y-2 rounded border p-4">
+          <h2 className="font-medium">회사 선택</h2>
+          {(login?.organizations ?? []).length === 0 && <p className="text-slate-600">고를 수 있는 회사가 없어요. 다시 로그인해 주세요.</p>}
+          {(login?.organizations ?? []).map((organization) => (
+            <button key={organization.id} className="mr-2 rounded border px-3 py-1" onClick={() => choose(organization.id)}>
+              {organization.name} · {organization.role}
+            </button>
+          ))}
+        </section>
+      )}
+
+      {me?.organization && (
+        <>
+          <p className="text-slate-600">이 역할이 쓸 수 있는 기능: {me.capabilities.length ? me.capabilities.join(", ") : "없음"}</p>
+          {me.capabilities.includes("CUSTOMER_STATE_READ") && <CustomerPanel canRisk={me.capabilities.includes("CUSTOMER_RISK_READ")} />}
+          {me.capabilities.includes("TASK_READ") && <TaskPanel role={me.role ?? ""} canClaim={me.capabilities.includes("TASK_CLAIM")} />}
+        </>
+      )}
+    </main>
+  );
+}
+
+function CustomerPanel({ canRisk }: { canRisk: boolean }) {
+  const [customerId, setCustomerId] = useState("");
+  const [state, setState] = useState<CustomerState | null>(null);
+  const [risk, setRisk] = useState<CustomerRisk | null>(null);
+  const [timeline, setTimeline] = useState<Timeline | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function lookup(event: FormEvent) {
+    event.preventDefault();
+    setLoading(true);
+    setError(null);
+    setState(null);
+    setRisk(null);
+    setTimeline(null);
+    try {
+      const [nextState, nextTimeline] = await Promise.all([crm.state(customerId), crm.timeline(customerId)]);
+      setState(nextState);
+      setTimeline(nextTimeline);
+      if (canRisk) setRisk(await crm.risk(customerId));
+    } catch (failure) {
+      setError(message(failure));
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  return (
+    <section className="space-y-4 rounded border p-4">
+      <form onSubmit={lookup} className="flex gap-2">
+        <input value={customerId} onChange={(event) => setCustomerId(event.target.value)} placeholder="고객 번호" required
+          className="w-40 rounded border px-2 py-1" />
+        <button className="rounded border px-3 py-1" disabled={loading}>{loading ? "불러오는 중…" : "고객 보기"}</button>
+      </form>
+      {error && <p role="alert" className="text-red-700">{error}</p>}
+      {state && (
+        <div className="grid gap-4 md:grid-cols-2">
+          <article className="space-y-2 rounded bg-slate-50 p-3">
+            <h3 className="font-medium">생애 단계: {state.stage ? stageLabel[state.stage] : "단계 계산 대상 아님"}</h3>
+            <p>{reasonLabel[state.reasonCode] ?? state.reasonCode}</p>
+            <ul className="list-inside list-disc text-slate-700">
+              <li>유효 주문 {state.allowedFacts.orderCount}건, 마지막 구매 {state.allowedFacts.lastPurchaseDate ?? "없음"}
+                {state.allowedFacts.daysSinceLastPurchase !== null && ` (${state.allowedFacts.daysSinceLastPurchase}일 경과)`}</li>
+              <li>개인 주기 {state.allowedFacts.personalCycleDays ?? "-"}일{state.allowedFacts.personalCycleFromStore ? "(상점 주기 사용)" : ""},
+                상점 주기 {state.allowedFacts.storeCycleDays}일({state.cycleSource === "DEFAULT" ? "표본 부족 기본값" : "실제 계산"}),
+                이탈 경계 {state.allowedFacts.churnBoundaryDays}일</li>
+              {state.allowedFacts.returnUntil && <li>복귀 기간 {state.allowedFacts.returnStartDate} ~ {state.allowedFacts.returnUntil}</li>}
+              {state.quarantinedFutureOrderCount > 0 && <li>미래 시각 주문 {state.quarantinedFutureOrderCount}건은 계산에서 뺐어요</li>}
+            </ul>
+            <p className="text-xs text-slate-500">근거 주문 {state.sourceOrders.map((o) => o.orderId).join(", ") || "없음"} ·
+              계산 {state.versions.calcVersion} · 설정 판 {state.versions.settingsVersion} · 기준일 {state.basisDate}</p>
+          </article>
+          {risk && (
+            <article className="space-y-2 rounded bg-slate-50 p-3">
+              <h3 className="font-medium">관계 위험 점수 {risk.score} (기준 {risk.threshold})</h3>
+              {risk.episodeStart && <p>위험 구간 시작 {risk.episodeStart}</p>}
+              <ul className="list-inside list-disc text-slate-700">
+                {(risk.evidence ?? risk.conditions.map((condition) => ({ condition, conversationId: "", experiencedAt: "" }))).map((item, index) => (
+                  <li key={index}>{conditionLabel[item.condition] ?? item.condition}{item.conversationId && ` · 상담 ${item.conversationId}`}</li>
+                ))}
+              </ul>
+              {risk.severeReview && risk.severeReview.length > 0 && <p className="text-red-700">즉시 검토가 필요한 의견이 있어요</p>}
+              <p className="text-xs text-slate-500">원천 상태: {Object.entries(risk.coverage).map(([key, value]) => `${conditionLabel[key] ?? key} ${value === "DERIVED" ? "연결됨" : "기록된 것만"}`).join(" · ")}</p>
+            </article>
+          )}
+        </div>
+      )}
+      {timeline && (
+        <article>
+          <h3 className="mb-2 font-medium">고객 기록</h3>
+          {timeline.items.length === 0 ? <p className="text-slate-600">기록이 없어요.</p> : (
+            <ol className="space-y-1">
+              {timeline.items.map((item, index) => (
+                <li key={index} className="flex gap-3">
+                  <time className="w-44 text-slate-500">{new Date(item.occurredAt).toLocaleString("ko-KR")}</time>
+                  <span>{timelineLabel[item.type] ?? item.type}{item.orderId && ` · 주문 ${item.orderId}`}{item.conversationId && ` · 상담 ${item.conversationId}`}
+                    {item.status && ` · ${item.status}`}{item.score !== undefined && ` · ${item.score}점`}{item.validOrder === false && " · 유효 주문 아님"}</span>
+                </li>
+              ))}
+            </ol>
+          )}
+        </article>
+      )}
+    </section>
+  );
+}
+
+function TaskPanel({ role, canClaim }: { role: string; canClaim: boolean }) {
+  const [scope, setScope] = useState<"queue" | "mine" | "all">(role === "AGENT" ? "mine" : "all");
+  const [tasks, setTasks] = useState<Task[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const load = useCallback(async () => {
+    setError(null);
+    try {
+      setTasks((await crm.tasks(scope)).items);
+    } catch (failure) {
+      setError(message(failure));
+    }
+  }, [scope]);
+
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  async function act(action: () => Promise<unknown>) {
+    try {
+      await action();
+    } catch (failure) {
+      setError(message(failure)); // 동시에 다른 사람이 가져가면 409로 알려 준다
+    }
+    await load();
+  }
+
+  return (
+    <section className="space-y-3 rounded border p-4">
+      <div className="flex items-center gap-2">
+        <h2 className="font-medium">CS 팀 확인 작업</h2>
+        {(role === "AGENT" ? ["mine", "queue"] : ["all", "queue"]).map((key) => (
+          <button key={key} onClick={() => setScope(key as typeof scope)} className={`rounded border px-2 py-0.5 ${scope === key ? "bg-slate-900 text-white" : ""}`}>
+            {key === "mine" ? "내 작업" : key === "queue" ? "대기열" : "전체"}
+          </button>
+        ))}
+      </div>
+      {error && <p role="alert" className="text-red-700">{error}</p>}
+      {tasks === null ? <p className="text-slate-600">불러오는 중…</p> : tasks.length === 0 ? <p className="text-slate-600">작업이 없어요.</p> : (
+        <table className="w-full text-left">
+          <thead><tr className="text-slate-500"><th>종류</th><th>이유</th><th>기한</th><th>상태</th><th>고객</th><th /></tr></thead>
+          <tbody>
+            {tasks.map((task) => (
+              <tr key={task.id} className="border-t">
+                <td>{taskLabel[task.kind] ?? task.kind}</td>
+                <td>{taskLabel[task.reasonCode] ?? task.reasonCode}</td>
+                <td>{new Date(task.dueAt).toLocaleString("ko-KR")}</td>
+                <td>{taskLabel[task.status] ?? task.status}</td>
+                <td>{task.customerId ?? "가림"}</td>
+                <td className="space-x-1 text-right">
+                  {canClaim && task.status === "OPEN" && <button className="rounded border px-2" onClick={() => act(() => crm.claim(task))}>가져가기</button>}
+                  {task.status === "IN_PROGRESS" && (
+                    <button className="rounded border px-2" onClick={() => {
+                      const note = window.prompt("처리 메모");
+                      if (note) act(() => crm.complete(task, "CONTACTED", note));
+                    }}>끝내기</button>
+                  )}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </section>
+  );
+}

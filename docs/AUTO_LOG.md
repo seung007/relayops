@@ -107,3 +107,5 @@
 - 2026-10-26T12:48:01.616Z · changed · `apps/backend/src/main/resources/db/migration/V30__crm_recovery_entries_and_tasks.sql`
 - 2026-10-26T12:49:04.917Z · changed · `apps/backend/src/main/java/com/relayops/crm/recovery/TaskService.java`
 - 2026-10-26T13:01:07.003Z · changed · `apps/backend/src/main/resources/db/migration/V32__crm_consumable_reorder_flow.sql`
+- 2026-10-26T13:16:06.076Z · changed · `apps/web/lib/crm-api.ts`
+- 2026-10-26T13:16:39.983Z · changed · `apps/web/app/crm/page.tsx`
