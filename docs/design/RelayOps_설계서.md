@@ -2004,6 +2004,18 @@ teams·team_members(용량·응대 상태·마지막 배정), saved_views(검증
 | 측정 | `GET /api/console/flows/CONSUMABLE_REORDER_V1/results`(MARKETER·OWNER·ADMIN). 군마다 배정 고객 수, 창이 닫힌 고객 수, 창 `[진입 시각, 측정 종료)` 안 같은 상품 유효 재구매 고객 수·비율, 다른 상품 구매 고객 수, 관측 중 수. 두 군 비율 차이와 Newcombe(Wilson) 95% 구간, 군마다 닫힌 고객 30명 미만이면 `INSUFFICIENT_SAMPLE`. FAKE 결과임을 응답에 표시 |
 | 실행 시점 | `POST /api/console/crm/flow-evaluations` `{customerId}`(ADMIN·MARKETER). 정기 작업자는 다음 단계 |
 
+#### 흐름 메시지 → 문의 연결 첫 구현 (2026-10-26, 야간 위임 P3 두 번째 조각)
+
+정한 이유: BA03 "원래 연락과 연결"을 직원이 확인한 참조로 먼저 만든다. 고객 쪽 링크 토큰 연결은 고객 주소(3부 5장)를 여는 단계에서 같은 표에 근거 `MESSAGE_LINK_TOKEN`으로 더한다.
+
+| 항목 | 첫 구현 |
+|---|---|
+| 주소 | `POST /api/console/conversations/{id}/message-link` `{messageAttemptId, reason}`(MANAGER, 또는 그 상담의 담당 AGENT, CSRF). 상담당 연결 1개(`UNIQUE(회사, 상담)`), 바꾸려면 다음 단계의 정정 사건으로 |
+| 서버 검증 | 메시지가 같은 회사·같은 고객의 판촉 흐름 메시지(`purpose = ADVERTISING`)이고 상태가 ACCEPTED 또는 UNKNOWN이며, 시도 시각이 상담 시작 시각보다 앞섬. 아니면 422 `MESSAGE_LINK_INVALID`(다른 회사 메시지도 같은 응답, 정보 없음) |
+| 저장 | `crm_conversation_message_links`: 상담·메시지 시도·흐름 진입·단계·근거(`STAFF_CONFIRMED`)·연결한 직원·사유·시각 |
+| 문의 비율 | 결과 응답에 단계별 `inquiryRate` = 그 단계 메시지에 연결된 상담이 있는 서로 다른 고객 수 / 그 단계 메시지가 ACCEPTED인 서로 다른 고객 수. "발송"은 FAKE 접수(ACCEPTED)이며 도달이 아님. 문의는 불만과 같지 않고 관계 위험 점수에 넣지 않음. 문의 뒤 구매도 구매 성과에서 빼지 않음 |
+| 연결 없음 | 연결이 없는 문의는 비율 분자에 넣지 않고, 시간이 가깝다는 이유로 추정 연결하지 않음 |
+
 ### B-9. 작업 실행·재시도·복원
 
 #### 실행 순서

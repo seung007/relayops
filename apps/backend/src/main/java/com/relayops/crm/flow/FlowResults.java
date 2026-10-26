@@ -99,6 +99,22 @@ public class FlowResults {
             out.put("comparison", Map.of("status", ci[1] > 0 || ci[2] < 0 ? "DIFFERENCE" : "NO_CLEAR_DIFFERENCE",
                     "difference", ci[0], "ci95Low", ci[1], "ci95High", ci[2], "method", "Newcombe hybrid score (Wilson)"));
         }
+        // 단계별 문의 비율: 그 단계 메시지에 연결된 상담이 있는 고객 / 그 단계 메시지가 접수(ACCEPTED)된 고객. 문의는 불만과 같지 않다.
+        out.put("inquiryRates", db.query("""
+                SELECT m.step, count(DISTINCT m.customer_id) FILTER (WHERE m.status = 'ACCEPTED') AS accepted,
+                       count(DISTINCT l.conversation_id) AS linked_conversations,
+                       count(DISTINCT m.customer_id) FILTER (WHERE m.status = 'ACCEPTED' AND l.id IS NOT NULL) AS inquired
+                FROM crm_message_attempts m JOIN crm_flow_enrollments e ON e.id = m.enrollment_id AND e.organization_id = m.organization_id
+                LEFT JOIN crm_conversation_message_links l ON l.message_attempt_id = m.id AND l.organization_id = m.organization_id
+                WHERE m.organization_id = ? AND e.flow_key = ? GROUP BY m.step ORDER BY m.step""", (rs, n) -> {
+            Map<String, Object> row = new LinkedHashMap<>();
+            row.put("step", rs.getInt("step"));
+            row.put("acceptedCustomers", rs.getInt("accepted"));
+            row.put("inquiredCustomers", rs.getInt("inquired"));
+            row.put("linkedConversations", rs.getInt("linked_conversations"));
+            row.put("inquiryRate", rs.getInt("accepted") == 0 ? null : (double) rs.getInt("inquired") / rs.getInt("accepted"));
+            return row;
+        }, organizationId, ConsumableFlowService.FLOW));
         out.put("asOfAt", now.toString());
         return out;
     }

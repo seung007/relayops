@@ -89,4 +89,63 @@ class FlowApiTest {
         assertThat(as(PLANNER).http().get("/api/console/flows/CONSUMABLE_REORDER_V1/results").status()).isEqualTo(403);
         assertThat(as(AGENT).send("POST", "/api/console/crm/flow-evaluations", Map.of("customerId", "1")).status()).isEqualTo(403);
     }
+
+    long customer(long organization) {
+        return db.queryForObject("INSERT INTO customers(organization_id, external_key, name) VALUES (?, ?, '합성 고객') RETURNING id",
+                Long.class, organization, "link-" + System.nanoTime());
+    }
+
+    /** 합성: 접수된 1단계 메시지 하나와 그 뒤에 시작한 상담. */
+    long[] sentMessageThenConversation(long customer, boolean conversationFirst) {
+        long product = product(orgA);
+        long order = db.queryForObject("INSERT INTO orders(organization_id, customer_id, order_number, status, amount) VALUES (?, ?, ?, 'PAID', 1000) RETURNING id",
+                Long.class, orgA, customer, "LNK-" + System.nanoTime());
+        long line = db.queryForObject("INSERT INTO order_items(organization_id, order_id, product_name, quantity, unit_price, product_id) VALUES (?, ?, 'x', 1, 1000, ?) RETURNING id",
+                Long.class, orgA, order, product);
+        long enrollment = db.queryForObject("""
+                INSERT INTO crm_flow_enrollments(organization_id, flow_key, customer_id, product_id, base_order_id, base_line_id, base_purchase_date,
+                    product_cycle_version, cycle_days, step1_at, step2_at, measure_end_at, experiment_group, enrolled_at)
+                VALUES (?, 'CONSUMABLE_REORDER_V1', ?, ?, ?, ?, current_date - 30, 1, 30, now() - interval '3 days', now() + interval '1 day',
+                    now() + interval '6 days', 'TREATMENT', now() - interval '3 days') RETURNING id""", Long.class, orgA, customer, product, order, line);
+        long attempt = db.queryForObject("""
+                INSERT INTO crm_message_attempts(organization_id, customer_id, enrollment_id, step, channel, idempotency_key, template_key, status,
+                    attempted_at, expires_at, purpose)
+                VALUES (?, ?, ?, 1, 'FAKE_EMAIL', ?, 'CONSUMABLE_REORDER_V1', 'ACCEPTED', now() - interval '2 days', now(), 'ADVERTISING') RETURNING id""",
+                Long.class, orgA, customer, enrollment, "flow:" + enrollment + ":1:FAKE_EMAIL");
+        long conversation = db.queryForObject("""
+                INSERT INTO conversations(organization_id, customer_id, subject, created_at) VALUES (?, ?, '세제 아직 남았는데요', now() - interval %s) RETURNING id"""
+                .formatted(conversationFirst ? "'3 days'" : "'1 day'"), Long.class, orgA, customer);
+        return new long[]{attempt, conversation};
+    }
+
+    @Test
+    void staffLinkAVerifiedMessageAndTheStepInquiryRateCountsIt() {
+        long c = customer(orgA);
+        long[] ids = sentMessageThenConversation(c, false);
+        Session manager = as(MANAGER);
+        assertThat(select(manager.http(), manager.token(), Long.toString(orgA)).status()).isEqualTo(200);
+        manager = new Session(manager.http(), csrf(manager.http()));
+        String path = "/api/console/conversations/" + ids[1] + "/message-link";
+        HttpProbe.Reply linked = manager.send("POST", path, Map.of("messageAttemptId", Long.toString(ids[0]), "reason", "고객이 1차 안내를 보고 문의"));
+        assertThat(linked.status()).as(linked.body()).isEqualTo(200);
+        assertThat(linked.json().get("step").asInt()).isEqualTo(1);
+        assertThat(manager.send("POST", path, Map.of("messageAttemptId", Long.toString(ids[0]), "reason", "다시")).status()).isEqualTo(409);
+
+        long other = customer(orgA);
+        long[] otherIds = sentMessageThenConversation(other, false);
+        assertThat(manager.send("POST", "/api/console/conversations/" + otherIds[1] + "/message-link",
+                Map.of("messageAttemptId", Long.toString(ids[0]), "reason", "다른 고객 메시지")).json().get("code").asText()).isEqualTo("MESSAGE_LINK_INVALID");
+        long early = customer(orgA);
+        long[] earlyIds = sentMessageThenConversation(early, true);
+        assertThat(manager.send("POST", "/api/console/conversations/" + earlyIds[1] + "/message-link",
+                Map.of("messageAttemptId", Long.toString(earlyIds[0]), "reason", "메시지 전에 시작한 상담")).status()).isEqualTo(422);
+        assertThat(as(AGENT).send("POST", "/api/console/conversations/" + otherIds[1] + "/message-link",
+                Map.of("messageAttemptId", Long.toString(otherIds[0]), "reason", "담당 아님")).status()).isEqualTo(404);
+
+        com.fasterxml.jackson.databind.JsonNode rates = as(MARKETER).http().get("/api/console/flows/CONSUMABLE_REORDER_V1/results").json().get("inquiryRates");
+        System.out.println("[P3-INQUIRY] " + rates);
+        assertThat(rates.get(0).get("step").asInt()).isEqualTo(1);
+        assertThat(rates.get(0).get("acceptedCustomers").asInt()).isEqualTo(3);
+        assertThat(rates.get(0).get("inquiredCustomers").asInt()).isEqualTo(1);
+    }
 }
