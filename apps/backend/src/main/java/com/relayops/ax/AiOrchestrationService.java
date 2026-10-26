@@ -191,7 +191,8 @@ public class AiOrchestrationService {
                 "body", row.get("body"),
                 "sourceRef", "policy://" + number(row, "policy_id") + "/v" + number(row, "version")
         )).toList();
-        return Map.of("indexVersion", indexVersion, "policies", payloadPolicies);
+        // 회사별 색인(부록 B-8 "회사별 정책 색인 첫 구현"): Python은 이 회사 행만 바꾸고 이 회사 행만 검색한다.
+        return Map.of("organizationId", Long.toString(organizationId), "indexVersion", indexVersion, "policies", payloadPolicies);
     }
 
     private Context context(long organizationId, long conversationId) {
@@ -243,6 +244,7 @@ public class AiOrchestrationService {
         }
 
         Map<String, Object> request = new LinkedHashMap<>();
+        request.put("organizationId", Long.toString(organizationId));
         request.put("conversationId", conversationId);
         request.put("messages", messages);
         request.put("customer", Map.of(

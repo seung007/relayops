@@ -21,8 +21,13 @@ class PolicyIndex:
 
     def _initialize(self) -> None:
         with self._connect() as connection:
+            # 회사 칸이 없는 옛 색인은 파생 자료라 지우고 새로 만든다(다음 동기화가 다시 채운다).
+            columns = [row["name"] for row in connection.execute("PRAGMA table_info(policy_fts)").fetchall()]
+            if columns and "organization_id" not in columns:
+                connection.execute("DROP TABLE policy_fts")
             connection.execute("""
                 CREATE VIRTUAL TABLE IF NOT EXISTS policy_fts USING fts5(
+                    organization_id UNINDEXED,
                     policy_id UNINDEXED,
                     policy_version_id UNINDEXED,
                     version UNINDEXED,
@@ -34,18 +39,20 @@ class PolicyIndex:
                 )
             """)
 
-    def replace_all(self, index_version: str, policies: list[PolicyDocument]) -> int:
+    def replace_all(self, organization_id: str, index_version: str, policies: list[PolicyDocument]) -> int:
+        """그 회사 행만 한 트랜잭션으로 바꾼다. 중간에 실패하면 이전 판이 그대로 남는다."""
         with self._connect() as connection:
-            connection.execute("DELETE FROM policy_fts")
+            connection.execute("DELETE FROM policy_fts WHERE organization_id = ?", (organization_id,))
             connection.executemany(
                 """
                 INSERT INTO policy_fts(
-                    policy_id, policy_version_id, version, index_version,
+                    organization_id, policy_id, policy_version_id, version, index_version,
                     source_ref, title, body
-                ) VALUES (?, ?, ?, ?, ?, ?, ?)
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 [
                     (
+                        organization_id,
                         policy.policy_id,
                         policy.policy_version_id,
                         policy.version,
@@ -59,12 +66,12 @@ class PolicyIndex:
             )
         return len(policies)
 
-    def delete(self, policy_id: int) -> int:
+    def delete(self, organization_id: str, policy_id: int) -> int:
         with self._connect() as connection:
-            cursor = connection.execute("DELETE FROM policy_fts WHERE policy_id = ?", (policy_id,))
+            cursor = connection.execute("DELETE FROM policy_fts WHERE organization_id = ? AND policy_id = ?", (organization_id, policy_id))
             return cursor.rowcount
 
-    def search(self, query: str, limit: int = 3) -> list[Evidence]:
+    def search(self, organization_id: str, query: str, limit: int = 3) -> list[Evidence]:
         terms = self._terms(query)
         if not terms:
             return []
@@ -73,13 +80,13 @@ class PolicyIndex:
             rows = connection.execute(
                 """
                 SELECT policy_id, policy_version_id, version, index_version,
-                       source_ref, snippet(policy_fts, 6, '', '', ' … ', 24) AS excerpt
+                       source_ref, snippet(policy_fts, 7, '', '', ' … ', 24) AS excerpt
                 FROM policy_fts
-                WHERE policy_fts MATCH ?
+                WHERE policy_fts MATCH ? AND organization_id = ?
                 ORDER BY bm25(policy_fts)
                 LIMIT ?
                 """,
-                (expression, limit),
+                (expression, organization_id, limit),
             ).fetchall()
         return [
             Evidence(

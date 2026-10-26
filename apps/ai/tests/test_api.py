@@ -16,6 +16,7 @@ def sync_policy(test_client: TestClient) -> None:
     response = test_client.put(
         "/ai/policies",
         json={
+            "organizationId": "1",
             "indexVersion": "policy-index-v1",
             "policies": [
                 {
@@ -43,6 +44,7 @@ def sync_policy(test_client: TestClient) -> None:
 
 def base_request(message: str, order: dict | None, query: str) -> dict:
     return {
+        "organizationId": "1",
         "conversationId": 42,
         "messages": [{"id": 101, "senderType": "CUSTOMER", "body": message}],
         "customer": {"id": 1, "tier": "STANDARD", "authenticated": True},
@@ -124,7 +126,7 @@ def test_missing_order_asks_once_instead_of_inventing_context(tmp_path: Path) ->
 def test_policy_delete_removes_retrieval_evidence(tmp_path: Path) -> None:
     test_client = client(tmp_path)
     sync_policy(test_client)
-    assert test_client.delete("/ai/policies/1").json()["deleted"] == 1
+    assert test_client.delete("/ai/policies/1/1").json()["deleted"] == 1
     response = test_client.post(
         "/ai/analyze",
         json=base_request("취소 정책이 궁금합니다.", None, "주문 취소 정책"),

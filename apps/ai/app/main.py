@@ -67,13 +67,13 @@ def health() -> dict[str, str]:
 
 @app.put("/ai/policies")
 def replace_policies(request: PolicySyncRequest, index: PolicyIndex = Depends(policy_index)) -> dict[str, int | str]:
-    count = index.replace_all(request.index_version, request.policies)
+    count = index.replace_all(request.organization_id, request.index_version, request.policies)
     return {"indexVersion": request.index_version, "count": count}
 
 
-@app.delete("/ai/policies/{policy_id}")
-def delete_policy(policy_id: int, index: PolicyIndex = Depends(policy_index)) -> dict[str, int]:
-    return {"deleted": index.delete(policy_id)}
+@app.delete("/ai/policies/{organization_id}/{policy_id}")
+def delete_policy(organization_id: str, policy_id: int, index: PolicyIndex = Depends(policy_index)) -> dict[str, int]:
+    return {"deleted": index.delete(organization_id, policy_id)}
 
 
 @app.post("/ai/analyze", response_model=AnalysisResponse, response_model_by_alias=True)

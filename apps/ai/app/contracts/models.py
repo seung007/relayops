@@ -113,6 +113,7 @@ class OrderContext(ContractModel):
 
 
 class AnalyzeRequest(ContractModel):
+    organization_id: str = Field(min_length=1, max_length=40)
     conversation_id: int
     messages: list[Message] = Field(min_length=1)
     customer: CustomerContext
@@ -160,5 +161,6 @@ class PolicyDocument(ContractModel):
 
 
 class PolicySyncRequest(ContractModel):
+    organization_id: str = Field(min_length=1, max_length=40)
     index_version: str
     policies: list[PolicyDocument]

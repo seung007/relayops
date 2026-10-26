@@ -63,6 +63,7 @@ def to_request(case: dict[str, Any]) -> tuple[AnalyzeRequest, list[Evidence]]:
     ]
     order = source.get("order")
     payload: dict[str, Any] = {
+        "organizationId": "1",
         "conversationId": 1,
         "messages": messages,
         "customer": {"id": 1},

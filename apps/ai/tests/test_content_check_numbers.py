@@ -19,7 +19,7 @@ DATE = "확인되지 않은 날짜"
 
 def run_check(order: dict, draft: str) -> None:
     request = AnalyzeRequest.model_validate({
-        "conversationId": 1, "customer": {"id": 1}, "order": order,
+        "organizationId": "1", "conversationId": 1, "customer": {"id": 1}, "order": order,
         "messages": [{"id": 1, "senderType": "CUSTOMER", "body": "배송 언제 와요?"}]})
     result = AnalysisResponse.model_validate({
         "runId": "r", "summary": "배송 문의", "intent": "SHIPPING_STATUS", "confidence": 0.9, "sentiment": "NEUTRAL",
