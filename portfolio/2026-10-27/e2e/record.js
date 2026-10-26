@@ -1,7 +1,7 @@
 // 후속 시연 녹화(무음): 브라우저 과업으로 확인한 장면만. 장면 시작 시각으로 자막(SRT)을 만든다. 합성 데이터·FAKE 실행.
 const { chromium } = require('playwright');
 const fs = require('fs');
-const out = process.argv[2];
+const out = process.argv[2]; // 영상·자막을 남길 폴더
 const [eulEntry, byeongConversation, issue, attempt] = process.argv.slice(3);
 (async () => {
   const browser = await chromium.launch();
@@ -32,6 +32,30 @@ const [eulEntry, byeongConversation, issue, attempt] = process.argv.slice(3);
     await page.waitForSelector('input[name=email]');
   }
   const scroll = (selector) => page.locator(selector).first().scrollIntoViewIfNeeded();
+
+  await loginAs('f0-marketer@f0.relayops.test', '마케팅 담당자');
+  await scroll('h2:has-text("하루 실행")');
+  mark('재구매 흐름 실행 → 오늘 고객 상태 계산 전이라 막힘');
+  await page.click('button:has-text("재구매 흐름 평가 실행")');
+  await page.waitForSelector('section:has(h2:has-text("하루 실행")) [role=alert]');
+  await pause(3500);
+  await logout();
+
+  await loginAs('f0-admin@f0.relayops.test', '운영 관리자');
+  await scroll('h2:has-text("하루 실행")');
+  mark('오늘 회사 전체 고객 상태 계산(정기 발행) → 성공');
+  await page.click('button:has-text("오늘 상태 계산")');
+  await page.waitForSelector('section:has(h2:has-text("하루 실행")) >> text=SUCCEEDED');
+  await pause(3500);
+  await logout();
+
+  await loginAs('f0-marketer@f0.relayops.test', '마케팅 담당자');
+  await scroll('h2:has-text("하루 실행")');
+  mark('상태 계산이 끝난 뒤 재구매 흐름 실행 → 성공');
+  await page.click('button:has-text("재구매 흐름 평가 실행")');
+  await page.waitForSelector('section:has(h2:has-text("하루 실행")) >> text=SUCCEEDED');
+  await pause(3000);
+  await logout();
 
   await loginAs('f0-manager@f0.relayops.test', 'CS 팀장');
   await scroll('h2:has-text("하루 실행")');

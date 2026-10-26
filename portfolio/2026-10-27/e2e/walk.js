@@ -51,6 +51,26 @@ const text = async (page) => (await page.locator('main').innerText()).replace(/\
   log.push('[login error] ' + loginError);
   check(loginError.trim().length > 0, '잘못된 비밀번호 → 오류 문구');
 
+  // 1-1. 재구매 흐름은 오늘 상태 계산 뒤에만: 마케팅 담당자 실행 → 막힘, 운영 관리자 상태 계산 → 마케팅 담당자 실행 → 성공
+  const marketer = await open('marketer', 'f0-marketer@f0.relayops.test');
+  await marketer.click('button:has-text("재구매 흐름 평가 실행")');
+  await marketer.waitForSelector('section:has(h2:has-text("하루 실행")) [role=alert]', { timeout: 20000 });
+  const flowBlocked = await marketer.locator('section:has(h2:has-text("하루 실행")) [role=alert]').innerText();
+  log.push('[marketer flow before state] ' + flowBlocked);
+  check(flowBlocked.includes('STATE_RUN_NOT_READY'), '오늘 상태 계산 전 재구매 흐름 실행 막힘');
+  const adminPage = await open('admin', 'f0-admin@f0.relayops.test');
+  await adminPage.click('button:has-text("오늘 상태 계산")');
+  await adminPage.waitForSelector('section:has(h2:has-text("하루 실행")) >> text=SUCCEEDED', { timeout: 30000 });
+  log.push('[admin state run] ' + (await adminPage.locator('section:has(h2:has-text("하루 실행"))').innerText()).replace(/\s+/g, ' '));
+  check(true, '운영 관리자 오늘 상태 계산 성공');
+  await adminPage.screenshot({ path: `${out}/fu-admin-state-run.png`, fullPage: true });
+  await marketer.click('button:has-text("재구매 흐름 평가 실행")');
+  await marketer.waitForSelector('section:has(h2:has-text("하루 실행")) >> text=SUCCEEDED', { timeout: 30000 });
+  check(true, '상태 계산 뒤 재구매 흐름 실행 성공');
+  await adminPage.click('button:has-text("오늘 상태 계산")');
+  await adminPage.waitForSelector('text=오늘 이미 끝남', { timeout: 30000 });
+  check(true, '같은 날 두 번째 상태 계산은 이미 끝남');
+
   // 2. 상담 담당자: 빈 내 작업, 권한 범위 기능 목록
   const agent = await open('agent', 'f0-agent@f0.relayops.test', ['5000', '고객 불편 사과 쿠폰']);
   await agent.waitForSelector('text=작업이 없어요', { timeout: 20000 });
