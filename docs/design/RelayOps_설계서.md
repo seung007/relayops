@@ -1906,6 +1906,26 @@ teams·team_members(용량·응대 상태·마지막 배정), saved_views(검증
 
 명령의 Idempotency-Key는 상태 실행·수집·흐름 발행·작업 완료에 적용한다. row_version은 클라이언트의 expectedVersion과 비교한다. 상담 배정·승인·뷰 API는 기존 API와 충돌하지 않는 확장 경로를 사용하되 위 공통 계약을 따른다.
 
+#### 고객 상태 조회 첫 구현 (2026-10-26, 야간 위임 P1)
+
+정한 이유: 2부 1장 상태표를 고객 한 명 단위로 설명할 수 있게 하고, 머리글 신원이 아니라 서버 세션 신원으로 처음 여는 업무 경로로 삼는다. 화면 완성은 기다리지 않는다.
+
+| 항목 | 첫 구현 |
+|---|---|
+| 여는 설정 | 검증 설정 `f0`에 업무 묶음 설정 `crm`을 함께 켤 때만(`spring.profiles.active=f0,crm`). `f0`만 켜면 지금처럼 403 `FEATURE_NOT_ENABLED`이고 `/me` 허용 기능도 빈 목록. 기본 설정(머리글 방식)에는 이 주소를 만들지 않음(404) |
+| 주소 | `GET /api/console/customers/{id}/state?basisDate=YYYY-MM-DD`. basisDate 없으면 회사 시간대의 오늘. 오늘보다 뒤면 422 `BASIS_DATE_IN_FUTURE` |
+| 신원·순서 | 3부 1장 순서 그대로: ① 세션 직원·고른 회사(세션 없음 401 `UNAUTHENTICATED`, 회사 미선택 403 `ORGANIZATION_NOT_SELECTED`) → ② 역할: OWNER·ADMIN·MANAGER·MARKETER·AGENT 가능, PLANNER는 403 `ROLE_FORBIDDEN`(고객 목록·상세 불가 유지) → ③ 범위: 다른 회사 고객·없는 고객 404 `CUSTOMER_NOT_FOUND`, AGENT는 근거 고객(지금 담당자로 지정된 상담이 있는 고객)만, 근거가 없으면 404(접근 가능한 리소스 없음) → ④ 칸 투영: 이 응답에는 고객 가치·금액·상담 원문을 넣지 않음 |
+| 응답 | `customerId`, `basisDate`, `stage`(SIGNED_UP_ONLY·RETURNED·CHURNED·NEW·OVERDUE_FIRST·ACTIVE·OVERDUE_REPEAT), `reasonCode`, `cycleSource`, `calculatedAt`, `allowedFacts`(주문 수, 마지막 구매일, 경과일, 개인 주기와 상점 주기에서 왔는지, 상점 주기, 이탈 경계, 신규 일수, 개인 주기 > 이탈 경계 여부, 진행 중 복귀의 시작일·종료일·주기), `sourceOrders`(주문 ID·구매일·구매 시각 추정 여부), `versions`(calcVersion, settingsVersion, storeCycleRevision, inputWatermark), `quarantinedFutureOrderCount` |
+| 유효 주문(지금 스키마) | `orders.status = 'PAID'`이고 결제가 없거나 `PAID`이며 반품 환불(`order_returns.refunded_at`)이 없는 주문. 부분 환불은 지금 스키마에 칸이 없어 다루지 않음. 구매 시각은 `orders.ordered_at`(결제 시각 칸이 따로 없음, 추정 시각이면 `estimated`로 표시). 구매일은 `organization_settings.organization_timezone`의 날짜 |
+| 미래 주문 | 구매 시각이 계산 시각보다 뒤면 계산에서 빼고 건수만 알림(2부 1장 상태10 격리). 과거 기준일 재현에서는 기준일 뒤 구매일 주문을 입력으로 쓰지 않음 |
+| 회사값 | `organization_settings`에 이탈 배수(시작 2, 1~10), 신규 일수(시작 90, 1~3650), 표본 부족 상점 주기(시작 60, 7 이상)를 추가(V28). 설정 판은 기존 `version`. 설정 행이 없는 회사는 시작값·설정 판 0·Asia/Seoul로 계산 |
+| 상점 주기 저장 | `crm_store_cycle_daily`(2부 1장 칸 그대로, V28). 조회 때 기준일·복귀 판정 구매일의 활성 행이 없으면 원천으로 계산해 revision 0으로 저장하고, 있으면 저장된 행을 씀. 정기 실행·정정 실행(`POST /crm/state-runs`)은 다음 단계 |
+| 입력 범위 | `inputWatermark` = 계산 때 그 회사 주문 ID 최댓값 |
+| 복귀 | 저장하지 않고 원천 주문·일별 상점 주기로 매번 다시 계산(2부 1장 "저장된 어제 상태가 없어도 같은 결과"). 복귀 사건 표 저장은 상태 실행 단계에서 |
+| 고객 종류 | 유효 주문이 없고 연결된 원천 고객 기록이 모두 CONTACT면 상태표에 넣지 않고 `stage = null`, `reasonCode = CONTACT_NOT_IDENTIFIED`. 그 밖의 주문 없는 고객은 가입만 |
+| `/me` 허용 기능 | `crm`을 켰을 때 역할에 따라 `CUSTOMER_STATE_READ`(OWNER·ADMIN·MANAGER·MARKETER·AGENT) |
+| 기록 | 읽기라 판단 설명 기록·감사 기록을 남기지 않음. 판단 설명 기록은 상태 실행이 만든 결과에 남김(다음 단계) |
+
 ### B-9. 작업 실행·재시도·복원
 
 #### 실행 순서

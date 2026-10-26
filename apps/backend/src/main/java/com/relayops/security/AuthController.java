@@ -4,6 +4,7 @@ import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.databind.JsonNode;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.context.annotation.Profile;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
@@ -28,7 +29,7 @@ import java.util.Optional;
  * F0 직원 인증 주소 5개(설계서 부록 B-8, F0 준비 문서 3-2절). f0 설정에서만 열린다.
  * 회사·직원·역할은 서버 세션과 지금 소속 행으로만 정한다. 머리글(X-Organization-Id·X-Actor-Id)과 본문의 신원·역할은 읽지 않는다.
  * 변경 요청의 검사 순서: CSRF(보안 필터) → 실패 제한(예약) → 인증 → 실패 제한(확정) → 소속(F0 준비 문서 3-6절).
- * F0에서는 업무 기능을 하나도 켜지 않으므로 허용 기능(capabilities)은 언제나 빈 목록이다.
+ * 허용 기능(capabilities)은 업무 묶음 설정이 연 주소({@link OpenedRoute}) 중 지금 역할이 쓸 수 있는 것이다. f0만 켜면 언제나 빈 목록이다.
  */
 @RestController
 @Profile(F0Profile.NAME)
@@ -39,15 +40,17 @@ public class AuthController {
     private final AuthRecorder recorder;
     private final PasswordEncoder passwords;
     private final CsrfTokenRepository csrfTokens;
+    private final List<OpenedRoute> openedRoutes;
     private final String dummyHash;
 
     public AuthController(StaffDirectory directory, StaffSessions sessions, AuthRecorder recorder,
-                          PasswordEncoder passwords, CsrfTokenRepository csrfTokens) {
+                          PasswordEncoder passwords, CsrfTokenRepository csrfTokens, ObjectProvider<OpenedRoute> openedRoutes) {
         this.directory = directory;
         this.sessions = sessions;
         this.recorder = recorder;
         this.passwords = passwords;
         this.csrfTokens = csrfTokens;
+        this.openedRoutes = openedRoutes.orderedStream().toList();
         // 없는 계정에도 같은 계산을 해서 응답 시간으로 계정 존재를 알 수 없게 한다.
         this.dummyHash = passwords.encode("relayops-f0-no-such-account");
     }
@@ -129,7 +132,7 @@ public class AuthController {
         recorder.event("LOGIN_SUCCEEDED", staff.id(), selected == null ? null : memberships.get(0).organizationId(),
                 accountKey, ipKey, null, requestId);
         return ResponseEntity.ok(new LoginResponse(user(staff), memberships.stream().map(AuthController::view).toList(),
-                selected, List.of()));
+                selected, capabilities(selected == null ? null : selected.role())));
     }
 
     @PostMapping("/auth/organization")
@@ -145,7 +148,8 @@ public class AuthController {
         }
         sessions.selectOrganization(request, membership.get().organizationId());
         recorder.event("ORGANIZATION_SELECTED", userId, membership.get().organizationId(), null, null, null, RequestIdFilter.current(request));
-        return ResponseEntity.ok(new MeResponse(user(current.get().staff()), view(membership.get()), membership.get().role(), List.of()));
+        return ResponseEntity.ok(new MeResponse(user(current.get().staff()), view(membership.get()), membership.get().role(),
+                capabilities(membership.get().role())));
     }
 
     @GetMapping("/me")
@@ -154,7 +158,8 @@ public class AuthController {
         if (current.isEmpty()) return unauthenticated(request);
         Optional<StaffDirectory.Membership> membership = current.get().membership();
         return ResponseEntity.ok(new MeResponse(user(current.get().staff()), membership.map(AuthController::view).orElse(null),
-                membership.map(StaffDirectory.Membership::role).orElse(null), List.of()));
+                membership.map(StaffDirectory.Membership::role).orElse(null),
+                capabilities(membership.map(StaffDirectory.Membership::role).orElse(null))));
     }
 
     @PostMapping("/auth/logout")
@@ -181,6 +186,11 @@ public class AuthController {
 
     private static ResponseEntity<Map<String, Object>> error(HttpServletRequest request, HttpStatus status, String code, String message) {
         return ResponseEntity.status(status).body(ApiErrors.body(request, code, message));
+    }
+
+    private List<String> capabilities(String role) {
+        if (role == null) return List.of();
+        return openedRoutes.stream().filter(route -> route.roles().contains(role)).map(OpenedRoute::capability).distinct().sorted().toList();
     }
 
     private static UserView user(StaffDirectory.Staff staff) {

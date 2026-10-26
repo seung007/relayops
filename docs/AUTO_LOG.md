@@ -89,3 +89,12 @@
 - 2026-10-26T12:06:59.011Z · changed · `apps/backend/src/test/java/com/relayops/security/LoginLimitInterruptionTest.java`
 - 2026-10-26T12:08:01.854Z · changed · `apps/backend/src/test/java/com/relayops/security/LoginAttemptMigrationTest.java`
 - 2026-10-26T12:08:10.429Z · changed · `apps/backend/src/test/java/com/relayops/security/LoginLimitBehaviorTest.java`
+- 2026-10-26T12:20:34.394Z · changed · `apps/backend/src/main/java/com/relayops/crm/lifecycle/LifecycleModel.java`
+- 2026-10-26T12:20:42.944Z · changed · `apps/backend/src/main/java/com/relayops/crm/lifecycle/StoreCycleCalculator.java`
+- 2026-10-26T12:21:02.646Z · changed · `apps/backend/src/main/java/com/relayops/crm/lifecycle/LifecycleCalculator.java`
+- 2026-10-26T12:21:34.141Z · changed · `apps/backend/src/test/java/com/relayops/crm/lifecycle/LifecycleCalculatorTest.java`
+- 2026-10-26T12:21:45.278Z · changed · `apps/backend/src/test/java/com/relayops/crm/lifecycle/StoreCycleCalculatorTest.java`
+- 2026-10-26T12:23:45.677Z · changed · `apps/backend/src/main/resources/db/migration/V28__crm_lifecycle_store_cycle.sql`
+- 2026-10-26T12:25:16.175Z · changed · `apps/backend/src/main/java/com/relayops/crm/state/CustomerStateService.java`
+- 2026-10-26T12:25:37.798Z · changed · `apps/backend/src/main/java/com/relayops/crm/state/CustomerStateController.java`
+- 2026-10-26T12:26:31.444Z · changed · `apps/backend/src/test/java/com/relayops/security/CustomerStateApiTest.java`

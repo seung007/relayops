@@ -1,6 +1,7 @@
 package com.relayops.security;
 
 import jakarta.servlet.DispatcherType;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -63,13 +64,15 @@ public class F0SecurityConfig {
     }
 
     @Bean
-    SecurityFilterChain f0Security(HttpSecurity http, StaffSessions sessions, CsrfTokenRepository csrfTokens) throws Exception {
+    SecurityFilterChain f0Security(HttpSecurity http, StaffSessions sessions, CsrfTokenRepository csrfTokens,
+                                   ObjectProvider<OpenedRoute> openedRoutes) throws Exception {
+        F0AccessFilter access = new F0AccessFilter(sessions, openedRoutes.orderedStream().toList());
         return http
-                .addFilterBefore(new F0AccessFilter(sessions), CsrfFilter.class)
+                .addFilterBefore(access, CsrfFilter.class)
                 .csrf(csrf -> csrf.csrfTokenRepository(csrfTokens))
                 .authorizeHttpRequests(requests -> requests
                         .dispatcherTypeMatchers(DispatcherType.ERROR, DispatcherType.FORWARD).permitAll()
-                        .requestMatchers(F0AccessFilter::allowed).permitAll()
+                        .requestMatchers(access::allowed).permitAll()
                         .anyRequest().denyAll())
                 .exceptionHandling(errors -> errors
                         .authenticationEntryPoint((request, response, exception) ->
