@@ -2002,7 +2002,20 @@ teams·team_members(용량·응대 상태·마지막 배정), saved_views(검증
 | 단계 발송 | 발송군만. 각 단계 키 `flow:{진입}:{단계}:FAKE_EMAIL`, 유효 기한 = 원래 예정 + 48시간. 검사: 긴급 중지(보류) → 같은 상품 재구매(진입 STOPPED/PURCHASE) → 동의 철회·불명(STOPPED/CONSENT) → 주의 표시(STOPPED/CAUTION) → 고객 광고 상한(모든 판촉 흐름 합쳐 최근 168시간 ACCEPTED·UNKNOWN 2건, 넘으면 그 단계 SKIPPED `AD_CAP`) → 시간 창 → FAKE 결과. 사과형 문구: 발송 업무일 d의 `[d−29일, d+1일)` 안 관계 위험 확정 근거 또는 IN_PROGRESS·SNOOZED 상담이 있으면 `CONSUMABLE_REORDER_APOLOGY_V1`, 아니면 `CONSUMABLE_REORDER_V1` |
 | 진입 종료 | 두 단계가 ACCEPTED·SKIPPED·EXPIRED 등 끝난 상태면 COMPLETED, 중단이면 STOPPED. UNKNOWN은 대사 대상으로 남김 |
 | 측정 | `GET /api/console/flows/CONSUMABLE_REORDER_V1/results`(MARKETER·OWNER·ADMIN). 군마다 배정 고객 수, 창이 닫힌 고객 수, 창 `[진입 시각, 측정 종료)` 안 같은 상품 유효 재구매 고객 수·비율, 다른 상품 구매 고객 수, 관측 중 수. 두 군 비율 차이와 Newcombe(Wilson) 95% 구간, 군마다 닫힌 고객 30명 미만이면 `INSUFFICIENT_SAMPLE`. FAKE 결과임을 응답에 표시 |
-| 실행 시점 | `POST /api/console/crm/flow-evaluations` `{customerId}`(ADMIN·MARKETER). 정기 작업자는 다음 단계 |
+| 실행 시점 | `POST /api/console/crm/flow-evaluations` `{customerId}`(ADMIN·MARKETER). 회사 전체 하루 실행은 아래 "흐름 평가 하루 실행 첫 구현" |
+
+#### 흐름 평가 하루 실행 첫 구현 (2026-10-26, 야간 위임 P3 세 번째 조각)
+
+정한 이유: 회복 평가와 같은 하루 실행 틀(`job_runs`·`job_attempts`, 같은 날 하나, 같은 run으로 재개, 실행권)을 흐름에도 쓴다. 틀은 하나로 두고 작업 정의(작업 키·후보·고객 한 명 평가)만 다르다.
+
+| 항목 | 첫 구현 |
+|---|---|
+| 주소 | `POST /api/console/crm/flow-evaluation-runs` `{}`(ADMIN·MARKETER, CSRF). 기준일은 회사 시간대 오늘 |
+| 작업 키 | `crm.flow-evaluation.CONSUMABLE_REORDER_V1`(회복은 `crm.recovery-evaluation`). 같은 날 두 작업은 서로 막지 않음 |
+| 후보 | 흐름이 켜져 있으면 400일 안에 상품 품목 주문이 있는 고객, 흐름이 꺼져 있어도 진행 중·보류 진입이 있는 고객. 번호순 100명 묶음 |
+| 평가 | 고객마다 `flow-evaluations`와 같은 계산(진입 조건·48시간 창·FAKE 발송·중단). 평가 시각은 실행 시각 |
+| 중복·재개·실행권 | "회복 평가 하루 실행 첫 구현"과 같음 |
+| 자동 예약 | 보류(설정 필요). 같은 이유 |
 
 #### 흐름 메시지 → 문의 연결 첫 구현 (2026-10-26, 야간 위임 P3 두 번째 조각)
 

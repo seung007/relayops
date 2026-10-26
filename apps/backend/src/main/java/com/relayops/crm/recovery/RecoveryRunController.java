@@ -1,6 +1,7 @@
 package com.relayops.crm.recovery;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
+import com.relayops.crm.jobs.DailyCustomerRuns;
 import com.relayops.crm.state.CrmProfile;
 import com.relayops.security.ApiErrors;
 import com.relayops.security.OpenedRoute;
@@ -24,7 +25,7 @@ import java.util.regex.Pattern;
 @RestController
 @Profile(CrmProfile.WITH_F0)
 @RequestMapping("/api/console/crm")
-class RecoveryRunController {
+public class RecoveryRunController {
     @Configuration
     @Profile(CrmProfile.WITH_F0)
     static class Routes {
@@ -35,16 +36,23 @@ class RecoveryRunController {
     }
 
     private final StaffSessions sessions;
-    private final RecoveryEvaluationRuns runs;
+    private final DailyCustomerRuns runs;
+    private final RecoveryEvaluationRuns job;
 
-    RecoveryRunController(StaffSessions sessions, RecoveryEvaluationRuns runs) {
+    RecoveryRunController(StaffSessions sessions, DailyCustomerRuns runs, RecoveryEvaluationRuns job) {
         this.sessions = sessions;
         this.runs = runs;
+        this.job = job;
     }
 
     @JsonInclude(JsonInclude.Include.ALWAYS)
-    record RunResponse(String runId, String basisDate, String status, int attemptNo, int processedCount, String lastCustomerId, boolean skipped,
-                       String errorCode) {}
+    public record RunResponse(String runId, String basisDate, String status, int attemptNo, int processedCount, String lastCustomerId, boolean skipped,
+                              String errorCode) {
+        public static RunResponse of(DailyCustomerRuns.Run run) {
+            return new RunResponse(Long.toString(run.id()), run.basisDate().toString(), run.status(), run.attemptNo(), run.processedCount(),
+                    run.lastCustomerId() == null ? null : run.lastCustomerId().toString(), run.skipped(), run.errorCode());
+        }
+    }
 
     @PostMapping("/recovery-evaluation-runs")
     ResponseEntity<?> run(HttpServletRequest request) {
@@ -55,11 +63,9 @@ class RecoveryRunController {
         if (!RecoveryController.EVALUATE.contains(membership.get().role())) {
             return error(request, HttpStatus.FORBIDDEN, "ROLE_FORBIDDEN", "이 역할은 이 작업을 할 수 없습니다.");
         }
-        RecoveryEvaluationRuns.Run run = runs.runToday(membership.get().organizationId(), current.get().staff().id());
+        DailyCustomerRuns.Run run = runs.runToday(job, membership.get().organizationId(), current.get().staff().id());
         if (run.busy()) return error(request, HttpStatus.CONFLICT, "JOB_RUNNING", "같은 날 실행이 진행 중입니다.");
-        RunResponse body = new RunResponse(Long.toString(run.id()), run.basisDate().toString(), run.status(), run.attemptNo(), run.processedCount(),
-                run.lastCustomerId() == null ? null : run.lastCustomerId().toString(), run.skipped(), run.errorCode());
-        return ResponseEntity.ok(body); // 실패도 실행 기록이라 본문으로 알린다(errorCode, 다음 호출이 이어 감)
+        return ResponseEntity.ok(RunResponse.of(run)); // 실패도 실행 기록이라 본문으로 알린다(errorCode, 다음 호출이 이어 감)
     }
 
     private static ResponseEntity<?> error(HttpServletRequest request, HttpStatus status, String code, String message) {

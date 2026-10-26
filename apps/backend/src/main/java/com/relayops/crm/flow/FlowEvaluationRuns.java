@@ -1,0 +1,51 @@
+package com.relayops.crm.flow;
+
+import com.relayops.crm.jobs.DailyCustomerRuns;
+import com.relayops.crm.state.CrmProfile;
+import org.springframework.context.annotation.Profile;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Component;
+
+import java.sql.Timestamp;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.util.List;
+
+/**
+ * 소모품 재구매 흐름 하루 실행의 정의(부록 B-8 "흐름 평가 하루 실행 첫 구현"). 후보는 흐름이 켜져 있을 때 400일 안에 상품 품목 주문이 있는 고객과,
+ * 흐름이 꺼져 있어도 진행 중·보류 진입이 있는 고객. 한 고객 평가는 `flow-evaluations`와 같다.
+ */
+@Component
+@Profile(CrmProfile.WITH_F0)
+class FlowEvaluationRuns implements DailyCustomerRuns.Job {
+    private final JdbcTemplate db;
+    private final ConsumableFlowService flows;
+
+    FlowEvaluationRuns(JdbcTemplate db, ConsumableFlowService flows) {
+        this.db = db;
+        this.flows = flows;
+    }
+
+    @Override
+    public String key() {
+        return "crm.flow-evaluation." + ConsumableFlowService.FLOW;
+    }
+
+    @Override
+    public List<Long> candidates(long organizationId, LocalDate basis, long after, int limit) {
+        Timestamp from = Timestamp.valueOf(basis.minusDays(400).atStartOfDay());
+        return db.queryForList("""
+                SELECT c.id FROM customers c WHERE c.organization_id = ? AND c.id > ?
+                  AND ((EXISTS (SELECT 1 FROM crm_flows f WHERE f.organization_id = c.organization_id AND f.flow_key = ? AND f.enabled)
+                        AND EXISTS (SELECT 1 FROM orders o JOIN order_items oi ON oi.order_id = o.id
+                                    WHERE o.organization_id = c.organization_id AND o.customer_id = c.id AND oi.product_id IS NOT NULL AND o.ordered_at >= ?))
+                    OR EXISTS (SELECT 1 FROM crm_flow_enrollments e WHERE e.organization_id = c.organization_id AND e.customer_id = c.id
+                               AND e.status IN ('ACTIVE', 'PAUSED')))
+                ORDER BY c.id LIMIT ?""", Long.class, organizationId, after, ConsumableFlowService.FLOW, from, limit);
+    }
+
+    @Override
+    public void evaluate(long organizationId, long customerId, long actorUserId) {
+        flows.evaluate(organizationId, customerId, Instant.now());
+    }
+}
