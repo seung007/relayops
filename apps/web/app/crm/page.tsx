@@ -3,7 +3,7 @@
 // 세션 신원 업무 화면(최소 연결). 시각 디자인은 별도 작업이 정한다. 여기서는 실제 API·역할·상태·실패를 그대로 보인다.
 import { FormEvent, useCallback, useEffect, useState } from "react";
 import {
-  ApiError, Compensation, compensationLabel, conditionLabel, crm, CustomerRisk, CustomerState, LoginResult, Me, reasonLabel, RunResult, stageLabel, Task,
+  ApiError, Compensation, Lineage, compensationLabel, conditionLabel, crm, CustomerRisk, CustomerState, LoginResult, Me, reasonLabel, RunResult, stageLabel, Task,
   taskLabel, Timeline, timelineLabel, TypeSuggestion,
 } from "@/lib/crm-api";
 
@@ -16,6 +16,7 @@ export default function CrmPage() {
   const [me, setMe] = useState<Me | null>(null);
   const [login, setLogin] = useState<LoginResult | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [changes, setChanges] = useState(0); // 한 패널의 변경을 다른 패널이 다시 불러오게 한다
 
   useEffect(() => {
     crm.me().then(setMe).catch(() => setMe(null));
@@ -88,10 +89,11 @@ export default function CrmPage() {
           <p className="text-slate-600">이 역할이 쓸 수 있는 기능: {me.capabilities.length ? me.capabilities.join(", ") : "없음"}</p>
           {me.capabilities.includes("CUSTOMER_STATE_READ") && <CustomerPanel canRisk={me.capabilities.includes("CUSTOMER_RISK_READ")} />}
           {me.capabilities.includes("TASK_READ") && <TaskPanel role={me.role ?? ""} canClaim={me.capabilities.includes("TASK_CLAIM")}
-            canRequestCompensation={me.capabilities.includes("COMPENSATION_REQUEST")} />}
+            canRequestCompensation={me.capabilities.includes("COMPENSATION_REQUEST")} onChange={() => setChanges((n) => n + 1)} />}
           {me.capabilities.includes("COMPENSATION_READ") && <CompensationPanel canDecide={me.capabilities.includes("COMPENSATION_DECIDE")}
-            canSetLimit={me.capabilities.includes("COMPENSATION_LIMIT_SET")} />}
+            canSetLimit={me.capabilities.includes("COMPENSATION_LIMIT_SET")} changes={changes} />}
           {me.capabilities.includes("CONVERSATION_TYPE_READ") && <ConversationTypePanel />}
+          {me.capabilities.includes("LINEAGE_READ") && <LineagePanel />}
           {(me.capabilities.includes("RECOVERY_EVALUATE") || me.capabilities.includes("FLOW_EVALUATE")) && (
             <RunPanel recovery={me.capabilities.includes("RECOVERY_EVALUATE")} flow={me.capabilities.includes("FLOW_EVALUATE")} />
           )}
@@ -189,7 +191,7 @@ function CustomerPanel({ canRisk }: { canRisk: boolean }) {
   );
 }
 
-function TaskPanel({ role, canClaim, canRequestCompensation }: { role: string; canClaim: boolean; canRequestCompensation: boolean }) {
+function TaskPanel({ role, canClaim, canRequestCompensation, onChange }: { role: string; canClaim: boolean; canRequestCompensation: boolean; onChange: () => void }) {
   const [scope, setScope] = useState<"queue" | "mine" | "all">(role === "AGENT" ? "mine" : "all");
   const [tasks, setTasks] = useState<Task[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -208,12 +210,15 @@ function TaskPanel({ role, canClaim, canRequestCompensation }: { role: string; c
   }, [load]);
 
   async function act(action: () => Promise<unknown>) {
+    let failed: string | null = null;
     try {
       await action();
     } catch (failure) {
-      setError(message(failure)); // 동시에 다른 사람이 가져가면 409로 알려 준다
+      failed = message(failure); // 동시에 다른 사람이 가져가면 409로 알려 준다
     }
-    await load();
+    await load(); // 목록을 새로 고친 뒤에 오류를 보여야 새로 고침이 오류를 지우지 않는다
+    if (failed) setError(failed);
+    else onChange();
   }
 
   return (
@@ -263,7 +268,7 @@ function TaskPanel({ role, canClaim, canRequestCompensation }: { role: string; c
   );
 }
 
-function CompensationPanel({ canDecide, canSetLimit }: { canDecide: boolean; canSetLimit: boolean }) {
+function CompensationPanel({ canDecide, canSetLimit, changes }: { canDecide: boolean; canSetLimit: boolean; changes: number }) {
   const [limit, setLimit] = useState<{ version: number; managerLimitKrw: number } | null>(null);
   const [items, setItems] = useState<Compensation[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -281,17 +286,19 @@ function CompensationPanel({ canDecide, canSetLimit }: { canDecide: boolean; can
 
   useEffect(() => {
     load();
-  }, [load]);
+  }, [load, changes]);
 
   async function decide(item: Compensation, decision: "APPROVED" | "REJECTED") {
     const reason = window.prompt(decision === "APPROVED" ? "승인 사유" : "기각 사유");
     if (!reason) return;
+    let failed: string | null = null;
     try {
       await crm.decideCompensation(item, decision, reason);
     } catch (failure) {
-      setError(message(failure)); // 본인 요청·판 충돌은 서버가 거절한다
+      failed = message(failure); // 본인 요청·한도 미설정·판 충돌은 서버가 거절한다
     }
     await load();
+    if (failed) setError(failed);
   }
 
   return (
@@ -306,7 +313,9 @@ function CompensationPanel({ canDecide, canSetLimit }: { canDecide: boolean; can
           try {
             await crm.setCompensationLimit(amount, reason, limit?.version ?? 0);
           } catch (failure) {
+            await load();
             setError(message(failure)); // 다른 사람이 먼저 바꾸면 판 충돌로 알려 준다
+            return;
           }
           await load();
         }}>위임 한도 정하기</button>
@@ -427,6 +436,46 @@ function RunPanel({ recovery, flow }: { recovery: boolean; flow: boolean }) {
       {result && (
         <p>기준일 {result.basisDate} · {result.skipped ? "오늘 이미 끝남" : result.status} · 처리 {result.processedCount}명 · 시도 {result.attemptNo}번째
           {result.errorCode && ` · 오류 ${result.errorCode}`}</p>
+      )}
+    </section>
+  );
+}
+
+function LineagePanel() {
+  const [conversationId, setConversationId] = useState("");
+  const [lineage, setLineage] = useState<Lineage | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  async function lookup(event: FormEvent) {
+    event.preventDefault();
+    setError(null);
+    setLineage(null);
+    try {
+      setLineage(await crm.lineage("CONVERSATION", conversationId));
+    } catch (failure) {
+      setError(message(failure));
+    }
+  }
+
+  const label = (code: string) => timelineLabel[code] ?? code;
+  return (
+    <section className="space-y-3 rounded border p-4">
+      <h2 className="font-medium">개선 계보</h2>
+      <p className="text-xs text-slate-500">흐름 메시지 뒤 문의에서 반복 문제·개선 과제·결과까지 따라가요. 결과는 전후 비교만이에요.</p>
+      <form onSubmit={lookup} className="flex gap-2">
+        <input value={conversationId} onChange={(event) => setConversationId(event.target.value)} placeholder="상담 번호" required
+          className="w-40 rounded border px-2 py-1" />
+        <button className="rounded border px-3 py-1">따라가기</button>
+      </form>
+      {error && <p role="alert" className="text-red-700">{error}</p>}
+      {lineage && (
+        <ol className="list-inside list-decimal space-y-1">
+          <li>문의 {lineage.inquiries.length}건{lineage.inquiries.map((item) => ` · ${item.conversationId ? `상담 ${item.conversationId}` : "상담 가림"} (${item.flowStep}차 메시지 뒤, ${label(item.basis)})`).join("")}</li>
+          <li>반복 문제 {lineage.issues.map((issue) => `${issue.title}(${label(issue.status)})`).join(", ") || "없음"}</li>
+          <li>개선 제안 {lineage.proposals.map((proposal) => label(proposal.status)).join(", ") || "없음"}</li>
+          <li>과제 {lineage.actions.map((action) => label(action.status)).join(", ") || "없음"}</li>
+          <li>결과 기록 {lineage.outcomes.length}건</li>
+        </ol>
       )}
     </section>
   );

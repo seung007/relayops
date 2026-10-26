@@ -31,21 +31,30 @@ export default function RecoveryPage() {
   const [sending, setSending] = useState(false);
 
   useEffect(() => {
-    const fragment = new URLSearchParams(window.location.hash.slice(1));
-    token.current = fragment.get("token") ?? token.current;
-    if (window.location.hash) window.history.replaceState(null, "", window.location.pathname);
-    if (!token.current) {
-      setPhase("error");
-      setMessage("링크가 올바르지 않아요. 받은 메시지의 링크로 다시 열어 주세요.");
-      return;
+    function readLink() {
+      const fragment = new URLSearchParams(window.location.hash.slice(1));
+      token.current = fragment.get("token") ?? token.current;
+      if (window.location.hash) window.history.replaceState(null, "", window.location.pathname);
+      setView(null);
+      setMessage(null);
+      if (!token.current) {
+        setPhase("error");
+        setMessage("링크가 올바르지 않아요. 받은 메시지의 링크로 다시 열어 주세요.");
+        return;
+      }
+      setPhase("loading");
+      recovery.view(id, token.current).then(next => {
+        setView(next);
+        setPhase(next.currentFullyConfirmed ? "done" : "ready");
+      }).catch((failure: RecoveryError) => {
+        setPhase("error");
+        setMessage(failure.status === 404 ? "확인할 수 있는 내용이 없어요. 링크가 만료됐을 수 있어요." : failure.message);
+      });
     }
-    recovery.view(id, token.current).then(next => {
-      setView(next);
-      setPhase(next.currentFullyConfirmed ? "done" : "ready");
-    }).catch((failure: RecoveryError) => {
-      setPhase("error");
-      setMessage(failure.status === 404 ? "확인할 수 있는 내용이 없어요. 링크가 만료됐을 수 있어요." : failure.message);
-    });
+    readLink();
+    // 같은 페이지에서 다른 링크(# 뒤만 다름)를 열어도 새 토큰으로 다시 읽는다
+    window.addEventListener("hashchange", readLink);
+    return () => window.removeEventListener("hashchange", readLink);
   }, [id]);
 
   async function answer(value: "RESOLVED" | "NOT_RESOLVED") {

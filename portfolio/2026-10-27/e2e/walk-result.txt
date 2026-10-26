@@ -1,0 +1,44 @@
+[console anon] Failed to load resource: the server responded with a status of 401 (Unauthorized)
+[console anon] Failed to load resource: the server responded with a status of 401 (Unauthorized)
+[login error] 이메일 또는 비밀번호가 맞지 않습니다. (INVALID_CREDENTIALS)
+OK  잘못된 비밀번호 → 오류 문구
+[console agent] Failed to load resource: the server responded with a status of 401 (Unauthorized)
+OK  상담 담당자 내 작업 빈 결과 표시
+OK  상담 담당자에게 보상 승인 기능 없음
+[console manager] Failed to load resource: the server responded with a status of 401 (Unauthorized)
+[manager run] 하루 실행 자동 예약은 꺼져 있어요. 같은 날 두 번 누르면 이미 끝난 실행을 보여 줘요. 회복 평가 실행 기준일 2026-10-27 · SUCCEEDED · 처리 3명 · 시도 1번째
+OK  같은 날 두 번째 하루 실행은 이미 끝남
+[console manager] Failed to load resource: the server responded with a status of 409 (Conflict)
+[manager stale claim] 작업이 그사이 바뀌었습니다. 다시 불러와 주세요. (VERSION_CONFLICT)
+OK  동시 가져가기 → 늦은 쪽 오류 문구
+OK  상담 담당자 보상 요청 → 승인 대기
+[console manager] Failed to load resource: the server responded with a status of 409 (Conflict)
+[manager approve without limit] 보상 위임 한도가 정해지지 않아 승인할 수 없습니다. 대표가 한도를 정해야 합니다. (COMPENSATION_LIMIT_NOT_CONFIGURED)
+OK  위임 한도 미설정 → 팀장 승인 거절
+[console owner] Failed to load resource: the server responded with a status of 401 (Unauthorized)
+OK  대표 위임 한도 10,000원 설정
+OK  한도 안 승인 → 실행됨(FAKE)
+OK  상담 유형 직접 확정 기록
+OK  팀장 메시지 연결 200
+OK  반복 문제 근거로 잇기 201
+OK  반복 문제 확정 200
+[console planner] Failed to load resource: the server responded with a status of 401 (Unauthorized)
+OK  기획 담당자 제안 201
+OK  승인 요청 200
+[console owner] Failed to load resource: the server responded with a status of 400 (Bad Request)
+[owner approve without owner id] 400 APPROVAL_FIELDS_REQUIRED
+OK  과제 담당자 없이 승인 → 400
+[owner lineage] 개선 계보 흐름 메시지 뒤 문의에서 반복 문제·개선 과제·결과까지 따라가요. 결과는 전후 비교만이에요. 따라가기 문의 1건 · 상담 5 (1차 메시지 뒤, 직원 확인) 반복 문제 세제 남은 양 안내 혼동(확정) 개선 제안 작성 중 과제 없음 결과 기록 0건
+OK  대표 계보: 문의 → 반복 문제 확정 → 제안
+OK  기획 담당자 계보: 상담 가림
+OK  기획 담당자에게 고객 조회 없음
+[console agent] Failed to load resource: the server responded with a status of 404 (Not Found)
+[console agent] Failed to load resource: the server responded with a status of 404 (Not Found)
+[agent other customer] 볼 수 있는 고객이 없습니다. (CUSTOMER_NOT_FOUND)
+OK  상담 담당자 근거 없는 고객 → 거부 문구
+OK  토큰을 주소에서 지움
+OK  고객 명시 확인 → 고마워요
+OK  새로 고침 → 토큰 없음 안내
+[console customer] Failed to load resource: the server responded with a status of 404 (Not Found)
+OK  변조 토큰 → 확인할 수 있는 내용 없음
+FAILED 0: 

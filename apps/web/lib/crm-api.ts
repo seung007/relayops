@@ -55,6 +55,15 @@ export type RunResult = {
   errorCode: string | null;
 };
 
+export type Lineage = {
+  inquiries: Array<{ issueId: number; conversationId?: number | null; flowStep: number; basis: string }>;
+  issues: Array<{ issueId: number; title: string; status: string }>;
+  proposals: Array<{ proposalId: number; issueId: number; status: string }>;
+  actions: Array<{ actionId: number; proposalId: number; status: string }>;
+  outcomes: Array<{ outcomeId: number; actionId: number; asOf: string }>;
+  masked: boolean;
+};
+
 let csrfToken: string | null = null;
 
 async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
@@ -113,6 +122,7 @@ export const crm = {
     call<Compensation>("POST", `/compensation-requests/${item.id}/decision`, { decision, reason, expectedVersion: item.rowVersion }),
   setCompensationLimit: (managerLimitKrw: number, reason: string, expectedVersion: number) =>
     call<{ version: number; managerLimitKrw: number }>("PUT", "/settings/compensation-limit", { managerLimitKrw, reason, expectedVersion }),
+  lineage: (from: "CONVERSATION" | "ISSUE", id: string) => call<Lineage>("GET", `/crm/lineage?from=${from}&id=${encodeURIComponent(id)}`),
   runRecoveryEvaluation: () => call<RunResult>("POST", "/crm/recovery-evaluation-runs", {}),
   runFlowEvaluation: () => call<RunResult>("POST", "/crm/flow-evaluation-runs", {}),
 };
@@ -136,6 +146,8 @@ export const timelineLabel: Record<string, string> = {
   CONVERSATION_STATUS_CHANGED: "상담 상태 변경", SATISFACTION_SUBMITTED: "만족도 응답",
   MESSAGE_SENT: "메시지 접수(FAKE)", CONVERSATION_LINKED_TO_MESSAGE: "메시지 뒤 문의로 연결", ADVERTISING: "재구매 안내", RECOVERY: "회복 안내",
   STAFF_CONFIRMED: "직원 확인", MESSAGE_LINK_TOKEN: "메시지 링크",
+  CANDIDATE: "후보", CONFIRMED: "확정", REJECTED: "반려", CLOSED: "종결", DRAFT: "작성 중", APPROVED: "승인",
+  PLANNED: "계획", MEASURING: "측정 중", COMPLETED: "완료", CANCELED: "취소",
 };
 export const taskLabel: Record<string, string> = {
   RECOVERY_CHECK: "회복 확인", SEVERE_REVIEW: "심각 의견 즉시 검토", NOT_READY_BY_WAIT_DEADLINE: "대기 기한까지 처리 준비 안 됨",
