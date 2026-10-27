@@ -24,10 +24,12 @@ class FlowEvaluationRuns implements DailyCustomerRuns.Job {
     private final CustomerStateDailyRun stateRun;
     private final AbExperiments experiments;
     private final CycleProposals cycleProposals;
+    private final FlowOutcomes outcomes;
 
     FlowEvaluationRuns(JdbcTemplate db, ConsumableFlowService flows, CustomerStateDailyRun stateRun, AbExperiments experiments,
-                       CycleProposals cycleProposals) {
+                       CycleProposals cycleProposals, FlowOutcomes outcomes) {
         this.db = db;
+        this.outcomes = outcomes;
         this.cycleProposals = cycleProposals;
         this.experiments = experiments;
         this.flows = flows;
@@ -78,12 +80,14 @@ class FlowEvaluationRuns implements DailyCustomerRuns.Job {
     }
 
     /**
-     * 기준 조정은 하루 흐름 실행이 끝날 때 한 번(설계서 2부 5장): 문구 A/B 판정, 상품 주기 조정 제안 계산(제안만, 반영은 마케팅 담당자 승인 뒤).
+     * 하루 흐름 실행이 끝날 때 한 번: 닫힌 진입의 결과 판정 판(부록 B-10, 사실이 바뀌면 새 판), 문구 A/B 판정, 상품 주기 조정 제안 계산
+     * (설계서 2부 5장, 제안만이고 반영은 마케팅 담당자 승인 뒤).
      * 실패하면 실행이 FAILED로 남아 재개 때 다시 한다.
      */
     @Override
     public void publish(long organizationId, long jobRunId, LocalDate basis) {
         Instant now = Instant.now();
+        outcomes.judgeClosed(organizationId, now);
         experiments.decideRunning(organizationId, jobRunId, now);
         cycleProposals.computeAll(organizationId, now);
     }

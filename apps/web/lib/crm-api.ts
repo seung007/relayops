@@ -226,6 +226,7 @@ export const crm = {
   computeCycleProposal: (productId: string) => call<CycleProposalOutcome>("POST", `/products/${productId}/cycle-proposals`, {}),
   decideCycleProposal: (id: string, decision: "APPROVE" | "REJECT", reason: string) =>
     call<{ proposalId: string; status: string; cycleVersion: number | null }>("POST", `/cycle-proposals/${id}/decision`, { decision, reason }),
+  flowPeriodReport: (from: string, to: string) => call<FlowPeriodReport>("GET", `/reports/flow-period?from=${from}&to=${to}`),
   experiments: () => call<ExperimentList>("GET", "/experiments"),
   experiment: (id: string) => call<Experiment>("GET", `/experiments/${id}`),
   startExperiment: (variantBTemplate: string, reason: string, recruitDays?: number) =>
@@ -363,3 +364,18 @@ export type CycleProposal = {
   decidedAt: string | null; decisionReason: string | null; approvedVersion: number | null;
 };
 export type CycleProposalOutcome = { status: string; proposalId: string | null; evidence: CycleProposalEvidence };
+
+/** 흐름 기간 보고(부록 B-10). 분모는 기간 안 고객의 첫 진입, 결과는 최신 판정 판. 5명 미만 군은 상세 칸이 null(hidden). */
+export type FlowPeriodGroup = {
+  assigned: number; closed: number; observing: number; pendingJudgement: number; judged: number; targetPurchase: number | null; otherPurchase: number | null;
+  inquiry: number | null; unsubscribe: number | null; observedRevenueWon: number | null; corrected: number | null; consentStopped: number; hidden: boolean;
+  targetRate: number | null;
+};
+export type FlowPeriodReport = {
+  flowKey: string; dataKind: string; timeZone: string; asOfAt: string; measurementWindow: string; denominator: string;
+  basisPeriod: { from: string; to: string; startAt: string; endAt: string; meaning: string };
+  groups: { TREATMENT: FlowPeriodGroup; CONTROL: FlowPeriodGroup };
+  comparison: { status: "INSUFFICIENT_SAMPLE" | "INCREASE_OBSERVED" | "DECREASE_OBSERVED" | "NO_CLEAR_DIFFERENCE"; differencePoints?: number; ci95LowPoints?: number; ci95HighPoints?: number };
+  corrections: { enrollmentId: string; group: string; revisions: { revision: number; reason: string; computedAt: string; targetPurchase: boolean; observedRevenueWon: number }[] }[];
+  notes: string[];
+};

@@ -96,6 +96,10 @@ V47은 새 표 4개(`ab_experiments`·`ab_variants`·`ab_decisions`·`crm_flow_m
 
 V48은 새 표 `crm_product_cycle_proposals` 하나만 더한다. 기존 표는 바꾸지 않으므로 쓰기를 멈추지 않고 적용해도 되고, V47 시점 앱으로 되돌려도 제안 표를 읽지 않을 뿐 실패하지 않는다. 대조: `SELECT count(*) FROM crm_product_cycle_proposals WHERE status = 'APPROVED' AND approved_version IS NULL`이 0.
 
+### V49 (흐름 결과 판정 판)
+
+V49는 새 표 `crm_enrollment_outcome_revisions` 하나만 더한다(추가만 되는 트리거). 첫 하루 흐름 실행이 닫힌 진입의 1판을 한꺼번에 만들므로 진입이 많은 회사는 그날 실행이 길어질 수 있다. V48 시점 앱으로 되돌려도 표를 읽지 않을 뿐 실패하지 않는다. 대조: `SELECT count(*) FROM crm_enrollment_outcome_revisions r JOIN crm_flow_enrollments e ON e.id = r.enrollment_id WHERE e.measure_end_at > r.computed_at`이 0(닫히기 전 판정 없음).
+
 ## 6. 되돌리기
 
 ```bash

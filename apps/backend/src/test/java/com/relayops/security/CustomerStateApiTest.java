@@ -227,7 +227,7 @@ class CustomerStateApiTest {
     void meListsTheCapabilityOnlyForRolesThatMayUseIt() {
         assertThat(as(OWNER, orgA).get("/api/console/me").json().get("capabilities")).extracting(JsonNode::asText)
                 .containsExactly("AB_EXPERIMENT_READ", "ASSIGNEE_CANDIDATES_READ", "COMPENSATION_LIMIT_SET", "COMPENSATION_READ", "CONVERSATION_READ", "CUSTOMER_PROFILE_READ", "CUSTOMER_RISK_READ",
-                        "CUSTOMER_SEARCH", "CUSTOMER_STATE_READ", "CUSTOMER_TIMELINE_READ", "CYCLE_PROPOSAL_READ", "FLOW_RESULTS_READ", "FLOW_STATE_READ", "IMPROVEMENT_READ", "ISSUE_READ",
+                        "CUSTOMER_SEARCH", "CUSTOMER_STATE_READ", "CUSTOMER_TIMELINE_READ", "CYCLE_PROPOSAL_READ", "FLOW_PERIOD_REPORT_READ", "FLOW_RESULTS_READ", "FLOW_STATE_READ", "IMPROVEMENT_READ", "ISSUE_READ",
                         "KPI_READ", "LINEAGE_READ", "PRODUCT_READ", "PROPOSAL_DECIDE", "RECOVERY_ENTRY_DETAIL_READ", "RECOVERY_ENTRY_READ", "RECOVERY_RESULTS_READ",
                         "STATE_CORRECTION_READ", "TASK_READ");
         assertThat(as(PLANNER, orgA).get("/api/console/me").json().get("capabilities")).extracting(JsonNode::asText)

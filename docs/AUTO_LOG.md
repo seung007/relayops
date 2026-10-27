@@ -167,3 +167,6 @@
 - 2026-10-27T07:04:48.899Z · changed · `apps/backend/src/main/java/com/relayops/crm/flow/CycleProposals.java`
 - 2026-10-27T07:05:24.929Z · changed · `apps/backend/src/main/java/com/relayops/crm/flow/CycleProposalController.java`
 - 2026-10-27T07:06:09.547Z · changed · `apps/backend/src/test/java/com/relayops/crm/flow/CycleProposalsTest.java`
+- 2026-10-27T07:14:50.195Z · changed · `apps/backend/src/main/java/com/relayops/crm/flow/FlowOutcomes.java`
+- 2026-10-27T07:15:20.797Z · changed · `apps/backend/src/main/java/com/relayops/crm/flow/FlowPeriodReport.java`
+- 2026-10-27T07:17:21.498Z · changed · `apps/backend/src/test/java/com/relayops/crm/flow/FlowOutcomeReportTest.java`

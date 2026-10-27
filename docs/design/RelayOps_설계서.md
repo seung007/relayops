@@ -1030,6 +1030,7 @@ CS 팀 대기열은 원문 없는 요약만 보여요. 가져가기는 같은 �
 | 새로 | 회복 목록·상세·직원 확인 작업 기록 | `GET /api/console/recovery`, `GET /recovery/{진입번호}`, `POST /api/console/recovery/{id}/review` | 팀장·상담 담당자(근거)·대표·운영 관리자 |
 | 새로 | 흐름 목록·진입 고객·결과 | `GET /api/console/flows`, `.../flows/{id}/enrollments`, `.../flows/{id}/results` | 마케팅 담당자·대표·운영 관리자 |
 | 새로 | 흐름 켜기·끄기, 회사 전체 긴급 멈춤 | `POST /api/console/flows/{id}/enable`·`.../disable`, `POST /api/console/ops/sending-pause` | 마케팅 담당자 / 운영 관리자 |
+| 새로 | 흐름 기간 보고 | `GET /api/console/reports/flow-period?from&to` | 마케팅 담당자·대표·운영 관리자 |
 | 새로 | 상품 주기 조정 제안 보기·계산 요청·결정 | `GET /api/console/cycle-proposals?status`, `POST /api/console/products/{id}/cycle-proposals`, `POST /api/console/cycle-proposals/{id}/decision` | 보기 마케팅 담당자·대표·운영 관리자, 계산 요청·결정 마케팅 담당자 |
 | 새로 | A/B 실험 보기·목록, 시작 | `GET /api/console/experiments`·`/{id}`, `POST /api/console/experiments` | 보기 마케팅 담당자·대표·운영 관리자, 시작 마케팅 담당자 |
 | 새로 | 단계 이동표, 회복 메시지 추가 효과 | `GET /api/console/metrics/stage-transitions`, `.../metrics/recovery-message-effect` | 3부 1장 성과 권한 범위 |
@@ -1058,7 +1059,7 @@ CS 팀 대기열은 원문 없는 요약만 보여요. 가져가기는 같은 �
 | 흐름 진입·회복 상세 | `flow_enrollments`, `recovery_enrollment_details` | 새로 | 종류별 필수값 + "비어 있으면 안 됨"(3부 7장 데이터 제약 보완) | 3부 6장 흐름 진입 종류별 제약 |
 | 발송 관문·발송·시도·외부 결과 | `customer_send_gates`, `message_sends`, `message_send_attempts`, `message_receipts` | 새로 | 같은 요청 표시는 하나만 | 부록 B-7 흐름·발송·측정 |
 | 사람 작업 | `human_tasks` | 새로 | 같은 원천 작업 중복 금지, 동시 수정 확인 | 부록 B-7 흐름·발송·측정 |
-| 결과 판정 판·하루 집계 | `enrollment_outcome_revisions`, `crm_daily_metrics` | 새로 | 이전 판정 보존 | 부록 B-7 흐름·발송·측정 |
+| 결과 판정 판·하루 집계 | `enrollment_outcome_revisions`(구현 이름 `crm_enrollment_outcome_revisions`, V49), `crm_daily_metrics`(아직 없음) | 새로 | 이전 판정 보존(추가만) | 부록 B-7 흐름·발송·측정, 부록 B-8 "흐름 결과 판정 판과 기간 보고 첫 구현" |
 | 상품 주기 조정 제안 | `crm_product_cycle_proposals` | 새로(V48) | 상품마다 열린 제안 하나, 계산 근거 고정, 승인 때 주기 판이 그대로일 때만 새 판 | 2부 5장 "일수 조정", 부록 B-8 "상품 주기 조정 제안 첫 구현" |
 | A/B 실험·변형·판정 | `ab_experiments`, `ab_variants`, `ab_decisions`, 흐름 기본 문구 판 `crm_flow_message_versions`, 진입의 문구·변형 고정 칸 | 새로(V47) | 판정 종류 기록, 실험마다 최종 판정 하나, 진행 중 실험 회사·흐름마다 하나, 고객당 표본 하나 | 3부 6장, 부록 B-8 "문구 A/B 첫 구현" |
 | 판단 설명 기록 | `decision_records` | 새로 | 추가만 | 3부 4장 |
@@ -2305,6 +2306,18 @@ teams·team_members(용량·응대 상태·마지막 배정), saved_views(검증
 | 결정 | 마케팅 담당자 `POST /cycle-proposals/{id}/decision`(APPROVE·REJECT, 사유 필수, CSRF·감사). 승인은 제안 때 판이 아직 현재일 때만 새 판(켜짐 그대로, 사유에 제안 번호), 아니면 409 `STALE_PROPOSAL`. 진행 중 진입의 일정은 진입 때 고정이라 바뀌지 않음 |
 | 화면 | 메시지 흐름 "상품 주기 조정 제안": 결정 대기·승인·반려·무효, 지금 → 제안 일수, 근거 칸, 승인·반려, 계산 결과 이유 문구 |
 | 남은 것 | 원천별 동기화 누락 구간 기록(지금은 마지막 수집 시각만 봄), 상점 평균 주기와의 비교 표시 |
+
+#### 흐름 결과 판정 판과 기간 보고 첫 구현 (2026-10-27, 검토 보완 v2 S4)
+
+정한 이유: 흐름 결과는 지금 원장으로 그때그때 세서, 환불이 들어오면 숫자가 말없이 바뀌고 무엇이 바뀌었는지 남지 않았다. 부록 B-10은 진입마다 판정을 남기고 원장 사실이 바뀌면 새 판을 더하라고 정한다. 기간 보고는 그 판을 회사 시간대 기간으로 묶는다.
+
+| 항목 | 구현 |
+|---|---|
+| 판정 | 하루 흐름 실행 끝(문구 A/B·주기 제안 앞)에 귀속 기간이 닫힌 지 400일 안의 진입마다 사실 계산: 같은 상품 재구매(기준 품목 제외), 다른 상품만 산 주문, 창 안에 시작한 상담, 창 안 광고 수신 철회, 목표 상품 관측 매출(환불된 주문 제외). 판이 없으면 1판(INITIAL), 사실·주문 번호 목록·매출이 바뀌면 다음 판(SOURCE_CHANGED). 추가만, 입력 경계(그때 주문 번호 최댓값) 함께 |
+| 기간 보고 | 기준 기간 = 회사 시간대 진입 날짜 from~to(포함, 최대 366일). 분모 = 기간 안 고객별 첫 진입(철회·실패·중단도 남김). 군마다 배정·관측 중·판정 대기(닫혔지만 판 없음)·판정됨·재구매·다른 상품 구매·문의·수신 거부·관측 매출·정정된 고객·동의 철회로 멈춤. 재구매율과 Newcombe 95% 구간(군마다 판정 30명 미만이면 표본 부족). 5명 미만 군은 상세 칸 숨김. 정정된 진입은 판 이력(최대 50건) |
+| 쓰지 않는 말 | 관측 매출은 흐름 때문이라고 단정하지 않음. 네 사실은 겹칠 수 있음. 데이터는 FAKE 발송 기준 |
+| 화면 | 성과 화면 "기간 보고"(진입 시작일·끝일, 두 군 표, 차이 문구, 판정 정정 이력) |
+| 남은 것 | 하루 집계 표(`crm_daily_metrics`)와 04:00 일별 보고, 고객 재문의로 재개된 상담을 문의로 세기, 부분 환불(원장에 부분 환불 칸이 없음), 회복 37일 결과의 기간 보고 |
 
 #### 회복 보상 요청·승인 첫 구현 (2026-10-26, 야간 위임 P2 다섯 번째 조각)
 

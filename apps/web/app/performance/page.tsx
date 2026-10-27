@@ -5,6 +5,7 @@ import { crm } from "@/lib/crm-api";
 import { useSession } from "@/lib/session";
 import { useLoad } from "@/lib/use-load";
 import { FlowResultsCard, RecoveryResultsCard } from "@/lib/results";
+import { PeriodReportCard } from "@/lib/period-report";
 import { PageHead } from "@/lib/shell";
 import { Forbidden, Loading, Problem, Unavailable } from "@/lib/states";
 
@@ -16,7 +17,7 @@ export default function PerformancePage() {
       <PageHead crumb="성과" title="한 일이 관계를 바꿨나"
         desc="받은 고객과 받지 않은 비교군을 나란히 봐요. 지금 숫자는 FAKE 발송 기준이라 운영 성과로 쓰지 않아요." />
       <div className="grid-2">
-        <div className="stack">{can("FLOW_RESULTS_READ") && <FlowResultsCard />}{can("KPI_READ") && <KpiCard />}</div>
+        <div className="stack">{can("FLOW_RESULTS_READ") && <FlowResultsCard />}{can("FLOW_PERIOD_REPORT_READ") && <PeriodReportCard />}{can("KPI_READ") && <KpiCard />}</div>
         <aside className="stack">
           {can("RECOVERY_RESULTS_READ") && <RecoveryResultsCard />}
           <section className="card rise">
