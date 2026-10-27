@@ -46,7 +46,8 @@ const sql = (text) => execFileSync('docker', ['exec', 'relayops-fu-e2e-db', 'psq
   check(legacy.includes('생애 단계') && !legacy.includes('유효 주문') && !legacy.includes('근거 주문'), '근거 미보존: 단계는 보이고 근거 칸은 채우지 않음, 화면 오류 없음');
   await page.screenshot({ path: `${out}/fu-state-not-retained.png`, fullPage: true });
 
-  check(!log.some((line) => line.startsWith('[console]')), '브라우저 콘솔 오류 없음');
+  // 로그인 전 /me 401 같은 응답 코드 줄은 서버가 정한 응답이라 빼고, 화면 스크립트 오류만 본다
+  check(!log.some((line) => line.startsWith('[console]') && !line.includes('Failed to load resource')), '화면 스크립트 오류 없음(응답 코드 줄 제외)');
   await browser.close();
   console.log(log.join('\n'));
   console.log(`OK ${log.filter((l) => l.startsWith('OK')).length} / NG ${fail.length}`);
