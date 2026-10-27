@@ -1905,7 +1905,7 @@ teams·team_members(용량·응대 상태·마지막 배정), saved_views(검증
 | POST /auth/logout | 없음 + CSRF | 204, 세션 폐기 | 로그인 사용자 |
 | GET /me | 없음 | 사용자·회사·역할·허용 기능. 회사 미선택이면 회사·역할 null. 검증 설정에서 허용 기능은 빈 목록 | 로그인 사용자 |
 | GET /customers/{id}/timeline | cursor,limit,eventTypes | 권한 투영 사건·nextCursor·asOfAt | 3부 1장의 고객 범위 |
-| GET /customers/{id}/state | 없음 | stage,cycleSource,calculatedAt,allowedFacts | 3부 1장의 고객 범위 |
+| GET /customers/{id}/state | basisDate | 발행된 활성 결과의 stage,reasonCode,cycleSource,calculatedAt,allowedFacts,sourceOrders,versions,publication(부록 B-8 "고객 상태 조회의 발행 결과 읽기") | 3부 1장의 고객 범위 |
 | GET /customers/{id}/consents | 없음 | channel,purpose,status,sourceOccurredAt | MANAGER/ADMIN 또는 담당 AGENT |
 | POST /integrations/events | source,eventId,revision,occurredAt,kind,customerRef,payload | accepted,sourceEventId,duplicate | 회사 고정 서비스 자격증명 |
 | POST /crm/state-runs | basisDate,purpose,reason,expectedActiveRunId | runId,status | ADMIN. 30일 넘는 정정은 확인 작업 연결 |
@@ -1944,7 +1944,7 @@ teams·team_members(용량·응대 상태·마지막 배정), saved_views(검증
 | 유효 주문(지금 스키마) | `orders.status = 'PAID'`이고 결제가 없거나 `PAID`이며 반품 환불(`order_returns.refunded_at`)이 없는 주문. 부분 환불은 지금 스키마에 칸이 없어 다루지 않음. 구매 시각은 `orders.ordered_at`(결제 시각 칸이 따로 없음, 추정 시각이면 `estimated`로 표시). 구매일은 `organization_settings.organization_timezone`의 날짜 |
 | 미래 주문 | 구매 시각이 계산 시각보다 뒤면 계산에서 빼고 건수만 알림(2부 1장 상태10 격리). 과거 기준일 재현에서는 기준일 뒤 구매일 주문을 입력으로 쓰지 않음 |
 | 회사값 | `organization_settings`에 이탈 배수(시작 2, 1~10), 신규 일수(시작 90, 1~3650), 표본 부족 상점 주기(시작 60, 7 이상)를 추가(V28). 설정 판은 기존 `version`. 설정 행이 없는 회사는 시작값·설정 판 0·Asia/Seoul로 계산 |
-| 상점 주기 저장 | `crm_store_cycle_daily`(2부 1장 칸 그대로, V28). 조회 때 기준일·복귀 판정 구매일의 활성 행이 없으면 원천으로 계산해 revision 0으로 저장하고, 있으면 저장된 행을 씀. 정정 실행은 아래 "과거 날짜 정정 실행 첫 구현"(주소는 `POST /api/console/crm/state-corrections`로 정함). 회사 전체 상태의 정기 실행 발행은 다음 단계 |
+| 상점 주기 저장 | `crm_store_cycle_daily`(2부 1장 칸 그대로, V28). 상태 실행이 고객을 계산할 때 기준일·복귀 판정 구매일의 활성 행이 없으면 원천으로 계산해 revision 0으로 저장하고, 있으면 저장된 행을 씀(2026-10-27부터 조회는 계산·저장하지 않음, 아래 "고객 상태 조회의 발행 결과 읽기"). 정정 실행은 아래 "과거 날짜 정정 실행 첫 구현"(주소는 `POST /api/console/crm/state-corrections`로 정함). 회사 전체 상태의 정기 실행 발행은 다음 단계 |
 | 입력 범위 | `inputWatermark` = 계산 때 그 회사 주문 ID 최댓값 |
 | 복귀 | 저장하지 않고 원천 주문·일별 상점 주기로 매번 다시 계산(2부 1장 "저장된 어제 상태가 없어도 같은 결과"). 복귀 사건 표 저장은 상태 실행 단계에서 |
 | 고객 종류 | 유효 주문이 없고 연결된 원천 고객 기록이 모두 CONTACT면 상태표에 넣지 않고 `stage = null`, `reasonCode = CONTACT_NOT_IDENTIFIED`. 그 밖의 주문 없는 고객은 가입만 |
@@ -1979,7 +1979,7 @@ teams·team_members(용량·응대 상태·마지막 배정), saved_views(검증
 | 날짜 하나 | 한 트랜잭션: 실행 행 잠금(두 실행자 동시 방지, 끝났으면 건너뜀) → 그 날짜 상점 주기 새 판(옛 행 남김, 활성만 바꿈) → 회사 모든 고객의 상태 값(기준일 당일까지 주문) → 전날 활성 run과 비교한 단계 이동(실제 변경만, 첫 등록은 이전 없음) → 결과 요약값·발행 → 활성 포인터 교체(더 높은 revision이 이미 활성이면 덮지 않음) → 시도 기록·감사 기록 |
 | 실패·재개 | 실패한 날짜는 트랜잭션이 되돌려져 결과·상점 주기 새 판을 남기지 않음. run FAILED·시도 FAILED·묶음 FAILED. `resume`은 끝난 날짜를 건너뛰고 실패한 날짜를 같은 run의 새 시도로 다시 함 |
 | 행동 | 흐름 진입·발송 예약·쿠폰·보상·사람 작업·회복 진입을 만들지 않음. 정정 뒤에도 조치가 필요하면 현재 기준 하루 실행이 처리 |
-| 남은 것 | 정기(SCHEDULED) 발행은 "회사 전체 상태 정기 발행 첫 구현"(2026-10-27). 상태 API를 활성 run에서 읽기·결과 보관 2회 정리는 다음 단계. 위험 점수 정정은 이 묶음에 넣지 않음 |
+| 남은 것 | 정기(SCHEDULED) 발행은 "회사 전체 상태 정기 발행 첫 구현"(2026-10-27). 상태 API의 활성 run 읽기는 "고객 상태 조회의 발행 결과 읽기"(2026-10-27). 결과 보관 2회 정리는 사용자 결정 대기. 위험 점수 정정은 이 묶음에 넣지 않음 |
 
 #### 회사 전체 상태 정기 발행 첫 구현 (2026-10-27, 후속 지시 다음 조각)
 
@@ -1992,7 +1992,25 @@ teams·team_members(용량·응대 상태·마지막 배정), saved_views(검증
 | 발행 | SUCCEEDED로 바꾸는 트랜잭션 안에서 행 수·결과 요약값·발행 시각을 쓰고 기준일 활성 포인터를 바꿈. 더 높은 revision(정정)이 이미 활성이면 덮지 않음. 발행에 실패하면 run은 FAILED로 남고 다음 호출이 이어 감 |
 | 흐름 진입 순서 | 소모품 재구매 흐름의 하루 실행과 고객 한 명 평가(`flow-evaluations`)는 오늘 상태 실행이 SUCCEEDED가 아니면 시작하지 않음(409 `STATE_RUN_NOT_READY`, 흐름 실행 행도 만들지 않음). 회복 평가는 관계 위험 점수를 읽고 생애 단계를 읽지 않아 이 순서에 넣지 않음 |
 | 주소·예약 | `POST /api/console/crm/state-runs`(ADMIN, CSRF). 합성 설정 예약 tick은 회사마다 상태 실행을 먼저 부르고 흐름·회복·그림자 순서 |
-| 남은 것 | 상태 조회 API가 활성 run을 읽게 바꾸기, 결과 2회 보관 정리, 대용량에서 한 고객씩 계산하는 비용 측정 |
+| 남은 것 | 상태 조회 API의 활성 run 읽기는 아래 절. 결과 보관 기간·자동 삭제는 사용자 결정 대기, 대용량에서 한 고객씩 계산하는 비용 측정 |
+
+#### 고객 상태 조회의 발행 결과 읽기 (2026-10-27, 후속 지시 다음 조각)
+
+정한 이유: B-2 "최신 상태는 마지막 성공한 전체 실행만 발행한다. 청크 처리 중에는 이전 상태를 제공한다"와 B-3 `customer_current_state`("활성 state_run의 customer_state_values를 읽는 조회 모델")를 직원용 상태 조회에 적용한다. 지금까지 조회는 부를 때마다 원천으로 계산하고 상점 주기 행을 저장해, 흐름·집계가 읽는 발행 결과와 화면 값이 다를 수 있었다.
+
+| 항목 | 계약 |
+|---|---|
+| 주소·신원·범위 | 그대로: `GET /api/console/customers/{id}/state?basisDate=YYYY-MM-DD`, 역할·고객 범위·오류 코드는 "고객 상태 조회 첫 구현"과 같음. 미래 기준일 422, 형식 오류 400 |
+| 읽는 결과 | 요청 기준일(없으면 회사 시간대 오늘) 이하에서 가장 최근 기준일의 활성 결과(`crm_state_active_runs`) 하나. 활성 포인터·실행 행(`customer_state_runs`)·고객 값(`customer_state_values`)을 한 SQL 문으로 읽어 상태·이유·근거·판이 같은 run/revision에서 옴. 활성 결과가 바뀌는 중에도 두 판이 섞이지 않음 |
+| 근거 저장 | V42 `customer_state_values.explanation`(B-3 칸, 추가형). 정기·정정 실행이 상태 값과 같은 행에 `allowedFacts`·`sourceOrders`·`calcVersion`·`storeCycleRevision`·`quarantinedFutureOrderCount`를 씀. 고객 가치·금액은 넣지 않음. V42 이전 행은 비어 있어 `allowedFacts = null`, `sourceOrders = []` |
+| 응답 | 기존 칸 + `requestedBasisDate`(요청 기준일), `basisDate`(읽은 결과의 기준일), `calculatedAt`(실행 기준 시각 `as_of_at`), `versions`(`settingsVersion`·`inputWatermark`는 실행 행 값, `calcVersion`·`storeCycleRevision`은 저장된 근거, `stateRunId`·`purpose` SCHEDULED/CORRECTION·`revision`), `publication`(`status`, `requestedRunStatus`, `publishedAt`, `resultHash`) |
+| 발행 상태 `publication.status` | `CURRENT`: 요청 기준일의 활성 결과. `PREVIOUS`: 요청 기준일 결과가 아직 없어 이전 기준일의 활성 결과(계산 중·실패도 여기). `NOT_IN_RUN`: 활성 결과는 있으나 그 실행 뒤에 생긴 고객(`stage`·`reasonCode`·`allowedFacts` null). `NOT_PUBLISHED`: 요청 기준일 이하 활성 결과 없음(값 칸과 `basisDate`·`versions` null). 모두 HTTP 200 |
+| 오늘 계산 상태 `requestedRunStatus` | 요청 기준일의 정기(SCHEDULED·revision 0) 실행 상태 그대로: 행이 없으면 `NOT_STARTED`, 그 밖에 `READY`·`RUNNING`·`FAILED`·`SUCCEEDED`. 실패한 run에 쓰인 값은 발행 전이라 읽지 않음 |
+| 하지 않음 | 읽기 전용 트랜잭션(REPEATABLE READ)으로만 읽음. 조회 때 재계산·상점 주기 저장·발행·실행 시작·감사 기록을 하지 않고, 실시간 계산값을 발행 결과처럼 대신 돌려주지 않음 |
+| 과거 기준일 | 그 날짜 이하 활성 결과가 있어야 보임. 과거 날짜를 새로 보려면 정정 실행이 발행함(조회가 만들지 않음) |
+| 흐름과의 경계 | 흐름 진입 조건은 그대로 "오늘 SCHEDULED 실행 SUCCEEDED"(정정 결과가 활성이어도 정기 실행 전이면 409 `STATE_RUN_NOT_READY`). 조회가 정정 결과를 보여도 과거 진입·발송·작업을 다시 만들지 않음(2부 6장 "정정과 실제 행동의 경계"). 발송 직전 최신 구매·수신 동의 검사는 그대로. 지금 소모품 재구매 흐름의 선정은 상품 주기·주문 줄로 하고 생애 단계 값을 읽지 않음 |
+| 화면 | 직원 CRM 화면은 `publication`으로 "발행 결과 없음 / 이전 기준일 결과 + 오늘 계산 상태 / 실행 뒤 생긴 고객"을 먼저 알리고, 기준일·기준 시각·실행 번호·판(정기/정정 n판)을 보임 |
+| 정하지 않은 것 | 결과 보관 기간·옛 판 자동 삭제(사용자 결정 대기). 진입 기록에 상태 run 번호를 남기는 진입 스냅숏은 흐름이 단계 값을 읽게 될 때 |
 
 #### 회복 진입·확인 작업 첫 구현 (2026-10-26, 야간 위임 P2 두 번째 조각)
 

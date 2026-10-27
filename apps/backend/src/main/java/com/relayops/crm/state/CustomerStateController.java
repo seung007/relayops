@@ -1,9 +1,9 @@
 package com.relayops.crm.state;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
-import com.relayops.crm.lifecycle.LifecycleModel;
-import com.relayops.crm.lifecycle.LifecycleModel.Facts;
-import com.relayops.crm.lifecycle.LifecycleModel.Result;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.relayops.security.ApiErrors;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.context.annotation.Profile;
@@ -25,7 +25,7 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * 고객 상태·타임라인 조회(설계서 부록 B-8 "고객 상태 조회 첫 구현"). 회사·직원·역할은 서버 세션과 지금 소속 행으로만 정한다.
+ * 고객 상태·타임라인 조회(설계서 부록 B-8 "고객 상태 조회 첫 구현", 상태는 "고객 상태 조회의 발행 결과 읽기"). 회사·직원·역할은 서버 세션과 지금 소속 행으로만 정한다.
  * 확인 순서(3부 1장): ① 로그인·회사 → ② 역할 → ③ 고객 범위 → ④ 칸 투영(이 응답에는 고객 가치·금액·상담 원문이 없다).
  */
 @RestController
@@ -35,36 +35,36 @@ class CustomerStateController {
     private final CustomerAccess access;
     private final CustomerStateService states;
     private final CustomerTimelineService timelines;
+    private final PublishedCustomerStates published;
 
-    CustomerStateController(CustomerAccess access, CustomerStateService states, CustomerTimelineService timelines) {
+    CustomerStateController(CustomerAccess access, CustomerStateService states, CustomerTimelineService timelines, PublishedCustomerStates published) {
         this.access = access;
         this.states = states;
         this.timelines = timelines;
+        this.published = published;
     }
 
-    @JsonInclude(JsonInclude.Include.ALWAYS)
-    record AllowedFacts(int orderCount, LocalDate lastPurchaseDate, Long daysSinceLastPurchase, Integer personalCycleDays,
-                        boolean personalCycleFromStore, int storeCycleDays, int churnBoundaryDays, int newDays,
-                        boolean personalCycleOverChurnBoundary, LocalDate returnStartDate, LocalDate returnUntil, Integer returnCycleDays) {}
+    private static final ObjectMapper JSON = new ObjectMapper();
 
-    record SourceOrderView(String orderId, LocalDate purchaseDate, boolean estimated) {}
-
-    record Versions(String calcVersion, String settingsVersion, Integer storeCycleRevision, String inputWatermark) {}
+    record Versions(String calcVersion, String settingsVersion, Integer storeCycleRevision, String inputWatermark, String stateRunId, String purpose,
+                    int revision) {}
 
     @JsonInclude(JsonInclude.Include.ALWAYS)
-    record StateResponse(String customerId, LocalDate basisDate, String stage, String reasonCode, String cycleSource, Instant calculatedAt,
-                         AllowedFacts allowedFacts, List<SourceOrderView> sourceOrders, Versions versions, int quarantinedFutureOrderCount) {}
+    record Publication(String status, String requestedRunStatus, Instant publishedAt, String resultHash) {}
 
+    @JsonInclude(JsonInclude.Include.ALWAYS)
+    record StateResponse(String customerId, LocalDate requestedBasisDate, LocalDate basisDate, String stage, String reasonCode, String cycleSource,
+                         Instant calculatedAt, JsonNode allowedFacts, JsonNode sourceOrders, Versions versions, Integer quarantinedFutureOrderCount,
+                         Publication publication) {}
+
+    /** 발행된 활성 결과만 돌려준다(부록 B-8 "고객 상태 조회의 발행 결과 읽기"). 조회 때 다시 계산하거나 저장하지 않는다. */
     @GetMapping("/{id}/state")
     ResponseEntity<?> state(@PathVariable("id") String id, @RequestParam(name = "basisDate", required = false) String basisDate,
                             HttpServletRequest request) {
         CustomerAccess.Access access = this.access.check(id, request, CustomerStateRoutes.ROLES);
         if (access.denied() != null) return access.denied();
-        long organizationId = access.organizationId();
-        long customerId = access.customerId();
 
-        CustomerStateService.CompanySettings company = states.settings(organizationId);
-        LocalDate today = states.today(company.zone());
+        LocalDate today = states.today(states.settings(access.organizationId()).zone());
         LocalDate basis;
         try {
             basis = basisDate == null ? today : LocalDate.parse(basisDate);
@@ -73,8 +73,7 @@ class CustomerStateController {
         }
         if (basis.isAfter(today)) return error(request, HttpStatus.UNPROCESSABLE_ENTITY, "BASIS_DATE_IN_FUTURE", "기준일은 오늘 이후일 수 없습니다.");
 
-        CustomerStateService.State state = states.state(organizationId, customerId, basis);
-        return ResponseEntity.ok(view(state, company));
+        return ResponseEntity.ok(view(access.customerId(), published.read(access.organizationId(), access.customerId(), basis)));
     }
 
     @JsonInclude(JsonInclude.Include.ALWAYS)
@@ -107,23 +106,37 @@ class CustomerStateController {
         return ResponseEntity.ok(new TimelineResponse(page.items(), page.nextCursor(), page.asOfAt()));
     }
 
-    private static StateResponse view(CustomerStateService.State state, CustomerStateService.CompanySettings company) {
-        Result result = state.result();
-        Facts facts = result.facts();
-        LifecycleModel.ReturnEvent returning = result.activeReturn();
-        AllowedFacts allowed = new AllowedFacts(facts.orderCount(), facts.lastPurchaseDate(), facts.daysSinceLastPurchase(),
-                facts.personalCycleDays(), facts.personalCycleFromStore(), facts.storeCycleDays(), facts.churnBoundaryDays(), facts.newDays(),
-                result.personalCycleOverChurnBoundary(),
-                returning == null ? null : returning.returnStartDate(), returning == null ? null : returning.returnUntil(),
-                returning == null ? null : returning.returnCycleDays());
-        Versions versions = new Versions(LifecycleModel.CALC_VERSION, Long.toString(company.settings().version()),
-                result.storeCycle().revision(), Long.toString(state.inputWatermark()));
-        List<SourceOrderView> sources = state.sourceOrders().stream()
-                .map(o -> new SourceOrderView(Long.toString(o.orderId()), o.purchaseDate(), o.estimated())).toList();
-        String stage = state.contactOnly() ? null : result.stage().name();
-        String reason = state.contactOnly() ? "CONTACT_NOT_IDENTIFIED" : result.reasonCode();
-        return new StateResponse(Long.toString(state.customerId()), result.basisDate(), stage, reason, result.storeCycle().source().name(),
-                state.calculatedAt(), allowed, sources, versions, state.quarantinedFutureOrders());
+    private static StateResponse view(long customerId, PublishedCustomerStates.Read read) {
+        PublishedCustomerStates.Published run = read.published();
+        if (run == null) {
+            return new StateResponse(Long.toString(customerId), read.requestedBasisDate(), null, null, null, null, null, null, JSON.createArrayNode(),
+                    null, null, new Publication(read.status().name(), read.requestedRunStatus(), null, null));
+        }
+        JsonNode explanation = parse(run.explanation());
+        boolean inRun = read.status() != PublishedCustomerStates.Status.NOT_IN_RUN;
+        Versions versions = new Versions(text(explanation, "calcVersion"), Long.toString(run.settingsVersion()),
+                explanation.hasNonNull("storeCycleRevision") ? explanation.get("storeCycleRevision").asInt() : null, Long.toString(run.inputWatermark()),
+                Long.toString(run.stateRunId()), run.purpose(), run.revision());
+        return new StateResponse(Long.toString(customerId), read.requestedBasisDate(), run.basisDate(), inRun ? run.stage() : null,
+                inRun ? run.reasonCode() : null, inRun ? run.cycleSource() : null, run.asOfAt(),
+                explanation.hasNonNull("allowedFacts") ? explanation.get("allowedFacts") : null,
+                explanation.hasNonNull("sourceOrders") ? explanation.get("sourceOrders") : JSON.createArrayNode(), versions,
+                explanation.hasNonNull("quarantinedFutureOrderCount") ? explanation.get("quarantinedFutureOrderCount").asInt() : null,
+                new Publication(read.status().name(), read.requestedRunStatus(), run.publishedAt(), run.resultHash()));
+    }
+
+    /** 근거 칸이 없는 행(V42 이전 실행·실행 뒤에 생긴 고객)은 빈 근거로 본다. */
+    private static JsonNode parse(String explanation) {
+        if (explanation == null) return JSON.createObjectNode();
+        try {
+            return JSON.readTree(explanation);
+        } catch (JsonProcessingException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    private static String text(JsonNode node, String field) {
+        return node.hasNonNull(field) ? node.get(field).asText() : null;
     }
 
     private static ResponseEntity<?> error(HttpServletRequest request, HttpStatus status, String code, String message) {

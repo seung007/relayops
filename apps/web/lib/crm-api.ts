@@ -7,16 +7,30 @@ export type Organization = { id: string; name: string; role: string };
 export type Me = { user: { id: string; displayName: string; email: string }; organization: Organization | null; role: string | null; capabilities: string[] };
 export type LoginResult = { user: Me["user"]; organizations: Organization[]; selectedOrganization: Organization | null; capabilities: string[] };
 
+// 발행된 활성 결과만 담는다(부록 B-8 "고객 상태 조회의 발행 결과 읽기"). 발행 전·실행 뒤 고객이면 값 칸이 null이다.
 export type CustomerState = {
-  customerId: string; basisDate: string; stage: string | null; reasonCode: string; cycleSource: string; calculatedAt: string;
+  customerId: string; requestedBasisDate: string; basisDate: string | null; stage: string | null; reasonCode: string | null;
+  cycleSource: string | null; calculatedAt: string | null;
   allowedFacts: {
     orderCount: number; lastPurchaseDate: string | null; daysSinceLastPurchase: number | null; personalCycleDays: number | null;
     personalCycleFromStore: boolean; storeCycleDays: number; churnBoundaryDays: number; newDays: number;
     personalCycleOverChurnBoundary: boolean; returnStartDate: string | null; returnUntil: string | null; returnCycleDays: number | null;
-  };
+  } | null;
   sourceOrders: Array<{ orderId: string; purchaseDate: string; estimated: boolean }>;
-  versions: { calcVersion: string; settingsVersion: string; storeCycleRevision: number; inputWatermark: string };
-  quarantinedFutureOrderCount: number;
+  versions: {
+    calcVersion: string | null; settingsVersion: string; storeCycleRevision: number | null; inputWatermark: string;
+    stateRunId: string; purpose: "SCHEDULED" | "CORRECTION"; revision: number;
+  } | null;
+  quarantinedFutureOrderCount: number | null;
+  publication: {
+    status: "CURRENT" | "PREVIOUS" | "NOT_IN_RUN" | "NOT_PUBLISHED";
+    requestedRunStatus: "NOT_STARTED" | "READY" | "RUNNING" | "FAILED" | "SUCCEEDED";
+    publishedAt: string | null; resultHash: string | null;
+  };
+};
+
+export const stateRunStatusLabel: Record<string, string> = {
+  NOT_STARTED: "시작 전", READY: "시작 전", RUNNING: "계산 중", FAILED: "실패(다시 실행하면 이어서 계산)", SUCCEEDED: "끝남",
 };
 
 export type CustomerRisk = {

@@ -110,3 +110,8 @@
 - 2026-10-26T13:16:06.076Z · changed · `apps/web/lib/crm-api.ts`
 - 2026-10-26T13:16:39.983Z · changed · `apps/web/app/crm/page.tsx`
 - 2026-10-26T13:28:54.897Z · changed · `portfolio/2026-10-26/README.md`
+- 2026-10-27T00:18:20.892Z · changed · `apps/backend/src/main/java/com/relayops/crm/state/PublishedCustomerStates.java`
+- 2026-10-27T00:21:46.513Z · changed · `apps/backend/src/test/java/com/relayops/security/PublishedCustomerStateApiTest.java`
+- 2026-10-27T00:22:48.815Z · changed · `apps/backend/src/test/java/com/relayops/security/PublishedCustomerStateApiTest.java`
+- 2026-10-27T00:22:50.583Z · changed · `apps/backend/src/test/java/com/relayops/security/PublishedCustomerStateApiTest.java`
+- 2026-10-27T00:25:00.774Z · changed · `apps/backend/src/test/java/com/relayops/crm/flow/ConsumableFlowServiceTest.java`

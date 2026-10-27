@@ -3,7 +3,7 @@
 // 세션 신원 업무 화면(최소 연결). 시각 디자인은 별도 작업이 정한다. 여기서는 실제 API·역할·상태·실패를 그대로 보인다.
 import { FormEvent, useCallback, useEffect, useState } from "react";
 import {
-  ApiError, Compensation, Lineage, compensationLabel, conditionLabel, crm, CustomerRisk, CustomerState, LoginResult, Me, reasonLabel, RunResult, stageLabel, Task,
+  ApiError, Compensation, Lineage, compensationLabel, conditionLabel, crm, CustomerRisk, CustomerState, LoginResult, Me, reasonLabel, RunResult, stageLabel, stateRunStatusLabel, Task,
   taskLabel, Timeline, timelineLabel, TypeSuggestion,
 } from "@/lib/crm-api";
 
@@ -141,21 +141,7 @@ function CustomerPanel({ canRisk }: { canRisk: boolean }) {
       {error && <p role="alert" className="text-red-700">{error}</p>}
       {state && (
         <div className="grid gap-4 md:grid-cols-2">
-          <article className="space-y-2 rounded bg-slate-50 p-3">
-            <h3 className="font-medium">생애 단계: {state.stage ? stageLabel[state.stage] : "단계 계산 대상 아님"}</h3>
-            <p>{reasonLabel[state.reasonCode] ?? state.reasonCode}</p>
-            <ul className="list-inside list-disc text-slate-700">
-              <li>유효 주문 {state.allowedFacts.orderCount}건, 마지막 구매 {state.allowedFacts.lastPurchaseDate ?? "없음"}
-                {state.allowedFacts.daysSinceLastPurchase !== null && ` (${state.allowedFacts.daysSinceLastPurchase}일 경과)`}</li>
-              <li>개인 주기 {state.allowedFacts.personalCycleDays ?? "-"}일{state.allowedFacts.personalCycleFromStore ? "(상점 주기 사용)" : ""},
-                상점 주기 {state.allowedFacts.storeCycleDays}일({state.cycleSource === "DEFAULT" ? "표본 부족 기본값" : "실제 계산"}),
-                이탈 경계 {state.allowedFacts.churnBoundaryDays}일</li>
-              {state.allowedFacts.returnUntil && <li>복귀 기간 {state.allowedFacts.returnStartDate} ~ {state.allowedFacts.returnUntil}</li>}
-              {state.quarantinedFutureOrderCount > 0 && <li>미래 시각 주문 {state.quarantinedFutureOrderCount}건은 계산에서 뺐어요</li>}
-            </ul>
-            <p className="text-xs text-slate-500">근거 주문 {state.sourceOrders.map((o) => o.orderId).join(", ") || "없음"} ·
-              계산 {state.versions.calcVersion} · 설정 판 {state.versions.settingsVersion} · 기준일 {state.basisDate}</p>
-          </article>
+          <StateCard state={state} />
           {risk && (
             <article className="space-y-2 rounded bg-slate-50 p-3">
               <h3 className="font-medium">관계 위험 점수 {risk.score} (기준 {risk.threshold})</h3>
@@ -480,5 +466,45 @@ function LineagePanel() {
         </ol>
       )}
     </section>
+  );
+}
+
+// 발행된 상태 결과만 보여 준다. 오늘 결과가 없으면 그 사실과 오늘 계산 상태를 먼저 알린다(조회 때 계산하지 않음).
+function StateCard({ state }: { state: CustomerState }) {
+  const { publication, versions, allowedFacts: facts } = state;
+  const today = stateRunStatusLabel[publication.requestedRunStatus] ?? publication.requestedRunStatus;
+  if (publication.status === "NOT_PUBLISHED") {
+    return (
+      <article className="space-y-2 rounded bg-slate-50 p-3">
+        <h3 className="font-medium">아직 발행된 상태 결과가 없어요</h3>
+        <p>{state.requestedBasisDate} 상태 계산: {today}</p>
+      </article>
+    );
+  }
+  return (
+    <article className="space-y-2 rounded bg-slate-50 p-3">
+      {publication.status === "PREVIOUS" &&
+        <p className="text-amber-800">{state.requestedBasisDate} 결과가 아직 없어 {state.basisDate} 결과를 보여 줘요 (오늘 상태 계산: {today})</p>}
+      {publication.status === "NOT_IN_RUN"
+        ? <h3 className="font-medium">{state.basisDate} 상태 계산 뒤에 생긴 고객이라 아직 상태가 없어요</h3>
+        : <>
+          <h3 className="font-medium">생애 단계: {state.stage ? stageLabel[state.stage] : "단계 계산 대상 아님"}</h3>
+          {state.reasonCode && <p>{reasonLabel[state.reasonCode] ?? state.reasonCode}</p>}
+          {facts && <ul className="list-inside list-disc text-slate-700">
+            <li>유효 주문 {facts.orderCount}건, 마지막 구매 {facts.lastPurchaseDate ?? "없음"}
+              {facts.daysSinceLastPurchase !== null && ` (${facts.daysSinceLastPurchase}일 경과)`}</li>
+            <li>개인 주기 {facts.personalCycleDays ?? "-"}일{facts.personalCycleFromStore ? "(상점 주기 사용)" : ""},
+              상점 주기 {facts.storeCycleDays}일({state.cycleSource === "DEFAULT" ? "표본 부족 기본값" : "실제 계산"}),
+              이탈 경계 {facts.churnBoundaryDays}일</li>
+            {facts.returnUntil && <li>복귀 기간 {facts.returnStartDate} ~ {facts.returnUntil}</li>}
+            {(state.quarantinedFutureOrderCount ?? 0) > 0 && <li>미래 시각 주문 {state.quarantinedFutureOrderCount}건은 계산에서 뺐어요</li>}
+          </ul>}
+          <p className="text-xs text-slate-500">근거 주문 {state.sourceOrders.map((o) => o.orderId).join(", ") || "없음"}</p>
+        </>}
+      {versions && <p className="text-xs text-slate-500">
+        기준일 {state.basisDate} · 기준 시각 {state.calculatedAt} · 실행 {versions.stateRunId}
+        ({versions.purpose === "CORRECTION" ? `정정 ${versions.revision}판` : "정기"}) · 계산 {versions.calcVersion ?? "-"} · 설정 판 {versions.settingsVersion}
+      </p>}
+    </article>
   );
 }

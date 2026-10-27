@@ -157,9 +157,9 @@ public class CustomerStateCorrections {
             String reason = state.contactOnly() ? "CONTACT_NOT_IDENTIFIED" : result.reasonCode();
             db.update("""
                     INSERT INTO customer_state_values(organization_id, state_run_id, customer_id, stage, reason_code, order_count, last_purchase_date,
-                        cycle_days, cycle_source) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""", organizationId, runId, customer, stage, reason,
+                        cycle_days, cycle_source, explanation) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?::jsonb)""", organizationId, runId, customer, stage, reason,
                     result.facts().orderCount(), result.facts().lastPurchaseDate() == null ? null : Date.valueOf(result.facts().lastPurchaseDate()),
-                    result.facts().storeCycleDays(), result.storeCycle().source().name());
+                    result.facts().storeCycleDays(), result.storeCycle().source().name(), CustomerStateService.explanation(state));
             hashInput.append(customer).append('|').append(stage).append('|').append(reason).append('|').append(result.facts().orderCount()).append('\n');
             String before = previousStages.get(customer);
             boolean first = previousRun == null || !previousStages.containsKey(customer);

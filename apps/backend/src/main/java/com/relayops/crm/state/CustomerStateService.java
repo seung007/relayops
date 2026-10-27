@@ -1,5 +1,7 @@
 package com.relayops.crm.state;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.relayops.crm.lifecycle.LifecycleCalculator;
 import com.relayops.crm.lifecycle.LifecycleModel;
 import com.relayops.crm.lifecycle.LifecycleModel.CycleSource;
@@ -20,6 +22,7 @@ import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -53,6 +56,54 @@ public class CustomerStateService {
 
     public record State(long customerId, Result result, boolean contactOnly, List<SourceOrder> sourceOrders, int quarantinedFutureOrders,
                         long inputWatermark, Instant calculatedAt) {}
+
+    private static final ObjectMapper JSON = new ObjectMapper();
+
+    /**
+     * 실행이 상태 값과 같은 행(customer_state_values.explanation)에 남기는 판단 근거. 조회 응답의 allowedFacts·sourceOrders와 같은 칸이고
+     * 고객 가치(금액·등급)는 넣지 않는다(부록 B-8 "고객 상태 조회의 발행 결과 읽기").
+     */
+    public static String explanation(State state) {
+        Result result = state.result();
+        LifecycleModel.Facts facts = result.facts();
+        LifecycleModel.ReturnEvent returning = result.activeReturn();
+        Map<String, Object> allowed = new LinkedHashMap<>();
+        allowed.put("orderCount", facts.orderCount());
+        allowed.put("lastPurchaseDate", text(facts.lastPurchaseDate()));
+        allowed.put("daysSinceLastPurchase", facts.daysSinceLastPurchase());
+        allowed.put("personalCycleDays", facts.personalCycleDays());
+        allowed.put("personalCycleFromStore", facts.personalCycleFromStore());
+        allowed.put("storeCycleDays", facts.storeCycleDays());
+        allowed.put("churnBoundaryDays", facts.churnBoundaryDays());
+        allowed.put("newDays", facts.newDays());
+        allowed.put("personalCycleOverChurnBoundary", result.personalCycleOverChurnBoundary());
+        allowed.put("returnStartDate", returning == null ? null : text(returning.returnStartDate()));
+        allowed.put("returnUntil", returning == null ? null : text(returning.returnUntil()));
+        allowed.put("returnCycleDays", returning == null ? null : returning.returnCycleDays());
+        List<Map<String, Object>> sources = new ArrayList<>();
+        for (SourceOrder order : state.sourceOrders()) {
+            Map<String, Object> row = new LinkedHashMap<>();
+            row.put("orderId", Long.toString(order.orderId()));
+            row.put("purchaseDate", text(order.purchaseDate()));
+            row.put("estimated", order.estimated());
+            sources.add(row);
+        }
+        Map<String, Object> explanation = new LinkedHashMap<>();
+        explanation.put("calcVersion", LifecycleModel.CALC_VERSION);
+        explanation.put("storeCycleRevision", result.storeCycle().revision());
+        explanation.put("quarantinedFutureOrderCount", state.quarantinedFutureOrders());
+        explanation.put("allowedFacts", allowed);
+        explanation.put("sourceOrders", sources);
+        try {
+            return JSON.writeValueAsString(explanation);
+        } catch (JsonProcessingException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    private static String text(LocalDate date) {
+        return date == null ? null : date.toString();
+    }
 
     public CompanySettings settings(long organizationId) {
         return db.query("""

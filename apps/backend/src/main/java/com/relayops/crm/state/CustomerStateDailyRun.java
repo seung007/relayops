@@ -65,13 +65,14 @@ public class CustomerStateDailyRun implements DailyCustomerRuns.Job {
         String reason = state.contactOnly() ? "CONTACT_NOT_IDENTIFIED" : result.reasonCode();
         // 실패 뒤 재개는 마지막 checkpoint 다음부터라 같은 고객을 다시 계산할 수 있다 → 덮어써서 같은 결과
         db.update("""
-                INSERT INTO customer_state_values(organization_id, state_run_id, customer_id, stage, reason_code, order_count, last_purchase_date, cycle_days, cycle_source)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                INSERT INTO customer_state_values(organization_id, state_run_id, customer_id, stage, reason_code, order_count, last_purchase_date, cycle_days,
+                    cycle_source, explanation)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?::jsonb)
                 ON CONFLICT (organization_id, state_run_id, customer_id) DO UPDATE SET stage = EXCLUDED.stage, reason_code = EXCLUDED.reason_code,
                     order_count = EXCLUDED.order_count, last_purchase_date = EXCLUDED.last_purchase_date, cycle_days = EXCLUDED.cycle_days,
-                    cycle_source = EXCLUDED.cycle_source""", organizationId, runId, customerId, stage, reason, result.facts().orderCount(),
-                result.facts().lastPurchaseDate() == null ? null : Date.valueOf(result.facts().lastPurchaseDate()), result.facts().storeCycleDays(),
-                result.storeCycle().source().name());
+                    cycle_source = EXCLUDED.cycle_source, explanation = EXCLUDED.explanation""", organizationId, runId, customerId, stage, reason,
+                result.facts().orderCount(), result.facts().lastPurchaseDate() == null ? null : Date.valueOf(result.facts().lastPurchaseDate()),
+                result.facts().storeCycleDays(), result.storeCycle().source().name(), CustomerStateService.explanation(state));
         Long previousRun = db.queryForList("SELECT state_run_id FROM crm_state_active_runs WHERE organization_id = ? AND basis_date = ?", Long.class,
                 organizationId, Date.valueOf(basis.minusDays(1))).stream().findFirst().orElse(null);
         List<String> before = previousRun == null ? List.of() : db.queryForList(

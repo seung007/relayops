@@ -145,6 +145,23 @@ class ConsumableFlowServiceTest {
         assertThat(attempts(c)).as("2단계는 보내지 않음").hasSize(1);
     }
 
+    /** 발송 직전 최신 수신 동의 검사(부록 B-8 "고객 상태 조회의 발행 결과 읽기"의 흐름 경계): 진입 뒤 철회하면 다음 단계를 보내지 않음. */
+    @Test
+    void aConsentWithdrawalAfterEntryStopsTheNextStepBeforeSending() {
+        long p = product(30);
+        long c = customerInGroup("TREATMENT", p)[0];
+        flows.evaluate(org, c, STEP1.plus(Duration.ofHours(1)));
+        assertThat(attempts(c)).extracting(a -> a.get("status")).containsExactly("ACCEPTED");
+        db.update("""
+                INSERT INTO crm_consent_events(organization_id, customer_id, channel, purpose, status, source, source_event_id, source_occurred_at, evidence_ref, is_fake)
+                VALUES (?, ?, 'EMAIL', 'ADVERTISING', 'REVOKED', 'FAKE_SHOP', ?, ?, 'fake-evidence', TRUE)""", org, c, "revoke-" + c,
+                Timestamp.from(at(BASE.plusDays(29), 9, 0)));
+        flows.evaluate(org, c, STEP2.plus(Duration.ofHours(1)));
+        assertThat(enrollment(c).get("status")).isEqualTo("STOPPED");
+        assertThat(enrollment(c).get("stop_reason")).isEqualTo("CONSENT");
+        assertThat(attempts(c)).as("2단계는 보내지 않음").hasSize(1);
+    }
+
     @Test
     void controlCustomersAreEnrolledAndMeasuredWithoutMessages() {
         long p = product(30);

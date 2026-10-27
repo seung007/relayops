@@ -19,6 +19,7 @@ import java.time.ZoneId;
 import java.time.ZonedDateTime;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 import static com.relayops.security.F0Flows.*;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -26,6 +27,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 /**
  * 고객 상태 조회(설계서 부록 B-8 "고객 상태 조회 첫 구현", 야간 위임 P1). f0 + crm 설정으로 띄워 서버 세션 신원으로 부른다.
  * 확인: 역할(PLANNER 403), 범위(다른 회사 404, AGENT 근거 고객만), 유효 주문(취소·환불 제외, 미래 주문 격리), 과거 기준일 재현, 칸 투영.
+ * 상태는 발행된 활성 결과만 읽으므로(부록 B-8 "고객 상태 조회의 발행 결과 읽기") 값을 보는 시험은 먼저 오늘 정기 상태 실행이나 정정 실행으로 발행한다.
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @ActiveProfiles({F0Profile.NAME, "crm"})
@@ -47,6 +49,16 @@ class CustomerStateApiTest {
         orgA = Long.parseLong(organizationId(db, F0SyntheticSeed.ORGANIZATION_A));
         orgB = Long.parseLong(organizationId(db, F0SyntheticSeed.ORGANIZATION_B));
         today = LocalDate.now(SEOUL);
+        clearDailyRuns(db);
+    }
+
+    /** 오늘 정기 상태 실행(운영 관리자, 회사 A). 조회가 읽을 활성 결과를 만든다. */
+    void publish() {
+        HttpProbe http = new HttpProbe(port);
+        String token = signedIn(http, ADMIN);
+        HttpProbe.Reply run = http.post("/api/console/crm/state-runs", Map.of(), CSRF_HEADER, token);
+        assertThat(run.status()).as(run.body()).isEqualTo(200);
+        assertThat(run.json().get("status").asText()).isEqualTo("SUCCEEDED");
     }
 
     long customer(long organizationId, String key) {
@@ -88,6 +100,7 @@ class CustomerStateApiTest {
         long returned = order(orgA, c, daysAgo(3), "PAID");
         db.update("INSERT INTO order_returns(order_id, organization_id, received_at, refunded_at) VALUES (?, ?, now(), now())", returned, orgA);
         order(orgA, c, ZonedDateTime.now(SEOUL).plusDays(2), "PAID");
+        publish();
 
         HttpProbe.Reply reply = state(as(OWNER, orgA), c, "");
         assertThat(reply.status()).as(reply.body()).isEqualTo(200);
@@ -109,10 +122,17 @@ class CustomerStateApiTest {
                 .containsExactly(Long.toString(first), Long.toString(second)).doesNotContain(Long.toString(canceled));
         assertThat(body.get("versions").get("calcVersion").asText()).isNotBlank();
         assertThat(body.get("versions").get("inputWatermark").isTextual()).isTrue();
+        // 읽은 결과: 오늘 정기 실행(revision 0)의 발행 결과
+        assertThat(body.get("basisDate").asText()).isEqualTo(today.toString());
+        assertThat(body.get("versions").get("purpose").asText()).isEqualTo("SCHEDULED");
+        assertThat(body.get("versions").get("revision").asInt()).isZero();
+        assertThat(body.get("publication").get("status").asText()).isEqualTo("CURRENT");
+        assertThat(body.get("publication").get("requestedRunStatus").asText()).isEqualTo("SUCCEEDED");
+        assertThat(body.get("publication").get("resultHash").asText()).hasSize(64);
         assertThat(reply.body()).doesNotContainIgnoringCase("amount").doesNotContainIgnoringCase("lifetime")
                 .doesNotContainIgnoringCase("vip").doesNotContainIgnoringCase("grade").doesNotContain("10000");
 
-        // 상점 주기 행이 기준일과 복귀 판정 구매일에 저장됨(revision 0, 활성 1개)
+        // 상점 주기 행은 정기 실행이 기준일에 저장함(revision 0, 활성 1개)
         assertThat(db.queryForObject("SELECT count(*) FROM crm_store_cycle_daily WHERE organization_id=? AND cycle_date=? AND is_active",
                 Integer.class, orgA, today)).isEqualTo(1);
     }
@@ -122,10 +142,24 @@ class CustomerStateApiTest {
         long c = customer(orgA, "past");
         order(orgA, c, daysAgo(100), "PAID");
         order(orgA, c, daysAgo(30), "PAID");
+        publish();
+        JsonNode before = state(as(MARKETER, orgA), c, "?basisDate=" + today.minusDays(31)).json();
+        assertThat(before.get("publication").get("status").asText()).as("그 날짜 이하 발행 결과 없음, 조회 때 계산하지 않음").isEqualTo("NOT_PUBLISHED");
+        assertThat(before.get("stage").isNull()).isTrue();
+
+        // 과거 날짜는 정정 실행이 발행해야 읽힘(32일 범위라 운영 관리자 확인)
+        HttpProbe admin = new HttpProbe(port);
+        String token = signedIn(admin, ADMIN);
+        HttpProbe.Reply correction = admin.post("/api/console/crm/state-corrections",
+                Map.of("fromDate", today.minusDays(31).toString(), "reason", "과거 기준일 재현", "confirmLongRange", true), CSRF_HEADER, token);
+        assertThat(correction.json().get("status").asText()).as(correction.body()).isEqualTo("SUCCEEDED");
         JsonNode past = state(as(MARKETER, orgA), c, "?basisDate=" + today.minusDays(31)).json();
         assertThat(past.get("stage").asText()).as("31일 전에는 1회 고객, 경과 69 ≤ max(90, 60)").isEqualTo("NEW");
         assertThat(past.get("allowedFacts").get("orderCount").asInt()).isEqualTo(1);
         assertThat(past.get("sourceOrders")).hasSize(1);
+        assertThat(past.get("versions").get("purpose").asText()).isEqualTo("CORRECTION");
+        assertThat(past.get("publication").get("status").asText()).isEqualTo("CURRENT");
+        assertThat(past.get("publication").get("requestedRunStatus").asText()).as("그 날짜 정기 실행은 없음").isEqualTo("NOT_STARTED");
 
         HttpProbe.Reply future = state(as(MARKETER, orgA), c, "?basisDate=" + today.plusDays(1));
         assertThat(future.status()).isEqualTo(422);
@@ -215,11 +249,12 @@ class CustomerStateApiTest {
                 INSERT INTO source_customer_records(organization_id, source_system, source_customer_id, record_kind, hash_key_version, ingestion_run_id)
                 VALUES (?, 'INTERACTION', ?, 'CONTACT', 'v1', ?) RETURNING id""", Long.class, orgA, "contact-" + c, run);
         db.update("INSERT INTO identity_links(organization_id, record_id, customer_id, link_rule) VALUES (?, ?, ?, 'NEW_PROFILE')", orgA, record, c);
+        long member = customer(orgA, "member-no-order");
+        publish();
         JsonNode body = state(as(OWNER, orgA), c, "").json();
         assertThat(body.get("stage").isNull()).isTrue();
         assertThat(body.get("reasonCode").asText()).isEqualTo("CONTACT_NOT_IDENTIFIED");
 
-        long member = customer(orgA, "member-no-order");
         assertThat(state(as(OWNER, orgA), member, "").json().get("stage").asText()).isEqualTo("SIGNED_UP_ONLY");
     }
 
