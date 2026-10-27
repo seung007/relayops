@@ -78,7 +78,7 @@ Settings → Environments에 `production` 환경을 만들고 필요하면 승�
 |---|---|
 | 릴리스(Actions) | Actions → Release → Run workflow → 커밋 SHA 40자리, deploy 체크 여부. 자동 배포는 없다 |
 | 수동(서버) | 릴리스 산출물 `release.json`을 `~/relayops/releases/<SHA>.json`에 두고 `./deploy.sh releases/<SHA>.json`. 먼저 `read:packages` 권한 토큰으로 `docker login ghcr.io`, 끝나면 `docker logout ghcr.io` |
-| 릴리스 문턱 | 지정 SHA에서 실제로 돈 CI 워크플로(`ci.yml`) 실행 중 가장 최근에 끝난 것의 마지막 시도에서 필수 작업 6개(이름은 `ci.yml` 작업 이름과 같아야 함)가 각각 하나씩 끝남·성공이어야 한다. 건너뜀은 성공이 아니고, 릴리스 워크플로 자신의 검사나 다른 SHA의 실행은 근거로 쓰지 않는다(`deploy/release-ci-gate.sh`, 시험 `deploy/tests/release-ci-gate-test.sh`는 CI 배포 구성 검사에서 돈다) |
+| 릴리스 문턱 | 지정 SHA에서 실제로 돈 CI 워크플로(`ci.yml`) 실행 중 가장 최근 것(id가 가장 큰 것, 끝났는지와 상관없이)의 마지막 시도만 본다. 그 실행이 대기·진행 중(재실행 포함)이거나 실패·취소로 끝났으면 거절하고, 예전에 성공한 실행이 있어도 통과시키지 않는다. 끝남·성공이면 그 시도에서 필수 작업 6개(이름은 `ci.yml` 작업 이름과 같아야 함)가 각각 하나씩 끝남·성공이어야 한다. 건너뜀은 성공이 아니고, 릴리스 워크플로 자신의 검사나 다른 SHA의 실행은 근거로 쓰지 않는다(`deploy/release-ci-gate.sh`, 시험 `deploy/tests/release-ci-gate-test.sh`는 CI 배포 구성 검사에서 돈다) |
 
 `deploy.sh` 순서(시험: `deploy/tests/deploy-scenarios.sh`, 격리된 로컬 Docker):
 
