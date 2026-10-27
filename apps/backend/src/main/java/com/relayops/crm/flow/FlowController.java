@@ -69,10 +69,12 @@ class FlowController {
     private final ConsumableFlowService flows;
     private final FlowResults results;
     private final CustomerStateDailyRun stateRun;
+    private final com.relayops.crm.jobs.BusinessClock clock;
 
     FlowController(StaffSessions sessions, JdbcTemplate db, CustomerStateService states, ConsumableFlowService flows, FlowResults results,
-                   CustomerStateDailyRun stateRun) {
+                   CustomerStateDailyRun stateRun, com.relayops.crm.jobs.BusinessClock clock) {
         this.stateRun = stateRun;
+        this.clock = clock;
         this.sessions = sessions;
         this.db = db;
         this.states = states;
@@ -133,12 +135,14 @@ class FlowController {
             return error(request, HttpStatus.UNPROCESSABLE_ENTITY, "REASON_REQUIRED", "사유가 필요합니다.");
         }
         boolean enable = "enable".equals(action);
+        // 켠 시각은 업무 시각(운영은 실제 시각, 합성 환경만 기동 설정의 차이). 이 시각 전에 지난 대상은 보내지 않는다(부록 B-6).
+        java.time.Instant activated = clock.now();
         db.update("""
-                INSERT INTO crm_flows(organization_id, flow_key, enabled, activated_at) VALUES (?, ?, ?, CASE WHEN ? THEN now() END)
+                INSERT INTO crm_flows(organization_id, flow_key, enabled, activated_at) VALUES (?, ?, ?, CASE WHEN ? THEN ?::timestamptz END)
                 ON CONFLICT (organization_id, flow_key) DO UPDATE SET enabled = EXCLUDED.enabled,
-                    activated_at = CASE WHEN EXCLUDED.enabled AND NOT crm_flows.enabled THEN now() ELSE crm_flows.activated_at END,
+                    activated_at = CASE WHEN EXCLUDED.enabled AND NOT crm_flows.enabled THEN ?::timestamptz ELSE crm_flows.activated_at END,
                     row_version = crm_flows.row_version + 1, updated_at = now()""",
-                staff.organizationId(), ConsumableFlowService.FLOW, enable, enable);
+                staff.organizationId(), ConsumableFlowService.FLOW, enable, enable, java.sql.Timestamp.from(activated), java.sql.Timestamp.from(activated));
         audit(staff, "FLOW", staff.organizationId(), enable ? "FLOW_ENABLED" : "FLOW_DISABLED", body.get("reason").asText().trim());
         return ResponseEntity.ok(db.queryForMap("SELECT flow_key, enabled, activated_at, control_percent, emergency_paused, row_version FROM crm_flows WHERE organization_id = ? AND flow_key = ?",
                 staff.organizationId(), ConsumableFlowService.FLOW));
@@ -154,7 +158,7 @@ class FlowController {
         if (!stateRun.succeeded(staff.organizationId(), stateRun.today(staff.organizationId()))) {
             return error(request, HttpStatus.CONFLICT, "STATE_RUN_NOT_READY", "오늘 고객 상태 계산이 끝난 뒤에 흐름을 평가할 수 있습니다.");
         }
-        ConsumableFlowService.Evaluation result = flows.evaluate(staff.organizationId(), customer, Instant.now());
+        ConsumableFlowService.Evaluation result = flows.evaluate(staff.organizationId(), customer, clock.now());
         Map<String, Object> view = new LinkedHashMap<>();
         view.put("flowStatus", result.flowStatus());
         view.put("enrolledIds", result.enrolled().stream().map(String::valueOf).toList());
@@ -173,7 +177,7 @@ class FlowController {
     ResponseEntity<?> results(HttpServletRequest request) {
         Staff staff = staff(request, RESULTS);
         if (staff.denied() != null) return staff.denied();
-        return ResponseEntity.ok(results.results(staff.organizationId(), Instant.now()));
+        return ResponseEntity.ok(results.results(staff.organizationId(), clock.now()));
     }
 
     private void audit(Staff staff, String aggregate, long id, String event, String reason) {

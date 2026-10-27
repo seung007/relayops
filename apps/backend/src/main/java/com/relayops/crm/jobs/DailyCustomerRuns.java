@@ -35,10 +35,11 @@ public class DailyCustomerRuns {
     private final JdbcTemplate db;
     private final TransactionTemplate transaction;
     private final CustomerStateService states;
-    private final Clock clock = Clock.systemUTC();
+    private final Clock clock;
 
-    DailyCustomerRuns(JdbcTemplate db, TransactionTemplate transaction, CustomerStateService states) {
+    DailyCustomerRuns(JdbcTemplate db, TransactionTemplate transaction, CustomerStateService states, BusinessClock clock) {
         this.db = db;
+        this.clock = clock.clock();
         this.transaction = transaction;
         this.states = states;
     }

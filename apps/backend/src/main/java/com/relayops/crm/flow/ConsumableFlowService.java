@@ -44,7 +44,11 @@ public class ConsumableFlowService {
     static final Duration AD_CAP_WINDOW = Duration.ofHours(168);
     static final int AD_CAP = 2;
     private static final int CUSTOMER_GATE_LOCK = 0x5241_0101;
-    private static final List<String> TERMINAL = List.of("ACCEPTED", "SKIPPED", "EXPIRED");
+    // FAILED는 재시도가 끝났거나 명확한 거절이라 더 보내지 않는다(재시도 대기는 SCHEDULED). UNKNOWN은 조회로 확정할 때까지 진입을 열어 둔다.
+    private static final List<String> TERMINAL = List.of("ACCEPTED", "SKIPPED", "EXPIRED", "FAILED");
+    /** 부록 B-9: 재시도 가능한 응답만 최대 3회, 1분·5분·15분에 ±20% 분산, Retry-After가 더 길면 그 값. */
+    static final List<Duration> RETRY_DELAYS = List.of(Duration.ofMinutes(1), Duration.ofMinutes(5), Duration.ofMinutes(15));
+    static final double RETRY_JITTER = 0.2;
 
     private final JdbcTemplate db;
     private final TransactionTemplate transaction;
@@ -52,10 +56,15 @@ public class ConsumableFlowService {
     private final CustomerRiskService risks;
     private final RecoveryMessages consents;
     private final AbExperiments experiments;
+    private final FakeMessageChannel channel;
+    private final int perCompanyPerMinute;
 
     public ConsumableFlowService(JdbcTemplate db, TransactionTemplate transaction, CustomerStateService states, CustomerRiskService risks,
-                                 RecoveryMessages consents, AbExperiments experiments) {
+                                 RecoveryMessages consents, AbExperiments experiments, FakeMessageChannel channel,
+                                 @org.springframework.beans.factory.annotation.Value("${relayops.crm.flow-dispatch.per-company-per-minute:60}") int perCompanyPerMinute) {
         this.db = db;
+        this.channel = channel;
+        this.perCompanyPerMinute = perCompanyPerMinute;
         this.experiments = experiments;
         this.transaction = transaction;
         this.states = states;
@@ -452,7 +461,7 @@ public class ConsumableFlowService {
                 WHERE organization_id = ? AND id = ? AND status = 'ACTIVE'""", reason, organizationId, id);
         db.update("""
                 UPDATE crm_message_attempts SET status = 'SKIPPED', reason = ?, row_version = row_version + 1, updated_at = now()
-                WHERE organization_id = ? AND enrollment_id = ? AND status IN ('SCHEDULED', 'FAILED')""", "ENROLLMENT_STOPPED_" + reason, organizationId, id);
+                WHERE organization_id = ? AND enrollment_id = ? AND status = 'SCHEDULED'""", "ENROLLMENT_STOPPED_" + reason, organizationId, id);
     }
 
     private void complete(long organizationId, long id) {
@@ -483,9 +492,13 @@ public class ConsumableFlowService {
                     scheduled_at, expires_at, purpose)
                 VALUES (?, ?, ?, ?, 'FAKE_EMAIL', ?, ?, 'SCHEDULED', ?, ?, 'ADVERTISING') ON CONFLICT (organization_id, idempotency_key) DO NOTHING""",
                 organizationId, customerId, enrollmentId, step, key, template, Timestamp.from(stepAt), Timestamp.from(expires));
-        String current = db.queryForObject("SELECT status FROM crm_message_attempts WHERE organization_id = ? AND idempotency_key = ? FOR UPDATE",
-                String.class, organizationId, key);
-        if (!"SCHEDULED".equals(current) && !"FAILED".equals(current)) return;
+        Map<String, Object> current = db.queryForMap("""
+                SELECT status, attempts, scheduled_at FROM crm_message_attempts WHERE organization_id = ? AND idempotency_key = ? FOR UPDATE""",
+                organizationId, key);
+        if (!"SCHEDULED".equals(current.get("status"))) return;
+        int calls = ((Number) current.get("attempts")).intValue();
+        // 재시도 대기: 정한 시각 전에는 보내지 않는다(그 사이 동의·구매·기한 검사는 advance가 매번 다시 한다)
+        if (calls > 0 && now.isBefore(((Timestamp) current.get("scheduled_at")).toInstant())) return;
         Instant allowed = RecoveryMessages.firstAllowed(now.isAfter(stepAt) ? now : stepAt, zone);
         if (!now.isBefore(expires) || !allowed.isBefore(expires)) {
             finish(organizationId, key, "EXPIRED", "STEP_VALIDITY_PASSED", now);
@@ -504,12 +517,122 @@ public class ConsumableFlowService {
                     Timestamp.from(allowed), template, organizationId, key);
             return;
         }
-        String fake = db.queryForList("SELECT outcome FROM crm_fake_channel_outcomes WHERE organization_id = ? AND customer_id = ?", String.class,
-                organizationId, customerId).stream().findFirst().orElse("ACCEPTED");
+        // 회사 발송 한도(부록 B-9, 기본 분당 60건): 넘으면 보내지 않고 예약으로 두어 발송 스캔이 다음에 보낸다
+        if (channel.callsBetween(organizationId, now.minus(Duration.ofMinutes(1)), now) >= perCompanyPerMinute) return;
+        FakeMessageChannel.Response response = channel.send(organizationId, customerId, key, now);
+        int made = calls + 1;
+        switch (response.kind()) {
+            case ACCEPTED -> db.update("""
+                    UPDATE crm_message_attempts SET status = 'ACCEPTED', reason = NULL, template_key = ?, attempted_at = ?, attempts = ?, rendered_preview = ?,
+                        provider_request_id = ?, last_response = ?, row_version = row_version + 1, updated_at = now()
+                    WHERE organization_id = ? AND idempotency_key = ?""",
+                    template, Timestamp.from(now), made, preview(template), response.providerRequestId(), response.code(), organizationId, key);
+            // 접수했는지 모름: 다시 보내지 않고 같은 키 조회(reconcileUnknown)로만 확정한다
+            case NO_RESPONSE -> db.update("""
+                    UPDATE crm_message_attempts SET status = 'UNKNOWN', reason = ?, template_key = ?, attempted_at = ?, attempts = ?, rendered_preview = ?,
+                        last_response = ?, row_version = row_version + 1, updated_at = now() WHERE organization_id = ? AND idempotency_key = ?""",
+                    response.code(), template, Timestamp.from(now), made, preview(template), response.code(), organizationId, key);
+            case REJECTED -> db.update("""
+                    UPDATE crm_message_attempts SET status = 'FAILED', reason = 'PROVIDER_REJECTED', template_key = ?, attempted_at = ?, attempts = ?,
+                        last_response = ?, row_version = row_version + 1, updated_at = now() WHERE organization_id = ? AND idempotency_key = ?""",
+                    template, Timestamp.from(now), made, response.code(), organizationId, key);
+            case RETRYABLE, RATE_LIMITED -> retryOrFail(organizationId, key, template, made, now, response.retryAfter(), response.code());
+        }
+    }
+
+    /** 명확한 미접수·429 뒤: 재시도가 남았으면 다음 시각에 예약, 3회를 다 썼으면 FAILED. */
+    private void retryOrFail(long organizationId, String key, String template, int made, Instant now, Duration retryAfter, String code) {
+        if (made > RETRY_DELAYS.size()) {
+            db.update("""
+                    UPDATE crm_message_attempts SET status = 'FAILED', reason = 'RETRY_EXHAUSTED', template_key = ?, attempted_at = ?, attempts = ?,
+                        last_response = ?, row_version = row_version + 1, updated_at = now() WHERE organization_id = ? AND idempotency_key = ?""",
+                    template, Timestamp.from(now), made, code, organizationId, key);
+            return;
+        }
         db.update("""
-                UPDATE crm_message_attempts SET status = ?, reason = ?, template_key = ?, attempted_at = ?, attempts = attempts + 1,
-                    rendered_preview = ?, row_version = row_version + 1, updated_at = now() WHERE organization_id = ? AND idempotency_key = ?""",
-                fake, "FAILED".equals(fake) ? "FAKE_CHANNEL_FAILED" : null, template, Timestamp.from(now), preview(template), organizationId, key);
+                UPDATE crm_message_attempts SET status = 'SCHEDULED', reason = NULL, template_key = ?, attempted_at = ?, attempts = ?, scheduled_at = ?,
+                    last_response = ?, row_version = row_version + 1, updated_at = now() WHERE organization_id = ? AND idempotency_key = ?""",
+                template, Timestamp.from(now), made, Timestamp.from(nextRetry(key, made, now, retryAfter)), code, organizationId, key);
+    }
+
+    /**
+     * retry번째 재시도 시각(1부터). 분산은 키·차례로 정한 값이라 다시 계산해도 같다(시험·대사에서 재현 가능).
+     * Retry-After가 분산한 지연보다 길면 Retry-After를 따른다.
+     */
+    static Instant nextRetry(String key, int retry, Instant now, Duration retryAfter) {
+        Duration base = RETRY_DELAYS.get(retry - 1);
+        double unit;
+        try {
+            byte[] digest = MessageDigest.getInstance("SHA-256").digest((key + ":retry:" + retry).getBytes(StandardCharsets.UTF_8));
+            unit = (ByteBuffer.wrap(digest, 0, 8).getLong() >>> 11) / (double) (1L << 53);
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
+        }
+        Duration delay = Duration.ofMillis(Math.round(base.toMillis() * (1 - RETRY_JITTER + 2 * RETRY_JITTER * unit)));
+        if (retryAfter != null && retryAfter.compareTo(delay) > 0) delay = retryAfter;
+        return now.plus(delay);
+    }
+
+    /**
+     * 결과 미상(UNKNOWN) 대사(부록 B-9 6번): 같은 키로 FAKE 대행사에 조회해 접수했으면 ACCEPTED, 접수하지 않았음이 확인되면 명확한 미접수로 보고
+     * 재시도 규칙을 따른다. 조회 없이 다시 보내거나 성공으로 바꾸지 않는다. 고객 게이트를 잡고 한 건씩 처리한다.
+     */
+    public int reconcileUnknown(long organizationId, Instant now, int limit) {
+        List<Map<String, Object>> unknown = db.queryForList("""
+                SELECT customer_id, idempotency_key FROM crm_message_attempts
+                WHERE organization_id = ? AND status = 'UNKNOWN' AND enrollment_id IS NOT NULL ORDER BY attempted_at, id LIMIT ?""", organizationId, limit);
+        int done = 0;
+        for (Map<String, Object> row : unknown) {
+            long customerId = ((Number) row.get("customer_id")).longValue();
+            String key = (String) row.get("idempotency_key");
+            Boolean changed = transaction.execute(status -> {
+                db.queryForList("SELECT pg_advisory_xact_lock(?, ?)", CUSTOMER_GATE_LOCK, (int) (customerId ^ (customerId >>> 32)));
+                Map<String, Object> current = db.queryForMap("SELECT status, attempts, template_key FROM crm_message_attempts WHERE organization_id = ? AND idempotency_key = ? FOR UPDATE",
+                        organizationId, key);
+                if (!"UNKNOWN".equals(current.get("status"))) return false;
+                Optional<String> accepted = channel.lookup(organizationId, key);
+                if (accepted.isPresent()) {
+                    db.update("""
+                            UPDATE crm_message_attempts SET status = 'ACCEPTED', reason = NULL, provider_request_id = ?, last_response = 'RECONCILED_ACCEPTED',
+                                row_version = row_version + 1, updated_at = now() WHERE organization_id = ? AND idempotency_key = ?""", accepted.get(), organizationId, key);
+                } else {
+                    retryOrFail(organizationId, key, (String) current.get("template_key"), ((Number) current.get("attempts")).intValue(), now, null,
+                            "RECONCILED_NOT_ACCEPTED");
+                }
+                return true;
+            });
+            if (Boolean.TRUE.equals(changed)) done++;
+        }
+        return done;
+    }
+
+    /**
+     * 발송 스캔(부록 B-9 "발송 스캔은 1초마다 최대 100건"): 예약 시각이 된 흐름 메시지의 진입을 하나씩 다시 진행한다. 진입마다 고객 게이트를 잡고
+     * 동의·구매·주의·긴급 멈춤·기한·상한을 지금 다시 검사한 뒤에만 보낸다(advance와 같은 길). worker/workers로 진입을 나눠 여러 일꾼이 겹치지 않게 한다.
+     */
+    public int dispatchDue(long organizationId, Instant now, int limit, int worker, int workers) {
+        List<Map<String, Object>> due = db.queryForList("""
+                SELECT enrollment_id, customer_id FROM crm_message_attempts
+                WHERE organization_id = ? AND status = 'SCHEDULED' AND scheduled_at <= ? AND enrollment_id IS NOT NULL AND enrollment_id % ? = ?
+                GROUP BY enrollment_id, customer_id ORDER BY min(scheduled_at), enrollment_id LIMIT ?""",
+                organizationId, Timestamp.from(now), workers, worker, limit);
+        for (Map<String, Object> row : due) {
+            advanceEnrollment(organizationId, ((Number) row.get("customer_id")).longValue(), ((Number) row.get("enrollment_id")).longValue(), now);
+        }
+        return due.size();
+    }
+
+    /** 진입 하나를 지금 시각으로 다시 진행(새 진입을 고르지 않는다). */
+    public void advanceEnrollment(long organizationId, long customerId, long enrollmentId, Instant now) {
+        transaction.executeWithoutResult(status -> {
+            db.queryForList("SELECT pg_advisory_xact_lock(?, ?)", CUSTOMER_GATE_LOCK, (int) (customerId ^ (customerId >>> 32)));
+            ZoneId zone = states.settings(organizationId).zone();
+            for (Map<String, Object> enrollment : db.queryForList("""
+                    SELECT * FROM crm_flow_enrollments WHERE organization_id = ? AND customer_id = ? AND id = ? AND status = 'ACTIVE'""",
+                    organizationId, customerId, enrollmentId)) {
+                advance(organizationId, customerId, enrollment, validLines(organizationId, customerId, now), flow(organizationId).orElse(null), zone, now);
+            }
+        });
     }
 
     static String preview(String template) {

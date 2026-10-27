@@ -55,9 +55,9 @@ public class CustomerStateService {
 
     private record SharedDates(String key, Map<Long, TreeSet<LocalDate>> dates) {}
 
-    public CustomerStateService(JdbcTemplate db) {
+    public CustomerStateService(JdbcTemplate db, com.relayops.crm.jobs.BusinessClock clock) {
         this.db = db;
-        this.clock = Clock.systemUTC();
+        this.clock = clock.clock();
     }
 
     public record CompanySettings(Settings settings, ZoneId zone) {}

@@ -3,6 +3,7 @@ package com.relayops.crm.flow;
 import com.relayops.crm.jobs.DailyCustomerRuns;
 import com.relayops.crm.state.CrmProfile;
 import com.relayops.crm.state.CustomerStateDailyRun;
+import com.relayops.crm.jobs.BusinessClock;
 import org.springframework.context.annotation.Profile;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
@@ -25,10 +26,12 @@ class FlowEvaluationRuns implements DailyCustomerRuns.Job {
     private final AbExperiments experiments;
     private final CycleProposals cycleProposals;
     private final FlowOutcomes outcomes;
+    private final BusinessClock clock;
 
     FlowEvaluationRuns(JdbcTemplate db, ConsumableFlowService flows, CustomerStateDailyRun stateRun, AbExperiments experiments,
-                       CycleProposals cycleProposals, FlowOutcomes outcomes) {
+                       CycleProposals cycleProposals, FlowOutcomes outcomes, BusinessClock clock) {
         this.db = db;
+        this.clock = clock;
         this.outcomes = outcomes;
         this.cycleProposals = cycleProposals;
         this.experiments = experiments;
@@ -62,7 +65,7 @@ class FlowEvaluationRuns implements DailyCustomerRuns.Job {
 
     @Override
     public void evaluate(long organizationId, long customerId, long actorUserId) {
-        flows.evaluate(organizationId, customerId, Instant.now());
+        flows.evaluate(organizationId, customerId, clock.now());
     }
 
     /**
@@ -76,7 +79,7 @@ class FlowEvaluationRuns implements DailyCustomerRuns.Job {
                 SELECT as_of_at, input_watermark, input_event_seq FROM job_runs WHERE organization_id = ? AND id = ?""",
                 (rs, n) -> new ConsumableFlowService.Selection("JOB_RUN", jobRunId, basis, rs.getTimestamp("as_of_at").toInstant(),
                         rs.getLong("input_watermark"), (Long) rs.getObject("input_event_seq", Long.class)), organizationId, jobRunId);
-        flows.evaluate(organizationId, customerId, Instant.now(), selection);
+        flows.evaluate(organizationId, customerId, clock.now(), selection);
     }
 
     /**
@@ -86,7 +89,7 @@ class FlowEvaluationRuns implements DailyCustomerRuns.Job {
      */
     @Override
     public void publish(long organizationId, long jobRunId, LocalDate basis) {
-        Instant now = Instant.now();
+        Instant now = clock.now();
         outcomes.judgeClosed(organizationId, now);
         experiments.decideRunning(organizationId, jobRunId, now);
         cycleProposals.computeAll(organizationId, now);
