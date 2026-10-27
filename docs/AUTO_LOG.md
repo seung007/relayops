@@ -178,3 +178,7 @@
 - 2026-10-27T07:45:45.325Z · changed · `docs/design/RelayOps_설계서.md`
 - 2026-10-27T10:58:45.953Z · changed · `tools/perf-s6/d8.sh`
 - 2026-10-27T11:25:17.485Z · changed · `tools/perf-s6/d2.mjs`
+- 2026-10-27T11:44:18.522Z · changed · `tools/perf-s6/d4.sh`
+- 2026-10-27T11:45:04.032Z · changed · `tools/perf-s6/d5.sh`
+- 2026-10-27T11:45:52.346Z · changed · `tools/perf-s6/d7.py`
+- 2026-10-27T11:47:02.226Z · changed · `tools/perf-s6/d6.sh`

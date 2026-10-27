@@ -85,7 +85,7 @@ def reference(customer):
     return classify(v, d, s_at(d), events), events, v
 
 published = {int(r["customer_id"]): r["stage"] for r in rows(f"SELECT customer_id, stage FROM customer_state_values WHERE state_run_id = {run['id']}")}
-targets = [int(r["id"]) for r in rows(f"SELECT id FROM customers WHERE organization_id = {org} AND external_key LIKE 's6-%'")]
+targets = [int(r["id"]) for r in rows(f"SELECT id FROM customers WHERE organization_id = {org} AND external_key LIKE 's6%'")]
 
 stats = defaultdict(int); stats["mismatches"] = 0; mismatches = []
 for c in targets:
