@@ -2,6 +2,11 @@
 // 기존 콘솔(lib/api.ts)은 머리글 방식이라 섞지 않는다. 서버가 f0 + crm 설정일 때만 동작하고, 권한 판단은 모두 Java가 한다.
 
 // status: HTTP 상태(서버에 닿지 못하면 0). kind는 화면이 서버 꺼짐·권한 없음·연결 전·아직 없음을 구분하려고 붙인다.
+import type {
+  ActionView, CaseStatus, ConversationDetail, CustomerProfile, CustomerSearchItem, ProposalView, VocObservation, VocObservationPage,
+} from "@/lib/contracts";
+import type { ConversationSummaryView } from "@/lib/session-types";
+
 export type ApiError = { code: string; message: string; requestId?: string; status?: number };
 export type FailureKind = "SERVER_DOWN" | "SIGNED_OUT" | "FORBIDDEN" | "NOT_CONNECTED" | "NOT_FOUND" | "CONFLICT" | "INVALID" | "ABORTED" | "OTHER";
 
@@ -53,14 +58,14 @@ export const stateRunStatusLabel: Record<string, string> = {
 
 export type CustomerRisk = {
   customerId: string; basisDate: string; score: number; threshold: number; episodeStart: string | null; conditions: string[];
-  evidence: Array<{ conversationId: string; condition: string; experiencedAt: string }> | null;
+  evidence: Array<{ conversationId: string; condition: string; experiencedAt: string; sourceRef: string }> | null;
   severeReview: Array<{ conversationId: string; condition: string; experiencedAt: string }> | null;
   coverage: Record<string, string>;
 };
 
 export type TimelineItem = {
   type: string; occurredAt: string; orderId?: string; conversationId?: string; status?: string; validOrder?: boolean; score?: number;
-  messagePurpose?: string; messageStep?: number;
+  messagePurpose?: string; messageStep?: number; basisRevision?: number; detail?: string; amountKrw?: number; recoveryRef?: string; outcome?: string;
 };
 export type Timeline = { items: TimelineItem[]; nextCursor: string | null; asOfAt: string };
 
@@ -200,6 +205,38 @@ export const crm = {
   startCorrection: (fromDate: string, reason: string, confirmLongRange: boolean) =>
     call<CorrectionBatch>("POST", "/crm/state-corrections", { fromDate, reason, confirmLongRange }),
   resumeCorrection: (id: string) => call<CorrectionBatch>("POST", `/crm/state-corrections/${encodeURIComponent(id)}/resume`),
+  conversations: (queue = "ALL") => call<ConversationList>("GET", `/crm/conversations?queue=${queue}`),
+  conversation: (id: string) => call<ConversationDetail>("GET", `/crm/conversations/${encodeURIComponent(id)}`),
+  reply: (id: string, body: string, internal: boolean) => call<unknown>("POST", `/crm/conversations/${encodeURIComponent(id)}/messages`, { body, internal }),
+  transition: (id: string, body: { status: CaseStatus; reason: string; resolutionOutcome?: string; waitReason?: string; snoozeUntil?: string }) =>
+    call<unknown>("POST", `/crm/conversations/${encodeURIComponent(id)}/status`, body),
+  assignConversation: (id: string, assigneeId: string | null, reason: string) =>
+    call<unknown>("POST", `/crm/conversations/${encodeURIComponent(id)}/assignee`, { assigneeId: assigneeId === null ? null : Number(assigneeId), reason }),
+  decideApproval: (approvalId: number, decision: "APPROVED" | "REJECTED", reason: string, reasonCode?: string) =>
+    call<unknown>("POST", `/crm/approvals/${approvalId}/decision`, { decision, reason, reasonCode }),
+  searchCustomers: (q: string) => call<{ items: CustomerSearchItem[]; total: number }>("GET", `/crm/customers?q=${encodeURIComponent(q)}`),
+  profile: (id: string) => call<CustomerProfile>("GET", `/crm/customers/${encodeURIComponent(id)}/profile`),
+  assigneeCandidates: () => call<{ items: Array<{ userId: string; displayName: string; role: string; availableForAssignment: boolean }> }>("GET", "/crm/assignee-candidates"),
+  recoveryEntries: (open = true) => call<{ items: RecoveryEntry[] }>("GET", `/crm/recovery-entries?open=${open}`),
+  recoveryEntry: (id: string) => call<RecoveryEntryDetail>("GET", `/crm/recovery-entries/${encodeURIComponent(id)}`),
+  requestRecoveryConfirmation: (id: string) => call<{ entryId: string; basisRevision: number; messageStatus: string }>("POST",
+    `/crm/recovery-entries/${encodeURIComponent(id)}/confirmation-requests`),
+  flowState: () => call<FlowState>("GET", "/flows/CONSUMABLE_REORDER_V1"),
+  products: () => call<{ items: Product[] }>("GET", "/crm/products"),
+  issueProposals: (issueId: number) => call<{ items: ProposalView[] }>("GET", `/crm/issues/${issueId}/proposals`),
+  improvementActions: (includeDone = false) => call<{ items: ActionView[] }>("GET", `/crm/improvement-actions?includeDone=${includeDone}`),
+  actionStatus: (actionId: number, status: string, reason: string) => call<unknown>("POST", `/crm/improvement-actions/${actionId}/status`, { status, reason }),
+  observations: (params: Record<string, string> = {}) =>
+    call<VocObservationPage>("GET", `/crm/voc/observations${Object.keys(params).length ? `?${new URLSearchParams(params)}` : ""}`),
+  correctObservation: (id: number, body: { type: "RELABEL" | "DISMISS" | "REGRADE"; reason: string; severity?: string; subjectType?: string; attribute?: string; polarity?: string }) =>
+    call<VocObservation>("POST", `/crm/voc/observations/${id}/corrections`, body),
+  kpis: () => call<{ computedAt: string; metrics: Array<{ id: string; name: string; value: number | null; unit: string; sampleCount: number }> }>("GET", "/crm/kpis"),
+  confirmReinquiry: (previousConversationId: string, newConversationId: string, reason: string) =>
+    call<RiskEvidenceResult>("POST", "/crm/risk-evidence/reinquiries", { previousConversationId, newConversationId, reason }),
+  confirmSevereOpinion: (observationId: number, severity: "HIGH" | "CRITICAL", reason: string) =>
+    call<RiskEvidenceResult>("POST", "/crm/risk-evidence/severe-opinions", { observationId: String(observationId), severity, reason }),
+  cancelRiskEvidence: (customerId: string, condition: string, sourceRef: string, reason: string) =>
+    call<RiskEvidenceResult>("POST", "/crm/risk-evidence/cancellations", { customerId, condition, sourceRef, reason }),
   propose: (issueId: number, body: { problem: string; scope: string; rootCauseHypothesis: string; proposedAction: string; ltvDrivers: string[];
     businessImpactHypothesis: string; metricCode: string }) => call<unknown>("POST", `/crm/issues/${issueId}/proposals`, body),
   requestProposalApproval: (proposalId: number) => call<unknown>("POST", `/crm/proposals/${proposalId}/approval-requests`),
@@ -207,6 +244,23 @@ export const crm = {
     call<unknown>("POST", `/crm/proposals/${proposalId}/decision`, { ...body, asOf: new Date().toISOString() }),
 };
 
+export type ConversationList = { role: string; members: Array<Record<string, unknown>>; conversations: ConversationSummaryView[];
+  queueCounts?: Record<string, number>; unassignedOpenCount?: number };
+export type RecoveryEntry = {
+  id: string; customerId: string; episodeStart: string; enteredAt: string; observationEndsAt: string; experimentGroup?: string; basisRevision: number;
+  basisConversationIds: string[]; autoStepStatus: string; messageStatus: string; controlGateStatus: string | null; firstConfirmedAt: string | null;
+  openTaskCount: number;
+};
+export type RecoveryEntryDetail = RecoveryEntry & {
+  basisRevisions: Array<{ revision: number; conversationIds: string[]; addedConversationIds: string[]; reason: string; createdAt: string }>;
+  tasks: Array<{ id: string; kind: string; reasonCode: string; status: string; dueAt: string; assigneeUserId: string | null }>;
+  confirmations: Array<{ basisRevision: number; answer: string; occurredAt: string }>;
+  compensations: Array<{ id: string; kind: string; amountKrw: number; status: string; createdAt: string }>;
+};
+export type FlowState = { flowKey: string; dataKind: "FAKE"; enabled: boolean; activatedAt: string | null; controlPercent: number; emergencyPaused: boolean; rowVersion: number };
+export type Product = { productId: string; sku: string; name: string; category: string; cycle: { version: number; cycleDays: number; enabled: boolean } | null };
+export type RiskEvidenceResult = { customerId: string; conversationId: string; condition: string; sourceRef: string; action: string; experiencedAt: string;
+  created: boolean; severeReviewTaskId?: string | null };
 export type CorrectionBatch = { id: string; fromDate: string; toDate: string; revision: number; status: string; datesDone: number; failedDate: string | null };
 export type FlowGroup = { assigned: number; closed: number; observing: number; target: number; other_purchase: number; consent_stopped: number; targetRate: number | null };
 export type Comparison = { status: "INSUFFICIENT_SAMPLE" | "DIFFERENCE" | "NO_CLEAR_DIFFERENCE"; minimumClosedPerGroup?: number;
@@ -249,12 +303,18 @@ export const timelineLabel: Record<string, string> = {
   CONVERSATION_STATUS_CHANGED: "상담 상태 변경", SATISFACTION_SUBMITTED: "만족도 응답",
   MESSAGE_SENT: "메시지 접수(FAKE)", CONVERSATION_LINKED_TO_MESSAGE: "메시지 뒤 문의로 연결", ADVERTISING: "재구매 안내", RECOVERY: "회복 안내",
   STAFF_CONFIRMED: "직원 확인", MESSAGE_LINK_TOKEN: "메시지 링크",
+  RECOVERY_ENTERED: "관계 회복 시작", RECOVERY_BASIS_EXTENDED: "회복 근거 추가", RECOVERY_TASK_CREATED: "확인 작업 생김", RECOVERY_TASK_CLOSED: "확인 작업 끝남",
+  COMPENSATION_REQUESTED: "보상 요청", COMPENSATION_DECIDED: "보상 결정", RECOVERY_CONFIRMED: "고객 해결 확인 응답", RECOVERY_WINDOW_CLOSED: "회복 관측 끝남",
+  RESOLVED: "해결됨", NOT_RESOLVED: "아직 해결 안 됨", DONE: "완료", CANCELLED: "취소", REQUESTED: "승인 대기", EXECUTED: "실행됨(FAKE)",
+  CONFIRMED_NO_ADDITIONAL_COMPLAINT: "해결 확인·후속 불만 없음", CONFIRMED_WITH_ADDITIONAL_COMPLAINT: "해결 확인·후속 불만 있음",
+  UNCONFIRMED_WITH_ADDITIONAL_COMPLAINT: "해결 미확인·추가 불만 있음", UNCONFIRMED_NO_ADDITIONAL_COMPLAINT: "해결 미확인·추가 불만 없음",
+  IN_PROGRESS: "진행 중", SNOOZED: "대기",
   CANDIDATE: "후보", CONFIRMED: "확정", REJECTED: "반려", CLOSED: "종결", DRAFT: "작성 중", APPROVED: "승인",
   PLANNED: "계획", MEASURING: "측정 중", COMPLETED: "완료", CANCELED: "취소",
 };
 export const taskLabel: Record<string, string> = {
   RECOVERY_CHECK: "회복 확인", SEVERE_REVIEW: "심각 의견 즉시 검토", NOT_READY_BY_WAIT_DEADLINE: "대기 기한까지 처리 준비 안 됨",
-  MESSAGE_SKIPPED: "회복 메시지를 보낼 수 없음", MESSAGE_EXPIRED: "회복 메시지 기한 지남", CONFIRMED_HIGH_VOC: "직원이 확인한 심각한 의견",
+  MESSAGE_SKIPPED: "동의 없음·주의 표시(연락 확인 필요)", MESSAGE_EXPIRED: "안내 기한 지남(확인 필요)", CONFIRMED_HIGH_VOC: "직원이 확인한 심각한 의견",
   OPEN: "대기", IN_PROGRESS: "진행 중", DONE: "완료", CANCELLED: "취소",
 };
 export const compensationLabel: Record<string, string> = {

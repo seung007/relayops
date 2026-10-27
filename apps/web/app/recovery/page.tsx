@@ -3,6 +3,7 @@
 // 관계 회복(설계서 2부 회복 흐름): 회복 확인 작업을 가져가고 끝내고, 필요하면 보상 승인을 요청한다. 결과는 실험군·대조군 비교로만 본다.
 import { useState } from "react";
 import { RunCard, TaskList } from "@/lib/crm-ui";
+import { RecoveryEntries } from "@/lib/recovery-entries";
 import { RecoveryResultsCard } from "@/lib/results";
 import { useSession } from "@/lib/session";
 import { PageHead } from "@/lib/shell";
@@ -17,7 +18,7 @@ export default function RecoveryPage() {
   const scopes: Scope[] = agent ? ["mine", "queue"] : ["all", "queue"];
   const [scope, setScope] = useState<Scope>(scopes[0]);
   const [version, setVersion] = useState(0);
-  const allowed = can("TASK_READ") || can("RECOVERY_RESULTS_READ") || can("RECOVERY_EVALUATE");
+  const allowed = can("TASK_READ") || can("RECOVERY_RESULTS_READ") || can("RECOVERY_EVALUATE") || can("RECOVERY_ENTRY_READ");
 
   return (
     <div className="page">
@@ -26,6 +27,7 @@ export default function RecoveryPage() {
       {!allowed && <Forbidden />}
       <div className="grid-2">
         <div className="stack">
+          {can("RECOVERY_ENTRY_READ") && <RecoveryEntries />}
           {can("TASK_READ") && (
             <section className="card rise">
               <div className="card-head">

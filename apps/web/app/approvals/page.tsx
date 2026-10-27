@@ -13,7 +13,7 @@ import { useLoad } from "@/lib/use-load";
 export default function ApprovalsPage() {
   const { can } = useSession();
   const [status, setStatus] = useState<"REQUESTED" | "ALL">("REQUESTED");
-  const proposals = can("PROPOSAL_DECIDE") && can("ISSUE_READ") && can("LINEAGE_READ");
+  const proposals = can("PROPOSAL_DECIDE") && can("ISSUE_READ") && can("IMPROVEMENT_READ");
   if (!can("COMPENSATION_READ") && !proposals) return <div className="page"><PageHead crumb="승인함" title="승인함" /><Forbidden /></div>;
   return (
     <div className="page">
@@ -38,7 +38,7 @@ export default function ApprovalsPage() {
         <aside className="stack">
           <section className="card rise">
             <div className="k">내가 낸 요청</div>
-            <div style={{ marginTop: 8 }}><Unavailable title="요청자 기준 목록은 아직 연결 전이에요">보상 요청은 관계 회복 화면의 작업 줄에서 상태를 볼 수 있어요.</Unavailable></div>
+            <div style={{ marginTop: 8 }}><Unavailable title="요청자 기준 목록은 아직 연결 전이에요">보상 요청은 관계 회복 화면의 작업 줄에서, 거래 승인은 상담 작업대에서 볼 수 있어요.</Unavailable></div>
           </section>
         </aside>
       </div>
@@ -49,8 +49,8 @@ export default function ApprovalsPage() {
 function ProposalQueue() {
   const drafts = useLoad(async () => {
     const issues = await crm.issues("OPEN");
-    const lineages = await Promise.all(issues.items.map((issue) => crm.lineage("ISSUE", String(issue.issueId)).then((lineage) => ({ issue, lineage }))));
-    return lineages.flatMap(({ issue, lineage }) => lineage.proposals.filter((proposal) => proposal.status === "DRAFT").map((proposal) => ({ issue, proposal })));
+    const lists = await Promise.all(issues.items.map((issue) => crm.issueProposals(issue.issueId).then((list) => ({ issue, list }))));
+    return lists.flatMap(({ issue, list }) => list.items.filter((proposal) => proposal.status === "DRAFT").map((proposal) => ({ issue, proposal })));
   }, []);
   return (
     <section className="card tint-lav rise">
@@ -60,7 +60,8 @@ function ProposalQueue() {
           <div className="stack">
             {drafts.data.map(({ issue, proposal }) => (
               <div key={proposal.proposalId}>
-                <p className="note" style={{ margin: "0 0 4px" }}>반복 문제: {issue.title}</p>
+                <p className="note" style={{ margin: "0 0 4px" }}>반복 문제: {issue.title} · {proposal.approvalRequested ? "승인 요청됨" : "작성 중"}</p>
+                <p className="note" style={{ margin: "0 0 4px" }}>{proposal.problem}</p>
                 <ProposalDecision proposalId={proposal.proposalId} onChanged={drafts.reload} />
               </div>
             ))}

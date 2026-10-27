@@ -1,47 +1,237 @@
 "use client";
 
-// 상담: 고객 서비스는 관계의 첫 접점이다. 새 로그인 방식에 연결된 것은 상담 유형 확인과 메시지 뒤 문의 연결뿐이다.
-// 상담 목록·답장 작업대는 아직 연결 전이라 요청하지 않는다. 모델 제안은 참고용이며 처리 경로·자동 발송을 바꾸지 않는다.
+// 상담 작업대: 고객 서비스는 관계의 첫 접점이다. 상담을 읽고 답하고 상태를 바꾸며, 같은 문제 재문의를 직원이 확인해 관계 위험으로 잇는다.
+// 목록·상세 범위는 서버가 정한다(담당자는 자기 담당 상담과 근거 고객만). 모델 제안은 참고용이며 처리 경로·자동 발송을 바꾸지 않는다.
+import Link from "next/link";
 import { FormEvent, useState } from "react";
 import { crm, type TypeSuggestion } from "@/lib/crm-api";
-import { useSession } from "@/lib/session";
-import { PageHead } from "@/lib/shell";
-import { Forbidden, InlineProblem, Unavailable } from "@/lib/states";
-import { useAction } from "@/lib/use-load";
+import type { ConversationDetail } from "@/lib/contracts";
+import type { ConversationSummaryView } from "@/lib/session-types";
+import { dueText } from "@/lib/crm-ui";
+import { roleLabel, useSession } from "@/lib/session";
+import { formatDateTime, PageHead } from "@/lib/shell";
+import { Empty, Forbidden, InlineProblem, Loading, Problem } from "@/lib/states";
+import { useAction, useLoad } from "@/lib/use-load";
+
+const statusLabel: Record<string, string> = { IN_PROGRESS: "진행 중", SNOOZED: "고객 대기", RESOLVED: "해결됨", CLOSED: "종료" };
+const statusPill: Record<string, string> = { IN_PROGRESS: "sky", SNOOZED: "butter", RESOLVED: "mint", CLOSED: "" };
+const outcomeLabel: Record<string, string> = { CONFIRMED_RESOLVED: "고객 해결 확인", ASSUMED_RESOLVED: "해결로 봄(응답 없음)", FAILED: "해결 못 함" };
 
 export default function ConsolePage() {
   const { can } = useSession();
-  if (!can("CONVERSATION_TYPE_READ")) return <div className="page"><PageHead crumb="상담" title="상담" /><Forbidden /></div>;
+  const [picked, setPicked] = useState<string | null>(null);
+  const [version, setVersion] = useState(0);
+  const list = useLoad(can("CONVERSATION_READ") ? () => crm.conversations() : null, [version]);
+  if (!can("CONVERSATION_READ") && !can("CONVERSATION_TYPE_READ")) return <div className="page"><PageHead crumb="상담" title="상담" /><Forbidden /></div>;
+  const items = list.data?.conversations ?? [];
+
   return (
     <div className="page">
-      <PageHead crumb="상담" title="상담 유형 확인" desc="상담을 고객 기록에 잇기 전에 유형을 사람이 확정해요. 모델 제안은 참고용이에요." />
-      <div className="grid-2">
-        <TypeCard />
+      <PageHead crumb="상담" title="상담 작업대" desc="고객 문의를 읽고 답하며, 같은 문제로 다시 온 문의는 직원이 확인해 관계 위험에 반영해요." />
+      <div className="grid-2 console-split">
+        <section className="card rise">
+          <div className="card-head"><h2>상담 목록</h2>
+            {list.data?.unassignedOpenCount !== undefined && <span className="sub">팀 미배정 {list.data.unassignedOpenCount}건</span>}
+          </div>
+          {!can("CONVERSATION_READ") ? <Forbidden /> : list.loading && !list.data ? <Loading lines={4} /> : list.error && !list.data
+            ? <Problem error={list.error} retry={list.reload} /> : !items.length ? <Empty title="볼 수 있는 상담이 없어요" mascot={false} /> : (
+              <div className="rows">
+                {items.map((item) => <ConversationRow key={item.id} item={item} picked={picked === String(item.id)} onPick={() => setPicked(String(item.id))} />)}
+              </div>
+            )}
+        </section>
         <aside className="stack">
-          <section className="card rise">
-            <div className="k">상담함·답장 작업대</div>
-            <div style={{ marginTop: 8 }}><Unavailable title="상담함은 아직 새 로그인 방식에 연결 전이에요" /></div>
-          </section>
+          {picked ? <ConversationPanel key={picked} id={picked} onChanged={() => setVersion((n) => n + 1)} />
+            : <section className="card rise"><Empty title="왼쪽에서 상담을 고르세요" mascot={false} /></section>}
+          {can("CONVERSATION_TYPE_READ") && <TypeCard conversationId={picked} />}
         </aside>
       </div>
     </div>
   );
 }
 
-function TypeCard() {
+function ConversationRow({ item, picked, onPick }: { item: ConversationSummaryView; picked: boolean; onPick: () => void }) {
+  const due = item.nextResponseDueAt ? dueText(item.nextResponseDueAt) : null;
+  return (
+    <button className={`row row-button ${picked ? "picked" : ""}`} aria-pressed={picked} onClick={onPick}>
+      <span><span className="name">{item.customerName}</span><span className="meta" style={{ display: "block" }}>{item.subject}</span></span>
+      <span className="meta">{item.approvalPending ? <span className="pill rose">승인 대기</span> : item.responseRequired ? <span className="pill sky">응답 필요</span>
+        : <span className={`pill ${statusPill[item.status] ?? ""}`}>{statusLabel[item.status] ?? "상태 확인"}</span>}</span>
+      <span className="meta num">{due ? (due.late ? <b style={{ color: "var(--red)" }}>{due.text}</b> : due.text) : ""}</span>
+      <span className="meta">{item.assigneeName ?? "미배정"}</span>
+    </button>
+  );
+}
+
+function ConversationPanel({ id, onChanged }: { id: string; onChanged: () => void }) {
   const { can } = useSession();
-  const [conversationId, setConversationId] = useState("");
+  const detail = useLoad(() => crm.conversation(id), [id]);
+  if (detail.loading && !detail.data) return <section className="card rise"><Loading lines={4} /></section>;
+  if (detail.error && !detail.data) return <section className="card rise"><Problem error={detail.error} retry={detail.reload} /></section>;
+  const data = detail.data as ConversationDetail;
+  const conversation = data.conversation;
+  const reload = async () => { await detail.reload(); onChanged(); };
+  const open = conversation.status !== "CLOSED";
+  return (
+    <section className="card tint-sky rise">
+      <div className="k">상담 {conversation.id}</div>
+      <h2 style={{ margin: "4px 0 0", fontSize: 18 }}>{conversation.subject}</h2>
+      <p className="note">
+        <span className={`pill ${statusPill[conversation.status] ?? ""}`}>{statusLabel[conversation.status] ?? "상태 확인"}</span>{" "}
+        {conversation.resolutionOutcome && <span className="pill">{outcomeLabel[conversation.resolutionOutcome] ?? "종료 결과"}</span>}{" "}
+        <Link className="more-link" href={`/customers/${conversation.customerId}`}>고객 {conversation.customerId} 보기</Link>
+      </p>
+      <ol className="thread-list" aria-label="대화">
+        {data.messages.filter((m) => !m.deletedAt).map((message) => (
+          <li key={message.id} className={`bubble-row ${message.senderType === "CUSTOMER" ? "from-customer" : message.internal ? "internal" : "from-staff"}`}>
+            <span className="who">{message.senderType === "CUSTOMER" ? "고객" : message.internal ? "내부 메모" : message.generatedBy === "AI" ? "자동 답변" : "직원"}</span>
+            <p>{message.body}</p>
+            <time className="muted">{formatDateTime(message.createdAt)}</time>
+          </li>
+        ))}
+      </ol>
+      {can("CONVERSATION_WRITE") && open && <ReplyForm id={id} onDone={reload} />}
+      {can("CONVERSATION_WRITE") && open && <StatusForm id={id} status={conversation.status} onDone={reload} />}
+      {can("CONVERSATION_ASSIGN") && <AssignForm id={id} current={conversation.assignedUserId ? String(conversation.assignedUserId) : null} onDone={reload} />}
+      {(data.commerce?.cancellations ?? []).filter((c) => c.approvalStatus === "PENDING").map((c) => (
+        can("TRANSACTION_APPROVAL_DECIDE") && <ApprovalForm key={c.approvalId} approvalId={c.approvalId} authority={c.requiredAuthority} onDone={reload} />
+      ))}
+      {can("RISK_EVIDENCE_CONFIRM") && <ReinquiryForm currentId={id} />}
+    </section>
+  );
+}
+
+function ReplyForm({ id, onDone }: { id: string; onDone: () => Promise<void> }) {
+  const [body, setBody] = useState("");
+  const [internal, setInternal] = useState(false);
+  const action = useAction();
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    if (await action.run(() => crm.reply(id, body.trim(), internal))) { setBody(""); await onDone(); }
+  }
+  return (
+    <form className="stack-form" onSubmit={submit}>
+      <label className="field">{internal ? "내부 메모(고객에게 보이지 않음)" : "고객에게 답장"}<textarea required maxLength={4000} value={body} onChange={(e) => setBody(e.target.value)} /></label>
+      <label className="check"><input type="checkbox" checked={internal} onChange={(e) => setInternal(e.target.checked)} />내부 메모로 남기기</label>
+      <button className="btn small primary" disabled={action.busy || !body.trim()}>{action.busy ? "보내는 중" : internal ? "메모 저장" : "답장 보내기"}</button>
+      <InlineProblem error={action.error} />
+    </form>
+  );
+}
+
+function StatusForm({ id, status, onDone }: { id: string; status: string; onDone: () => Promise<void> }) {
+  const [next, setNext] = useState(status === "RESOLVED" ? "CLOSED" : "RESOLVED");
+  const [outcome, setOutcome] = useState("CONFIRMED_RESOLVED");
+  const [reason, setReason] = useState("");
+  const action = useAction();
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    const body = { status: next as "RESOLVED" | "CLOSED" | "SNOOZED" | "IN_PROGRESS", reason: reason.trim(),
+      ...(next === "CLOSED" ? { resolutionOutcome: outcome } : {}), ...(next === "SNOOZED" ? { waitReason: reason.trim() } : {}) };
+    if (await action.run(() => crm.transition(id, body))) { setReason(""); await onDone(); }
+  }
+  return (
+    <form className="inline-panel" onSubmit={submit}>
+      <label className="field">상태<select value={next} onChange={(e) => setNext(e.target.value)}>
+        {["IN_PROGRESS", "SNOOZED", "RESOLVED", "CLOSED"].filter((s) => s !== status).map((s) => <option key={s} value={s}>{statusLabel[s]}</option>)}
+      </select></label>
+      {next === "CLOSED" && <label className="field">종료 결과<select value={outcome} onChange={(e) => setOutcome(e.target.value)}>
+        {Object.entries(outcomeLabel).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+      </select></label>}
+      <label className="field grow">사유<input required maxLength={300} value={reason} onChange={(e) => setReason(e.target.value)} /></label>
+      <button className="btn small" disabled={action.busy || !reason.trim()}>{action.busy ? "바꾸는 중" : "상태 바꾸기"}</button>
+      <InlineProblem error={action.error} />
+    </form>
+  );
+}
+
+function AssignForm({ id, current, onDone }: { id: string; current: string | null; onDone: () => Promise<void> }) {
+  const candidates = useLoad(() => crm.assigneeCandidates(), []);
+  const [assignee, setAssignee] = useState(current ?? "");
+  const [reason, setReason] = useState("");
+  const action = useAction();
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    if (await action.run(() => crm.assignConversation(id, assignee || null, reason.trim()))) { setReason(""); await onDone(); }
+  }
+  return (
+    <form className="inline-panel" onSubmit={submit}>
+      <label className="field">담당<select value={assignee} onChange={(e) => setAssignee(e.target.value)}>
+        <option value="">팀 대기열(미배정)</option>
+        {(candidates.data?.items ?? []).map((m) => <option key={m.userId} value={m.userId}>{m.displayName} · {roleLabel[m.role] ?? "직원"}{m.availableForAssignment ? "" : " (배정 쉼)"}</option>)}
+      </select></label>
+      <label className="field grow">배정 사유<input required maxLength={300} value={reason} onChange={(e) => setReason(e.target.value)} /></label>
+      <button className="btn small" disabled={action.busy || !reason.trim()}>{action.busy ? "배정 중" : "배정"}</button>
+      <InlineProblem error={action.error ?? candidates.error} />
+    </form>
+  );
+}
+
+function ApprovalForm({ approvalId, authority, onDone }: { approvalId: number; authority: string; onDone: () => Promise<void> }) {
+  const [reason, setReason] = useState("");
+  const [code, setCode] = useState("ALREADY_SHIPPED");
+  const action = useAction();
+  async function decide(decision: "APPROVED" | "REJECTED") {
+    if (await action.run(() => crm.decideApproval(approvalId, decision, reason.trim(), decision === "REJECTED" ? code : undefined))) await onDone();
+  }
+  return (
+    <div className="approval-item" style={{ marginTop: 10 }}>
+      <header><span className="pill rose">거래 승인</span><b>취소 요청 {approvalId}</b><span className="pill">{authority === "MANAGER" ? "팀장 예외 승인" : "담당자 실행 확인"}</span></header>
+      <div className="context-section">
+        <p className="note" style={{ marginTop: 0 }}>승인하면 쇼핑몰 취소를 실행해요(이 환경은 로컬 모의 쇼핑몰). 자기가 요청한 건은 승인할 수 없어요.</p>
+        <div className="inline-panel">
+          <label className="field grow">사유<input value={reason} maxLength={300} onChange={(e) => setReason(e.target.value)} /></label>
+          <label className="field">거절 사유<select value={code} onChange={(e) => setCode(e.target.value)}>
+            <option value="ALREADY_SHIPPED">이미 출고됨</option><option value="ORDER_NOT_MATCHED">주문 불일치</option>
+            <option value="DUPLICATE_REQUEST">중복 요청</option><option value="EXCLUSION_APPLIES">취소 제외 대상</option>
+          </select></label>
+          <button className="btn small primary" disabled={action.busy || !reason.trim()} onClick={() => void decide("APPROVED")}>승인</button>
+          <button className="btn small" disabled={action.busy || !reason.trim()} onClick={() => void decide("REJECTED")}>거절</button>
+        </div>
+        <InlineProblem error={action.error} />
+      </div>
+    </div>
+  );
+}
+
+/** 같은 문제 재문의 확인: 이 상담이 이전 상담 종료 뒤 7일 안에 온 같은 문제임을 직원이 확인한다. 이전 상담에 관계 위험 1점이 붙는다. */
+function ReinquiryForm({ currentId }: { currentId: string }) {
+  const [previous, setPrevious] = useState("");
+  const [reason, setReason] = useState("");
+  const [result, setResult] = useState<string | null>(null);
+  const action = useAction();
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    setResult(null);
+    await action.run(async () => {
+      const recorded = await crm.confirmReinquiry(previous, currentId, reason.trim());
+      setResult(recorded.created ? `이전 상담 ${recorded.conversationId}에 같은 문제 재문의로 기록했어요` : "이미 같은 내용으로 확인돼 있어요");
+    });
+  }
+  return (
+    <form className="inline-panel" onSubmit={submit} aria-label="같은 문제 재문의 확인">
+      <label className="field">이전 상담 번호<input inputMode="numeric" required value={previous} onChange={(e) => setPrevious(e.target.value.replace(/[^0-9]/g, ""))} /></label>
+      <label className="field grow">같은 문제라고 본 이유<input value={reason} maxLength={300} onChange={(e) => setReason(e.target.value)} /></label>
+      <button className="btn small" disabled={action.busy || !previous}>{action.busy ? "기록 중" : "같은 문제 재문의 확인"}</button>
+      {result && <p className="note" role="status" style={{ flexBasis: "100%" }}>{result}</p>}
+      <InlineProblem error={action.error} />
+    </form>
+  );
+}
+
+function TypeCard({ conversationId }: { conversationId: string | null }) {
+  const { can } = useSession();
   const [view, setView] = useState<TypeSuggestion | null>(null);
   const [choice, setChoice] = useState("");
   const [reason, setReason] = useState("");
   const lookup = useAction();
   const decide = useAction();
   const name = (code: string) => view?.types.find((type) => type.code === code)?.name ?? "기타";
+  if (!conversationId) return null;
 
-  async function open(event?: FormEvent) {
-    event?.preventDefault();
+  async function open() {
     await lookup.run(async () => {
-      const next = await crm.typeSuggestion(conversationId.trim());
+      const next = await crm.typeSuggestion(conversationId!);
       setView(next);
       setChoice(next.suggestion?.suggestedType ?? next.lastDecision?.type ?? "");
     });
@@ -50,27 +240,21 @@ function TypeCard() {
   async function confirm() {
     if (!view || !choice) return;
     const changed = view.suggestion && choice !== view.suggestion.suggestedType;
-    const ok = await decide.run(() => crm.decideType(conversationId.trim(), {
+    const ok = await decide.run(() => crm.decideType(conversationId!, {
       type: choice, sourceRevision: view.sourceRevision, predictionId: view.suggestion?.predictionId, reason: changed ? reason.trim() : undefined,
     }));
     if (ok) setReason("");
-    await open(); // 새 고객 글이 와서 거절되어도 지금 판을 다시 읽는다
+    await open();
   }
 
   const changed = Boolean(view?.suggestion && choice && choice !== view.suggestion.suggestedType);
   return (
-    <section className="card tint-sky rise">
-      <form className="search-row" onSubmit={open}>
-        <label><span className="visually-hidden">상담 번호</span>
-          <input inputMode="numeric" required placeholder="상담 번호" value={conversationId} onChange={(event) => setConversationId(event.target.value.replace(/[^0-9]/g, ""))} />
-        </label>
-        <button className="btn primary" disabled={lookup.busy || !conversationId}>{lookup.busy ? "불러오는 중" : "상담 열기"}</button>
-      </form>
-      <InlineProblem error={lookup.error} />
-      {view && (
-        <div className="stack">
-          <p className="note">{view.suggestion
-            ? `모델 제안: ${name(view.suggestion.suggestedType)}${view.suggestion.rejected ? " (확신이 낮아요. 직접 골라 주세요)" : ""}`
+    <section className="card rise">
+      <div className="k">상담 유형 확인</div>
+      <p className="note">모델 제안은 참고용이에요. 고른 유형은 처리 경로·권한·자동 발송을 바꾸지 않아요.</p>
+      {!view ? <button className="btn small" style={{ marginTop: 8 }} disabled={lookup.busy} onClick={() => void open()}>{lookup.busy ? "불러오는 중" : "유형 보기"}</button> : (
+        <div className="stack" style={{ marginTop: 8 }}>
+          <p className="note">{view.suggestion ? `모델 제안: ${name(view.suggestion.suggestedType)}${view.suggestion.rejected ? " (확신이 낮아요. 직접 골라 주세요)" : ""}`
             : "지금 글에 대한 모델 제안이 없어요."}</p>
           {view.lastDecision && <p className="note muted">마지막 확정: {name(view.lastDecision.type)}</p>}
           {can("CONVERSATION_TYPE_DECIDE") && (
@@ -83,9 +267,9 @@ function TypeCard() {
               <button className="btn small primary" disabled={decide.busy || !choice || (changed && !reason.trim())} onClick={() => void confirm()}>{decide.busy ? "저장 중" : "확정"}</button>
             </div>
           )}
-          <InlineProblem error={decide.error} />
         </div>
       )}
+      <InlineProblem error={lookup.error ?? decide.error} />
     </section>
   );
 }

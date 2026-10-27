@@ -49,7 +49,7 @@ export function TaskList({ scope, status, limit, onChanged }: {
 
 function TaskRow({ task, onChanged }: { task: Task; onChanged: () => Promise<void> }) {
   const { can } = useSession();
-  const [open, setOpen] = useState<"complete" | "compensation" | "cancel" | null>(null);
+  const [open, setOpen] = useState<"complete" | "compensation" | "cancel" | "assign" | null>(null);
   const action = useAction();
   const due = dueText(task.dueAt);
 
@@ -76,6 +76,8 @@ function TaskRow({ task, onChanged }: { task: Task; onChanged: () => Promise<voi
             <button className="btn small" aria-expanded={open === "complete"} onClick={() => setOpen(open === "complete" ? null : "complete")}>끝내기</button>}
           {can("COMPENSATION_REQUEST") && task.kind === "RECOVERY_CHECK" && task.status === "IN_PROGRESS" &&
             <button className="btn small" aria-expanded={open === "compensation"} onClick={() => setOpen(open === "compensation" ? null : "compensation")}>보상 요청</button>}
+          {can("TASK_ASSIGN") && (task.status === "OPEN" || task.status === "IN_PROGRESS") &&
+            <button className="btn small" aria-expanded={open === "assign"} onClick={() => setOpen(open === "assign" ? null : "assign")}>배정</button>}
           {can("TASK_CANCEL") && (task.status === "OPEN" || task.status === "IN_PROGRESS") &&
             <button className="btn small" aria-expanded={open === "cancel"} onClick={() => setOpen(open === "cancel" ? null : "cancel")}>취소</button>}
         </span>
@@ -84,6 +86,7 @@ function TaskRow({ task, onChanged }: { task: Task; onChanged: () => Promise<voi
       {open === "complete" && <CompleteForm task={task} onDone={async () => { setOpen(null); await onChanged(); }} />}
       {open === "compensation" && <CompensationForm task={task} onDone={async () => { setOpen(null); await onChanged(); }} />}
       {open === "cancel" && <CancelForm task={task} onDone={async () => { setOpen(null); await onChanged(); }} />}
+      {open === "assign" && <AssignTaskForm task={task} onDone={async () => { setOpen(null); await onChanged(); }} />}
     </div>
   );
 }
@@ -130,6 +133,26 @@ function CompensationForm({ task, onDone }: { task: Task; onDone: () => Promise<
       <button className="btn small primary" disabled={action.busy || !valid}>{action.busy ? "요청 중" : "승인 요청"}</button>
       <p className="note" style={{ flexBasis: "100%" }}>요청만 남겨요. 팀장·대표가 승인해야 하고, 지금 환경의 실행은 FAKE예요.</p>
       <InlineProblem error={action.error} />
+    </form>
+  );
+}
+
+function AssignTaskForm({ task, onDone }: { task: Task; onDone: () => Promise<void> }) {
+  const candidates = useLoad(() => crm.assigneeCandidates(), []);
+  const [assignee, setAssignee] = useState("");
+  const action = useAction();
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    if (assignee && await action.run(() => crm.assign(task, assignee))) await onDone();
+  }
+  return (
+    <form className="inline-panel" onSubmit={submit}>
+      <label className="field grow">담당<select value={assignee} onChange={(event) => setAssignee(event.target.value)}>
+        <option value="">담당 고르기</option>
+        {(candidates.data?.items ?? []).map((m) => <option key={m.userId} value={m.userId}>{m.displayName}{m.availableForAssignment ? "" : " (배정 쉼)"}</option>)}
+      </select></label>
+      <button className="btn small primary" disabled={action.busy || !assignee}>{action.busy ? "배정 중" : "배정"}</button>
+      <InlineProblem error={action.error ?? candidates.error} />
     </form>
   );
 }

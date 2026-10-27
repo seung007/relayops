@@ -3,7 +3,7 @@
 // 업무 화면 틀: 왼쪽 메뉴 + 본문. 메뉴는 GET /me의 capabilities로만 고른다(화면이 권한을 만들지 않음).
 // 아래쪽에 직원·회사·직책, 회사 바꾸기, 로그아웃. 회사를 바꾸면 본문을 새 key로 다시 그려 이전 회사 상태를 버린다.
 import {
-  BarChart3, CheckSquare, HeartHandshake, Home, LogOut, MessagesSquare, Repeat2, Search, Settings, ShieldAlert, type LucideIcon,
+  BarChart3, CheckSquare, HeartHandshake, Home, LogOut, MessageSquareQuote, MessagesSquare, Repeat2, Search, Settings, ShieldAlert, type LucideIcon,
 } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
@@ -16,13 +16,14 @@ type NavItem = { href: string; label: string; icon: LucideIcon; any?: string[]; 
 // any: 이 중 하나라도 허용되면 보인다. 없으면 로그인한 직원 모두. soon: 아직 새 로그인 방식에 잇지 않은 메뉴(눌러도 요청하지 않음)
 export const NAV: NavItem[] = [
   { href: "/", label: "내 업무", icon: Home },
-  { href: "/customers", label: "고객", icon: Search, any: ["CUSTOMER_STATE_READ"] },
-  { href: "/console", label: "상담", icon: MessagesSquare, any: ["CONVERSATION_TYPE_READ"] },
+  { href: "/customers", label: "고객", icon: Search, any: ["CUSTOMER_SEARCH", "CUSTOMER_STATE_READ"] },
+  { href: "/console", label: "상담", icon: MessagesSquare, any: ["CONVERSATION_READ", "CONVERSATION_TYPE_READ"] },
   { href: "/recovery", label: "관계 회복", icon: HeartHandshake, any: ["TASK_READ", "RECOVERY_RESULTS_READ", "RECOVERY_EVALUATE"] },
   { href: "/flows", label: "메시지 흐름", icon: Repeat2, any: ["FLOW_RESULTS_READ", "FLOW_TOGGLE", "FLOW_EVALUATE", "PRODUCT_CYCLE_WRITE"] },
   { href: "/approvals", label: "승인함", icon: CheckSquare, any: ["COMPENSATION_DECIDE", "PROPOSAL_DECIDE", "COMPENSATION_LIMIT_SET"] },
+  { href: "/voc", label: "고객 의견", icon: MessageSquareQuote, any: ["VOC_READ"] },
   { href: "/issues", label: "반복 문제", icon: ShieldAlert, any: ["ISSUE_READ"] },
-  { href: "/performance", label: "성과", icon: BarChart3, any: ["FLOW_RESULTS_READ", "RECOVERY_RESULTS_READ"] },
+  { href: "/performance", label: "성과", icon: BarChart3, any: ["FLOW_RESULTS_READ", "RECOVERY_RESULTS_READ", "KPI_READ"] },
   { href: "/settings", label: "설정", icon: Settings, any: ["COMPENSATION_LIMIT_SET", "STATE_RUN", "STATE_CORRECTION_RUN"] },
 ];
 

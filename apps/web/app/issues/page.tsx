@@ -1,8 +1,10 @@
 "use client";
 
 // 반복 문제: 고객 의견·문의에서 모인 같은 문제를 확정·반려하고, 개선 제안 → 과제 → 결과까지 계보로 따라간다.
-import { useState } from "react";
+import { FormEvent, useState } from "react";
 import { crm, type IssueSummary } from "@/lib/crm-api";
+import type { ActionView } from "@/lib/contracts";
+import { formatDate } from "@/lib/shell";
 import { IssueLineage, issuePill, issueStatusLabel, issueSubject, ProposalForm } from "@/lib/improve";
 import { useSession } from "@/lib/session";
 import { PageHead } from "@/lib/shell";
@@ -52,6 +54,7 @@ export default function IssuesPage() {
           )}
         </aside>
       </div>
+      {can("IMPROVEMENT_READ") && <ActionList />}
     </div>
   );
 }
@@ -82,6 +85,7 @@ function IssueDetail({ issue, onChanged }: { issue: IssueSummary; onChanged: () 
         </div>
       )}
       <InlineProblem error={action.error} />
+      {can("IMPROVEMENT_READ") && <ProposalList key={`p${version}`} issueId={issue.issueId} />}
       <h3 className="sub-head">개선 계보</h3>
       {can("PROPOSAL_WRITE") && issue.status === "CANDIDATE" && <p className="note">개선 제안은 문제를 확정한 뒤에 쓸 수 있어요.</p>}
       {can("LINEAGE_READ") ? <IssueLineage key={version} issueId={issue.issueId} onChanged={() => void onChanged()} /> : <p className="note">이 직책에는 계보를 보여 주지 않아요.</p>}
@@ -92,5 +96,76 @@ function IssueDetail({ issue, onChanged }: { issue: IssueSummary; onChanged: () 
         </div>
       )}
     </section>
+  );
+}
+
+const proposalStatus: Record<string, string> = { DRAFT: "작성 중", APPROVED: "승인", REJECTED: "기각" };
+
+function ProposalList({ issueId }: { issueId: number }) {
+  const list = useLoad(() => crm.issueProposals(issueId), [issueId]);
+  if (list.loading && !list.data) return <Loading lines={1} />;
+  if (list.error && !list.data) return <Problem error={list.error} retry={list.reload} />;
+  const items = list.data?.items ?? [];
+  return (
+    <>
+      <h3 className="sub-head">개선 제안</h3>
+      {!items.length ? <p className="note">아직 제안이 없어요.</p> : (
+        <ul className="rule-list">
+          {items.map((p) => <li key={p.proposalId}><span className={`pill ${p.status === "APPROVED" ? "mint" : p.status === "REJECTED" ? "" : "lav"}`}>{proposalStatus[p.status] ?? "상태"}</span>
+            제안 {p.proposalId} · {p.problem}{p.approvalRequested && p.status === "DRAFT" ? " · 승인 요청됨" : ""}</li>)}
+        </ul>
+      )}
+    </>
+  );
+}
+
+const actionStatus: Record<string, string> = { PLANNED: "계획", IN_PROGRESS: "진행 중", MEASURING: "측정 중", COMPLETED: "완료", CANCELED: "취소" };
+const nextStatus: Record<string, string[]> = { PLANNED: ["IN_PROGRESS", "CANCELED"], IN_PROGRESS: ["MEASURING", "CANCELED"], MEASURING: ["COMPLETED", "CANCELED"] };
+
+function ActionList() {
+  const [includeDone, setIncludeDone] = useState(false);
+  const list = useLoad(() => crm.improvementActions(includeDone), [includeDone]);
+  const items = list.data?.items ?? [];
+  return (
+    <section className="card rise" style={{ marginTop: 20 }}>
+      <div className="card-head">
+        <h2>개선 과제</h2><span className="sub">승인된 제안이 담당 실행으로 이어진 것</span>
+        <label className="check" style={{ marginLeft: "auto" }}><input type="checkbox" checked={includeDone} onChange={(e) => setIncludeDone(e.target.checked)} />완료·취소 포함</label>
+      </div>
+      {list.loading && !list.data ? <Loading lines={2} /> : list.error && !list.data ? <Problem error={list.error} retry={list.reload} /> :
+        !items.length ? <Empty title="개선 과제가 없어요" mascot={false} /> : (
+          <div className="stack">{items.map((a) => <ActionRow key={a.actionId} action={a} onChanged={list.reload} />)}</div>
+        )}
+    </section>
+  );
+}
+
+function ActionRow({ action, onChanged }: { action: ActionView; onChanged: () => Promise<void> }) {
+  const { can } = useSession();
+  const [status, setStatus] = useState((nextStatus[action.status] ?? [])[0] ?? "");
+  const [reason, setReason] = useState("");
+  const change = useAction();
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    if (await change.run(() => crm.actionStatus(action.actionId, status, reason.trim()))) { setReason(""); await onChanged(); }
+  }
+  return (
+    <article className="approval-item">
+      <header><span className="pill mint">과제 {action.actionId}</span><b>{action.issueTitle ?? action.problem ?? "개선 과제"}</b>
+        <span className="pill">{actionStatus[action.status] ?? "상태"}</span></header>
+      <div className="context-section">
+        <p className="note" style={{ marginTop: 0 }}>측정 {formatDate(action.measureFrom)}부터 {action.periodDays}일 · 지표 {action.metricCode}</p>
+        {can("IMPROVEMENT_ACTION_WRITE") && (nextStatus[action.status] ?? []).length > 0 && (
+          <form className="inline-panel" onSubmit={submit}>
+            <label className="field">다음 상태<select value={status} onChange={(e) => setStatus(e.target.value)}>
+              {(nextStatus[action.status] ?? []).map((s) => <option key={s} value={s}>{actionStatus[s]}</option>)}
+            </select></label>
+            <label className="field grow">사유<input required value={reason} onChange={(e) => setReason(e.target.value)} /></label>
+            <button className="btn small" disabled={change.busy || !reason.trim()}>{change.busy ? "바꾸는 중" : "상태 바꾸기"}</button>
+          </form>
+        )}
+        <InlineProblem error={change.error} />
+      </div>
+    </article>
   );
 }

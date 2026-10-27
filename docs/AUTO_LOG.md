@@ -152,3 +152,6 @@
 - 2026-10-27T06:23:24.966Z · changed · `apps/backend/src/main/java/com/relayops/crm/session/SessionCustomerController.java`
 - 2026-10-27T06:24:23.938Z · changed · `apps/backend/src/main/java/com/relayops/crm/session/SessionWorkController.java`
 - 2026-10-27T06:25:45.391Z · changed · `apps/backend/src/test/java/com/relayops/security/SessionWorkApiTest.java`
+- 2026-10-27T06:31:08.913Z · changed · `apps/web/app/console/page.tsx`
+- 2026-10-27T06:32:35.381Z · changed · `apps/web/app/customers/page.tsx`
+- 2026-10-27T06:35:45.983Z · changed · `apps/web/app/voc/page.tsx`

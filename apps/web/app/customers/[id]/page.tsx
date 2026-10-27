@@ -2,38 +2,44 @@
 
 // 고객 상세(설계서 4부 2장): 발행된 생애 단계와 이유, 관계 위험, 하나로 합친 고객 기록(관계 줄 + 목록).
 // 상태는 발행된 결과만 읽는다(조회 때 계산하지 않음). 결과가 없거나 이전 결과면 그 사실을 먼저 알린다.
-import { Mail, MessageSquareText, Package, RotateCcw, type LucideIcon } from "lucide-react";
+import { HeartHandshake, Mail, MessageSquareText, Package, RotateCcw, type LucideIcon } from "lucide-react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
-  conditionLabel, crm, type CustomerRisk, type CustomerState, reasonLabel, stageLabel, stateRunStatusLabel, type Timeline, type TimelineItem, timelineLabel,
+  compensationLabel, conditionLabel, crm, type CustomerRisk, type CustomerState, reasonLabel, stageLabel, stateRunStatusLabel, taskLabel, type Timeline,
+  type TimelineItem, timelineLabel,
 } from "@/lib/crm-api";
+import type { CustomerProfile } from "@/lib/contracts";
 import { formatDate, formatDateTime } from "@/lib/shell";
 import { useSession } from "@/lib/session";
 import { Empty, Forbidden, InlineProblem, Loading, Problem, Waiting } from "@/lib/states";
 import { useAction, useLoad } from "@/lib/use-load";
 
-type Kind = "order" | "back" | "cs" | "message";
+type Kind = "order" | "back" | "cs" | "message" | "care";
 type Event = { id: string; at: Date; kind: Kind; title: string; meta: string; hot: boolean };
 
-const icon: Record<Kind, LucideIcon> = { order: Package, back: RotateCcw, cs: MessageSquareText, message: Mail };
-const lane: Record<Kind, number> = { order: 34, back: 82, cs: 128, message: 174 };
+const icon: Record<Kind, LucideIcon> = { order: Package, back: RotateCcw, cs: MessageSquareText, message: Mail, care: HeartHandshake };
+const lane: Record<Kind, number> = { order: 34, back: 82, cs: 128, message: 174, care: 220 };
 const day = 86_400_000;
 const fmt = (d: Date, options: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat("ko-KR", { timeZone: "Asia/Seoul", ...options }).format(d);
 
 function toEvent(item: TimelineItem, index: number): Event {
   const kind: Kind = item.type === "ORDER_PLACED" ? "order"
     : item.type === "ORDER_CANCELED" || item.type.startsWith("RETURN_") ? "back"
-      : item.type === "MESSAGE_SENT" || item.type === "CONVERSATION_LINKED_TO_MESSAGE" ? "message" : "cs";
+      : item.type === "MESSAGE_SENT" || item.type === "CONVERSATION_LINKED_TO_MESSAGE" ? "message"
+        : item.type.startsWith("RECOVERY_") || item.type.startsWith("COMPENSATION_") ? "care" : "cs";
   const meta = [
     item.orderId && `주문 ${item.orderId}`, item.conversationId && `상담 ${item.conversationId}`,
     item.messagePurpose && `${timelineLabel[item.messagePurpose] ?? "메시지"}${item.messageStep ? ` ${item.messageStep}차` : ""}`,
-    item.status && (timelineLabel[item.status] ?? "상태 변경"), item.score !== undefined && `${item.score}점`, item.validOrder === false && "유효 주문 아님",
+    item.status && (timelineLabel[item.status] ?? taskLabel[item.status] ?? "상태 변경"), item.score !== undefined && `${item.score}점`,
+    item.validOrder === false && "유효 주문 아님", item.detail && (taskLabel[item.detail] ?? compensationLabel[item.detail] ?? null),
+    item.amountKrw !== undefined && `${item.amountKrw.toLocaleString("ko-KR")}원`, item.basisRevision && item.type !== "RECOVERY_ENTERED" && `근거 ${item.basisRevision}판`,
+    item.outcome && (timelineLabel[item.outcome] ?? "결과 확인"),
   ].filter(Boolean).join(" · ");
   return {
     id: `${item.type}-${item.occurredAt}-${index}`, at: new Date(item.occurredAt), kind, title: timelineLabel[item.type] ?? "기록", meta,
-    hot: (item.score !== undefined && item.score <= 2) || item.type === "ORDER_CANCELED",
+    hot: (item.score !== undefined && item.score <= 2) || item.type === "ORDER_CANCELED" || item.status === "NOT_RESOLVED",
   };
 }
 
@@ -43,6 +49,7 @@ export default function CustomerDetailPage() {
   const [basis, setBasis] = useState("");
   const state = useLoad(can("CUSTOMER_STATE_READ") ? () => crm.state(id, basis || undefined) : null, [id, basis]);
   const risk = useLoad(can("CUSTOMER_RISK_READ") ? () => crm.risk(id) : null, [id]);
+  const profile = useLoad(can("CUSTOMER_PROFILE_READ") ? () => crm.profile(id) : null, [id]);
 
   if (!can("CUSTOMER_STATE_READ")) return <div className="page"><Forbidden /></div>;
   if (state.loading && !state.data) return <div className="page"><Loading lines={4} /></div>;
@@ -54,10 +61,12 @@ export default function CustomerDetailPage() {
   return (
     <div className="page">
       <header className="page-head rise" style={{ alignItems: "center" }}>
-        <span className="avatar" aria-hidden="true">{id.slice(-2)}</span>
+        <span className="avatar" aria-hidden="true">{(profile.data?.customer.maskedName ?? id).slice(0, 1)}</span>
         <div>
           <div className="crumb"><Link href="/customers" style={{ color: "inherit" }}>고객</Link> / 고객 상세</div>
-          <h1>고객 {id}</h1>
+          <h1>{profile.data?.customer.maskedName ?? `고객 ${id}`}</h1>
+          <p>{[`고객 ${id}`, profile.data?.customer.maskedPhone, profile.data?.customer.maskedEmail].filter(Boolean).join(" · ")}
+            {profile.data?.syntheticData && <span className="pill dev" style={{ marginLeft: 8 }}>합성 데이터</span>}</p>
           <p>생애 단계 기준일 {view.basisDate ?? "없음"}{view.versions?.purpose === "CORRECTION" && <span className="pill butter" style={{ marginLeft: 8 }}>정정 결과</span>}</p>
         </div>
         <div className="acts">
@@ -77,7 +86,8 @@ export default function CustomerDetailPage() {
       <div className="grid-2">
         <StateCard state={view} />
         <aside className="stack">
-          {can("CUSTOMER_RISK_READ") && <RiskCard risk={risk.data} error={risk.error} retry={risk.reload} />}
+          {can("CUSTOMER_RISK_READ") && <RiskCard customerId={id} risk={risk.data} error={risk.error} retry={risk.reload} />}
+          {profile.data?.value !== undefined && <ValueCard value={profile.data.value} />}
           {can("FLOW_EVALUATE") && <FlowEvaluateCard customerId={id} />}
         </aside>
       </div>
@@ -121,7 +131,11 @@ function StateCard({ state }: { state: CustomerState }) {
   );
 }
 
-function RiskCard({ risk, error, retry }: { risk: CustomerRisk | null; error: unknown; retry: () => void }) {
+function RiskCard({ customerId, risk, error, retry }: { customerId: string; risk: CustomerRisk | null; error: unknown; retry: () => Promise<void> | void }) {
+  const { can } = useSession();
+  const [cancelling, setCancelling] = useState<string | null>(null);
+  const [reason, setReason] = useState("");
+  const cancel = useAction();
   return (
     <section className="card tint-rose rise">
       <div className="k">관계 위험</div>
@@ -132,13 +146,48 @@ function RiskCard({ risk, error, retry }: { risk: CustomerRisk | null; error: un
             ? <p className="note">지금 걸린 조건이 없어요.</p>
             : (
               <ul className="rule-list">
-                {(risk.evidence ?? risk.conditions.map((condition) => ({ condition, conversationId: "", experiencedAt: "" }))).map((item, index) => (
-                  <li key={index}><span className="pill rose">{conditionLabel[item.condition] ?? "조건"}</span>{item.conversationId && `상담 ${item.conversationId}`}{item.experiencedAt && ` · ${formatDate(item.experiencedAt)}`}</li>
+                {(risk.evidence ?? risk.conditions.map((condition) => ({ condition, conversationId: "", experiencedAt: "", sourceRef: "" }))).map((item, index) => (
+                  <li key={index}><span className="pill rose">{conditionLabel[item.condition] ?? "조건"}</span>{item.conversationId && `상담 ${item.conversationId}`}{item.experiencedAt && ` · ${formatDate(item.experiencedAt)}`}
+                    {can("RISK_EVIDENCE_CANCEL") && item.sourceRef && cancelling !== item.sourceRef &&
+                      <button className="btn small" style={{ marginLeft: 6 }} onClick={() => { setCancelling(item.sourceRef); setReason(""); }}>오류로 취소</button>}
+                    {cancelling === item.sourceRef && (
+                      <span className="inline-panel" style={{ display: "flex", marginTop: 6 }}>
+                        <label className="field grow">취소 사유(입력 오류일 때만)<input value={reason} onChange={(event) => setReason(event.target.value)} /></label>
+                        <button className="btn small" disabled={cancel.busy || !reason.trim()} onClick={() => void cancel.run(async () => {
+                          await crm.cancelRiskEvidence(customerId, item.condition, item.sourceRef, reason.trim());
+                          setCancelling(null);
+                          await retry();
+                        })}>근거 취소</button>
+                        <button className="btn small" onClick={() => setCancelling(null)}>그만두기</button>
+                      </span>
+                    )}
+                  </li>
                 ))}
               </ul>
             )}
           {risk.severeReview && risk.severeReview.length > 0 && <p className="notice">즉시 검토가 필요한 의견이 있어요</p>}
+          <InlineProblem error={cancel.error} />
           <p className="note muted">원천 상태: {Object.entries(risk.coverage).map(([key, value]) => `${conditionLabel[key] ?? "조건"} ${value === "DERIVED" ? "연결됨" : "기록된 것만"}`).join(" · ")}</p>
+        </>
+      )}
+    </section>
+  );
+}
+
+/** 고객 가치: 서버가 허용 역할(대표·운영 관리자·마케팅 담당자)에게만 싣는다. 화면은 받은 대로 보이고 권리 판단에 쓰지 않는다. */
+function ValueCard({ value }: { value: CustomerProfile["value"] }) {
+  const snapshot = value?.latestSnapshot;
+  return (
+    <section className="card tint-butter rise">
+      <div className="k">고객 가치</div>
+      {!snapshot ? <p className="note">아직 계산한 가치 결과가 없어요.</p> : (
+        <>
+          <div className="value-grid">
+            <div className="fact value"><div className="k">누적 매출</div><div className="v num">{snapshot.revenue.toLocaleString("ko-KR")}원</div></div>
+            <div className="fact value"><div className="k">공헌이익(12개월)</div><div className="v num">{snapshot.contribution12m.toLocaleString("ko-KR")}원</div></div>
+            <div className="fact value"><div className="k">완료 주문</div><div className="v num">{snapshot.completedOrders}회</div></div>
+          </div>
+          <p className="note muted">기준 {formatDate(snapshot.asOf)}{value?.vipCriteriaMet ? " · VIP 기준 충족" : ""}. 보상·환불 권리 판단에는 쓰지 않아요.</p>
         </>
       )}
     </section>
@@ -212,19 +261,20 @@ function RelationThread({ events, onPick, picked }: { events: Event[]; onPick: (
         <h2>관계 줄</h2><span className="sub">주문·반품·상담·메시지를 한 줄로</span>
         <div className="legend" aria-hidden="true">
           <span><i style={{ background: "var(--kraft)" }} />주문</span><span><i style={{ background: "#E06A2B", borderRadius: 3 }} />반품·취소</span>
-          <span><i style={{ background: "#fff", boxShadow: "0 0 0 2px var(--sky)", borderRadius: 3 }} />상담</span><span><i style={{ background: "var(--mint)" }} />메시지</span>
+          <span><i style={{ background: "#fff", boxShadow: "0 0 0 2px var(--sky)", borderRadius: 3 }} />상담</span><span><i style={{ background: "var(--mint)" }} />메시지</span><span><i style={{ background: "var(--red)" }} />회복</span>
         </div>
       </div>
-      <div className="track" style={{ height: 196 }}>
+      <div className="track" style={{ height: 242 }}>
         <span className="lane-label" style={{ top: lane.order }}>주문</span>
         <span className="lane-label" style={{ top: lane.back }}>반품·취소</span>
         <span className="lane-label" style={{ top: lane.cs }}>상담</span>
         <span className="lane-label" style={{ top: lane.message }}>메시지</span>
+        <span className="lane-label" style={{ top: lane.care }}>회복</span>
         {Object.values(lane).map((top) => <div key={top} className="lane" style={{ top }} />)}
         <div className="today-line" style={{ left: x(now) }}><span>오늘</span></div>
         {[...events].reverse().map((event, i) => (
           <button key={event.id} type="button"
-            className={`mk ${event.kind === "order" ? "order" : event.kind === "cs" ? (event.hot ? "cs-bad" : "cs") : event.kind === "message" ? "msg" : "cancel"}`}
+            className={`mk ${event.kind === "order" ? "order" : event.kind === "cs" ? (event.hot ? "cs-bad" : "cs") : event.kind === "message" ? "msg" : event.kind === "care" ? "care" : "cancel"}`}
             style={{ left: x(event.at), top: lane[event.kind], animationDelay: `${0.3 + Math.min(i, 30) * 0.03}s`, outline: picked === event.id ? "3px solid #B9A8F5" : undefined }}
             aria-label={`${fmt(event.at, { year: "numeric", month: "long", day: "numeric" })} ${event.title}`}
             onMouseEnter={() => setHover(event)} onMouseLeave={() => setHover(null)} onFocus={() => setHover(event)} onBlur={() => setHover(null)}
@@ -251,7 +301,7 @@ function Log({ events, picked }: { events: Event[]; picked?: string }) {
   return (
     <section className="card log rise" aria-label="고객 기록" style={{ marginBottom: 20 }}>
       <div className="tabs" role="tablist">
-        {([["all", "전체"], ["order", "주문"], ["cs", "상담"], ["back", "반품·취소"], ["message", "메시지"]] as const).map(([key, label]) => (
+        {([["all", "전체"], ["order", "주문"], ["cs", "상담"], ["back", "반품·취소"], ["message", "메시지"], ["care", "회복"]] as const).map(([key, label]) => (
           <button key={key} role="tab" aria-selected={tab === key} onClick={() => setTab(key)}>{label}</button>
         ))}
       </div>
@@ -265,7 +315,7 @@ function Log({ events, picked }: { events: Event[]; picked?: string }) {
           <div key={event.id}>{head}
             <div ref={(el) => { refs.current[event.id] = el; }} className={`ev ${event.hot ? "hot" : ""}`} style={picked === event.id ? { background: "var(--clay-soft)", borderRadius: 10 } : undefined}>
               <span className="d num">{fmt(event.at, { day: "numeric" })}</span>
-              <span className={`i ${event.kind === "cs" ? (event.hot ? "bad" : "cs") : event.kind === "order" ? "order" : event.kind === "message" ? "msg" : "cancel"}`}><Icon aria-hidden="true" /></span>
+              <span className={`i ${event.kind === "cs" ? (event.hot ? "bad" : "cs") : event.kind === "order" ? "order" : event.kind === "message" ? "msg" : event.kind === "care" ? "care" : "cancel"}`}><Icon aria-hidden="true" /></span>
               <div><div className="t">{event.title}</div><div className="m">{event.meta || " "}</div></div>
               <span />
             </div>

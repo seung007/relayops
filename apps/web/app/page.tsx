@@ -17,7 +17,7 @@ export default function WorkPage() {
   const { me, can } = useSession();
   if (!me?.organization) return null;
   const role = me.role ?? "";
-  const nothing = !["TASK_READ", "COMPENSATION_READ", "ISSUE_READ", "FLOW_RESULTS_READ", "RECOVERY_RESULTS_READ", "CUSTOMER_STATE_READ"].some(can);
+  const nothing = !["CONVERSATION_READ", "TASK_READ", "COMPENSATION_READ", "ISSUE_READ", "FLOW_RESULTS_READ", "RECOVERY_RESULTS_READ", "CUSTOMER_STATE_READ"].some(can);
 
   return (
     <div className="page">
@@ -31,6 +31,7 @@ export default function WorkPage() {
 
       <div className="grid-2">
         <div className="stack">
+          {can("CONVERSATION_READ") && role !== "OWNER" && role !== "ADMIN" && <MyConversations />}
           {can("TASK_READ") && (
             <section className="card rise">
               <div className="card-head">
@@ -105,6 +106,30 @@ function FlowSummary() {
           <div className="fact cs"><div className="k">1차 메시지 뒤 문의</div><div className="v num">{results.data.inquiryRates.find((row) => row.step === 1)?.inquiredCustomers ?? 0}명</div></div>
         </div>
       )}
+    </section>
+  );
+}
+
+function MyConversations() {
+  const list = useLoad(() => crm.conversations(), []);
+  const urgent = (list.data?.conversations ?? []).filter((c) => c.status !== "CLOSED" && (c.responseRequired || c.approvalPending || c.executionFailed))
+    .sort((a, b) => +new Date(a.nextResponseDueAt ?? a.updatedAt) - +new Date(b.nextResponseDueAt ?? b.updatedAt)).slice(0, 5);
+  return (
+    <section className="card tint-sky rise">
+      <div className="card-head"><h2>응답이 필요한 상담</h2><span className="sub">기한 순서</span><Link className="more" href="/console">상담 작업대 열기</Link></div>
+      {list.loading && !list.data ? <Loading lines={2} /> : list.error && !list.data ? <Problem error={list.error} retry={list.reload} /> :
+        !urgent.length ? <Empty title="지금 응답이 필요한 상담이 없어요" mascot={false} /> : (
+          <div className="rows">
+            {urgent.map((c) => (
+              <Link key={c.id} className="row" href="/console">
+                <span><span className="name">{c.customerName}</span><span className="meta" style={{ display: "block" }}>{c.subject}</span></span>
+                <span className="meta">{c.approvalPending ? <span className="pill rose">승인 대기</span> : <span className="pill sky">응답 필요</span>}</span>
+                <span className="meta">{c.assigneeName ?? "미배정"}</span>
+                <span className="more-link">열기</span>
+              </Link>
+            ))}
+          </div>
+        )}
     </section>
   );
 }
