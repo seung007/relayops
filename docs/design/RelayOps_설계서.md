@@ -1548,7 +1548,7 @@ flowchart LR
 | 합성 가드와 `ai:8000` | 가드를 지우지 않고, loopback이 아닌 Python 주소는 명시 허용 목록(`relayops.crm.synthetic.internal-ai-hosts`)·사설 주소로만 풀림·16자 이상 서비스 토큰이 모두 맞을 때만 시작 | `SyntheticEnvironmentGuardTest`, 로컬 재현 |
 | 모델 묶음 | Python 이미지에 `models/`를 읽기 전용으로 넣고, `/health`가 적재된 판·해시 검사 실패 이유를 알림. 릴리스 기록에 모델 판·해시 | `test_health_model.py`, 로컬 재현 |
 | Python과 DB | Python은 DB 네트워크에 없고 DB 자격증명도 없다. app·data 네트워크는 바깥 연결이 없다(internal) | 로컬 재현(연결 시도 실패) |
-| 프록시와 로그인 제한 | Java는 신뢰 대역(`relayops.auth.trusted-proxies`)에서 온 X-Forwarded-For만 오른쪽부터 읽는다. 설정이 없으면 연결 주소만. 프록시 뒤에서 모든 직원이 한 주소로 묶여 5번 실패로 전원이 15분 막히던 문제를 막음 | `ClientAddressTest`, 로컬 재현(두 접속자) |
+| 프록시와 로그인 제한 | Java는 신뢰 주소(`relayops.auth.trusted-proxies`, 입구·두 화면 서버의 고정 주소. 대역 전체를 믿으면 게이트웨이를 거친 접속자도 프록시로 보게 됨)에서 온 X-Forwarded-For만 오른쪽부터 읽는다. 설정이 없으면 연결 주소만. 프록시 뒤에서 모든 직원이 한 주소로 묶여 5번 실패로 전원이 15분 막히던 문제를 막음 | `ClientAddressTest`, 로컬 재현(두 접속자) |
 | CI와 배포 분리 | 배포 워크플로는 main CI 성공으로 돌지 않고, 사람이 SHA 40자리를 지정할 때만. 그 커밋 CI 성공 확인, 이미지는 SHA 태그만(latest 없음), 배포는 `production` 환경을 거침 | 워크플로 정의, CI 배포 구성 검사 |
 | 릴리스 기록·되돌리기 | `release.json`에 코드 SHA·이미지 digest·모델 해시·스키마 판. `deploy.sh`는 digest만 쓰고, 이전 성공 기록이 있고 스키마가 그대로일 때만 되돌림 | CI 배포 구성 검사 |
 | 스키마 변경 전 백업 | DB 스키마 판이 오르면 바꾸기 직전 `pg_dump`·`pg_restore --list` 확인, 실패하면 바꾸지 않음. 배포 실패 시 자동 되돌림 대신 Java를 멈추고 복구 절차를 남김 | 스크립트(서버 실행 전) |

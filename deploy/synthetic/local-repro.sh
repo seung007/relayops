@@ -3,6 +3,7 @@
 #   deploy/synthetic/local-repro.sh up      # jar 빌드 → 이미지 빌드 → 기동 → 점검
 #   deploy/synthetic/local-repro.sh check   # 떠 있는 묶음 점검만
 #   deploy/synthetic/local-repro.sh down    # 이 묶음의 컨테이너·볼륨만 지움(다른 DB·볼륨은 건드리지 않음)
+#   REPRO_PREBUILT=1 …/local-repro.sh up    # relayops-*:synthetic-local 이미지를 미리 만들어 둔 경우(사내 프록시 등으로 빌드를 따로 할 때) 빌드 생략
 # 비밀값은 deploy/synthetic/.env에 무작위로 한 번 만들고(저장소에 올리지 않음) 화면·로그에 찍지 않는다.
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -26,13 +27,17 @@ secrets() {
 
 up() {
   secrets
-  (cd "$ROOT/apps/backend" && ./gradlew bootJar --no-daemon -q)
-  $DC up -d --build postgres ai backend
+  BUILD=--build
+  if [ "${REPRO_PREBUILT:-0}" = 1 ]; then BUILD=--no-build; else (cd "$ROOT/apps/backend" && ./gradlew bootJar --no-daemon -q); fi
+  $DC up -d $BUILD postgres ai backend
   wait_for backend
   # 방문자 화면이 쓸 회사 번호는 DB가 정한 값을 읽어 고객 화면 빌드 인자로 넣는다.
   org=$($DC exec -T postgres psql -U relayops -d relayops -Atc "SELECT id FROM organizations WHERE name = 'F0 시험 회사 A'")
   grep -q '^VISITOR_ORGANIZATION_ID=' "$ENV" && sed -i "s/^VISITOR_ORGANIZATION_ID=.*/VISITOR_ORGANIZATION_ID=$org/" "$ENV" || echo "VISITOR_ORGANIZATION_ID=$org" >> "$ENV"
-  $DC up -d --build web customer caddy
+  if [ "${REPRO_PREBUILT:-0}" = 1 ]; then
+    echo "주의: 미리 만든 고객 화면 이미지는 방문자 회사 번호 $org 로 빌드돼 있어야 한다" >&2
+  fi
+  $DC up -d $BUILD web customer caddy
   for _ in $(seq 1 60); do [ "$(curl -s -o /dev/null -w '%{http_code}' $STAFF/login)" = 200 ] && break; sleep 2; done
   check
 }
@@ -91,10 +96,15 @@ PY
       -d "{\"email\":\"nobody$i@f0.relayops.test\",\"password\":\"wrong\"}" $STAFF/backend/console/auth/login)
   done
   expect "$last" 429 "같은 접속자는 위조 머리글을 바꿔도 6번째에 제한"
-  other=$($DC exec -T caddy sh -c "cd /tmp && rm -f k && wget -q -O c.json --save-cookies k --keep-session-cookies http://127.0.0.1:18880/backend/console/auth/csrf && \
-    tk=\$(sed 's/.*\"token\":\"\\([^\"]*\\)\".*/\\1/' c.json) && wget -q -S -O /dev/null --load-cookies k --save-cookies k --keep-session-cookies \
-    --header 'Content-Type: application/json' --header \"X-CSRF-TOKEN: \$tk\" --post-data '{\"email\":\"f0-agent@f0.relayops.test\",\"password\":\"$PASSWORD\"}' \
-    http://127.0.0.1:18880/backend/console/auth/login 2>&1 | grep -m1 'HTTP/' | awk '{print \$2}'" || true)
+  # 다른 접속자: 입구 네트워크에 붙은 일회용 컨테이너(신뢰 프록시가 아닌 주소)에서 입구를 거쳐 정상 로그인
+  other=$(docker run --rm --network relayops-synthetic_edge relayops-web:synthetic-local node -e '
+    const base = "http://caddy:18880/backend/console/auth";
+    (async () => {
+      const r1 = await fetch(base + "/csrf"); const cookie = r1.headers.get("set-cookie").split(";")[0]; const { token } = await r1.json();
+      const r2 = await fetch(base + "/login", { method: "POST", headers: { "Content-Type": "application/json", "X-CSRF-TOKEN": token, cookie },
+        body: JSON.stringify({ email: "f0-agent@f0.relayops.test", password: process.argv[1] }) });
+      console.log(r2.status);
+    })().catch(() => console.log(0));' "$PASSWORD" || true)
   expect "$other" 200 "다른 접속자의 정상 로그인은 막히지 않음"
   rm -rf "$J"
   echo "checks=$((pass + fail)) fail=$fail"

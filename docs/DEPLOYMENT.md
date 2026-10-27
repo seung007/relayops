@@ -23,7 +23,7 @@ EC2 1대 (Docker Compose, deploy/compose.prod.yaml)
                                                           └→ ai:8000 (Local Baseline)
 ```
 
-외부에 열리는 포트는 Caddy의 80·443과 고객 화면 앱용 8081뿐이다. 네트워크는 셋으로 나눈다: edge(Caddy·두 화면), app(두 화면·Java·Python, 바깥 연결 없음, 172.30.0.0/16), data(Java·PostgreSQL, 바깥 연결 없음). Python은 data 네트워크에 없고 DB 자격증명도 없다. 한 장 구조와 선택 필요 항목은 설계서 6부 3장.
+외부에 열리는 포트는 Caddy의 80·443과 고객 화면 앱용 8081뿐이다. 네트워크는 셋으로 나눈다: edge(Caddy·두 화면), app(두 화면·Java·Python, 바깥 연결 없음, 172.30.0.0/16), data(Java·PostgreSQL, 바깥 연결 없음). Python은 data 네트워크에 없고 DB 자격증명도 없다. Caddy(172.31.0.10)와 두 화면 서버(app 172.30.0.20·.21)는 고정 주소이고, Java는 이 세 주소에서 온 X-Forwarded-For만 믿어 로그인 실패 제한을 실제 접속자별로 센다. 한 장 구조와 선택 필요 항목은 설계서 6부 3장.
 
 ## 2. 서버 만들기 (AWS 콘솔, 한 번)
 
