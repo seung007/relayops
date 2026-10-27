@@ -81,6 +81,7 @@
 - 2026-10-27 UI 통합(`feature/ui-integration`): 코워크 디자인을 세션 화면에 이식, 메뉴는 `/me` 허용 기능 기준. 옛 콘솔 결함 2건은 `fix/legacy-console-defects`(PR #23). 남은 것: 연결 전 기능(이름 검색·상담함·단계 이동표·요청자 기준 승인·설정 탭·비회원 문의·담당자 목록)의 세션 주소, 설계서 4부 1장 시각 기준과 이식한 시안(SUIT·그라데이션·파스텔)의 충돌 결정. 배포는 전체 완성 후.
 - 2026-10-27 검토 보완 v2 인수(S0): 시작 `feature/ui-integration` ba50f73, 미커밋 없음. 선행 PR #21(9299f43)·#22(c1ea0c6, V45)·#23(e1700c5, C07 서버)·#24(ba50f73) 모두 초안·CI 5개 통과. 완료: 상태·정정 사건 경계, 고객 가치 허용 목록, 세션 UI 이식. 다음 미완료: S1 C01·C02·C03·C06 → S2 세션 업무 API → S3 화면 연결 → S4 측정·보고 → S5 인프라 → S6 실측 → S7. PR은 앞 PR head를 base로 한 줄로 쌓음, main 병합·배포 보류.
 - 2026-10-27 S1(`feature/crm-risk-recovery-links`): 직원 확인 위험 근거(재문의·심각 의견·취소), 회복 근거 판·추가 확인, 대조군 공통 확인 판정, 365일 넘는 구간 진입 유지(재현 후 수정). V46. 남은 것: 확인 버튼 화면(S3).
+- 2026-10-27 옛 콘솔 API 결함(`fix/legacy-console-defects`): 개선 과제 완료 포함 목록 500 수정, 고객 가치 읽기를 대표·운영 관리자·마케팅 담당자로 좁힘(D31).
 - Python 실행: `cd apps/ai && uv sync --group dev && uv run pytest`. 모델 다시 학습: `uv run python -m app.cstype.train --out models/cstype --code-version <sha>`.
 
 ## 작업 종료 체크리스트

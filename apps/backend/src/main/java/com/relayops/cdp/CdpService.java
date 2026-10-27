@@ -819,8 +819,8 @@ public class CdpService {
         db.query("SELECT source_type, count(*) FROM voc_sources WHERE organization_id=? AND customer_id = ANY(?) GROUP BY source_type ORDER BY source_type",
                 rs -> { byType.put(rs.getString(1), rs.getLong(2)); }, org, ids);
         view.put("vocSources", Map.of("count", byType.values().stream().mapToLong(v -> (Long) v).sum(), "byType", byType));
-        // 상담사에게는 가치·세그먼트·VIP 기준 충족을 주지 않는다(DOMAIN 원칙 7, 설계 v6 D40). 가치 스냅샷은 구현 단계 4
-        if (actor.role() != Actor.Role.AGENT) {
+        // 고객 가치·세그먼트·VIP 기준 충족은 대표·운영 관리자·마케팅 담당자에게만(허용 목록, 결정사항 D31). 그 밖의 직책에는 칸 자체를 주지 않는다
+        if (actor.canSeeCustomerValue()) {
             Map<String, Object> value = new LinkedHashMap<>();
             // 최근 고객 가치 실행의 이 기준 고객 스냅샷(설계 v6 D14·D35~D39). 상담사에게는 이 블록 전체를 주지 않는다
             List<Map<String, Object>> snap = db.queryForList("""

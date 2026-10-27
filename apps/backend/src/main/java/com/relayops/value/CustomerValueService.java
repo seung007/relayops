@@ -300,9 +300,11 @@ public class CustomerValueService {
         if (!actor.isManager()) throw new ApiException(HttpStatus.FORBIDDEN, "PERMISSION_DENIED", "고객 가치 실행은 팀장만 할 수 있습니다.");
     }
 
-    /** 10.4: 결과 읽기는 ADMIN·MANAGER·CX_MANAGER·PLANNER, 상담사 불가. */
+    /** 결과 읽기는 대표·운영 관리자·마케팅 담당자만(허용 목록, 결정사항 D31). */
     private static void requireReader(Actor actor) {
-        if (actor.role() == Actor.Role.AGENT) throw new ApiException(HttpStatus.FORBIDDEN, "PERMISSION_DENIED", "상담사는 고객 가치를 볼 수 없습니다.");
+        if (!actor.canSeeCustomerValue()) {
+            throw new ApiException(HttpStatus.FORBIDDEN, "PERMISSION_DENIED", "고객 가치는 대표·운영 관리자·마케팅 담당자만 볼 수 있습니다.");
+        }
     }
 
     private static Instant parse(String value, boolean notFuture) {

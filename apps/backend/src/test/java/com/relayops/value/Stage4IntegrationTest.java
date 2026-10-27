@@ -40,8 +40,9 @@ class Stage4IntegrationTest {
     void reset() {
         db.execute("TRUNCATE organizations,users,mock_commerce_orders,mock_cancellation_results,products,cdp_ingestion_runs RESTART IDENTITY CASCADE");
         db.update("INSERT INTO organizations(id,name) VALUES(1,'Demo')");
-        db.update("INSERT INTO users(id,display_name) VALUES(1,'Manager'),(2,'Agent'),(3,'CX'),(4,'Planner')");
-        db.update("INSERT INTO organization_members(organization_id,user_id,role) VALUES(1,1,'MANAGER'),(1,2,'AGENT'),(1,4,'PLANNER')");
+        db.update("INSERT INTO users(id,display_name) VALUES(1,'Manager'),(2,'Agent'),(3,'CX'),(4,'Planner'),(5,'Owner')");
+        // 5: 대표. 고객 가치는 대표·운영 관리자·마케팅 담당자만 봄(결정사항 D31)
+        db.update("INSERT INTO organization_members(organization_id,user_id,role) VALUES(1,1,'MANAGER'),(1,2,'AGENT'),(1,4,'PLANNER'),(1,5,'OWNER')");
         LegacyCxManagerFixture.restore(db, 1, 3);
         db.update("INSERT INTO organization_settings(organization_id) VALUES(1)");
         db.update("INSERT INTO customers(id,organization_id,external_key,name) VALUES(601,1,'a','가'),(602,1,'b','나'),(603,1,'c','다')");
@@ -69,7 +70,7 @@ class Stage4IntegrationTest {
 
     @SuppressWarnings("unchecked")
     Map<String, Object> snapshot(long runId, long customer) {
-        return ((List<Map<String, Object>>) values.snapshots(1, 1, runId, 0, 200).get("items")).stream()
+        return ((List<Map<String, Object>>) values.snapshots(1, 5, runId, 0, 200).get("items")).stream()
                 .filter(m -> ((Number) m.get("customerId")).longValue() == customer).findFirst().orElseThrow();
     }
 
@@ -99,7 +100,10 @@ class Stage4IntegrationTest {
 
         assertThatThrownBy(() -> values.latest(1, 2)).isInstanceOf(ApiException.class);
         assertThatThrownBy(() -> values.run(1, 3, Instant.now().toString(), null)).isInstanceOf(ApiException.class);
-        assertThat(values.latest(1, 4).get("result")).extracting("state").isEqualTo("HAS_RESULT");
+        assertThat(values.latest(1, 5).get("result")).extracting("state").isEqualTo("HAS_RESULT");
+        // 대표·운영 관리자·마케팅 담당자 외에는 결과를 읽지 못함(D31): 팀장·기획 담당자도 거절
+        assertThatThrownBy(() -> values.latest(1, 1)).isInstanceOf(ApiException.class);
+        assertThatThrownBy(() -> values.latest(1, 4)).isInstanceOf(ApiException.class);
         assertThatThrownBy(() -> db.update("UPDATE customer_value_snapshots SET cost=0")).hasMessageContaining("append-only");
     }
 
