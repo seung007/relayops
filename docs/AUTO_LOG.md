@@ -190,3 +190,6 @@
 - 2026-10-27T11:47:02.226Z · changed · `tools/perf-s6/d6.sh`
 - 2026-10-27T11:56:25.521Z · changed · `/tmp/claude-0/-home-user-relayops/9a00dfb9-f0c2-5771-8a95-42184dc2186b/scratchpad/deploy-reco-draft.md`
 - 2026-10-27T16:46:31.578Z · changed · `apps/backend/src/test/java/com/relayops/security/ConversationPagingApiTest.java`
+- 2026-10-27T17:02:14.334Z · changed · `apps/backend/src/main/java/com/relayops/crm/flow/FakeMessageChannel.java`
+- 2026-10-27T17:05:46.844Z · changed · `apps/backend/src/test/java/com/relayops/crm/flow/FlowDispatchRetryTest.java`
+- 2026-10-27T17:11:43.584Z · changed · `tools/perf-s6/d6r.sh`
