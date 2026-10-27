@@ -37,6 +37,7 @@ class FlowEvaluationRunApiTest {
 
     @LocalServerPort int port;
     @Autowired JdbcTemplate db;
+    @Autowired com.relayops.crm.flow.ConsumableFlowService flows;
     long orgA;
     long marketer;
 
@@ -147,14 +148,17 @@ class FlowEvaluationRunApiTest {
         assertThat(java.time.Instant.parse(snapshot.get("stateGate").get("finishedAt").asText()))
                 .as("상태 실행이 진입보다 먼저 끝남").isBefore(((Timestamp) e.get("enrolled_at")).toInstant());
         assertThat(snapshot.get("flowJobRunId").asLong()).isEqualTo(flowJob);
-        Map<String, Object> flowRun = db.queryForMap("SELECT basis_date, as_of_at, input_watermark FROM job_runs WHERE id = ?", flowJob);
+        Map<String, Object> flowRun = db.queryForMap("SELECT basis_date, as_of_at, input_watermark, input_event_seq FROM job_runs WHERE id = ?", flowJob);
         assertThat(java.time.Instant.parse(snapshot.get("evaluatedAt").asText())).as("선정 기준 시각 = 흐름 실행 행의 as_of_at")
                 .isEqualTo(((Timestamp) flowRun.get("as_of_at")).toInstant());
         assertThat(snapshot.get("basisDate").asText()).isEqualTo(flowRun.get("basis_date").toString());
         JsonNode boundary = snapshot.get("inputBoundary");
         assertThat(boundary.get("source").asText()).isEqualTo("JOB_RUN");
-        assertThat(boundary.get("orderIdWatermark").asLong()).as("선정 쿼리가 쓴 주문 경계 = 실행 행의 input_watermark")
-                .isEqualTo(((Number) flowRun.get("input_watermark")).longValue()).isGreaterThanOrEqualTo(((Number) e.get("base_order_id")).longValue());
+        assertThat(boundary.get("kind").asText()).isEqualTo("EVENT_SEQ");
+        assertThat(boundary.get("committedInputSeq").asLong()).as("선정 쿼리가 쓴 사건 번호 경계 = 실행 행의 input_event_seq")
+                .isEqualTo(((Number) flowRun.get("input_event_seq")).longValue());
+        assertThat(boundary.get("orderIdWatermarkReference").asLong()).as("주문 ID 상한은 참고값으로 따로")
+                .isEqualTo(((Number) flowRun.get("input_watermark")).longValue());
         assertThat(snapshot.has("maxOrderIdAtWrite")).as("참고값은 경계와 따로").isTrue();
         JsonNode chosen = snapshot.get("chosen");
         assertThat(chosen.get("lineId").asLong()).isEqualTo(((Number) e.get("base_line_id")).longValue());
@@ -192,7 +196,7 @@ class FlowEvaluationRunApiTest {
 
     /**
      * 입력 고정의 실제 범위(부록 B-8 "흐름 진입 선정 근거 기록"의 입력 고정): 실패 뒤 재개는 같은 실행 행의 기준 시각·주문 경계로 고르고,
-     * 경계 뒤에 생긴 주문은 그 실행에서 쓰지 않음. 기존 주문의 취소는 경계 시점으로 되돌리지 못해 평가 때 이미 알려진 취소가 반영됨(보내지 않는 쪽).
+     * 경계 뒤에 커밋된 주문은 그 실행에서 쓰지 않음. 경계 뒤 취소는 고정 입력에는 들어오지 않지만 진입 직전 최신 검사가 막음(BASE_LINE_NO_LONGER_VALID).
      * 진입 뒤 취소는 근거를 고치지 않고 다음 평가의 최신 검사가 멈춤.
      */
     @Test
@@ -220,12 +224,13 @@ class FlowEvaluationRunApiTest {
         }
         assertThat(failed.get("status").asText()).isEqualTo("FAILED");
         Map<String, Object> flowRun = db.queryForMap("""
-                SELECT id, basis_date, as_of_at, input_watermark FROM job_runs WHERE job_key = 'crm.flow-evaluation.CONSUMABLE_REORDER_V1'""");
-        long boundary = ((Number) flowRun.get("input_watermark")).longValue();
+                SELECT id, basis_date, as_of_at, input_watermark, input_event_seq FROM job_runs WHERE job_key = 'crm.flow-evaluation.CONSUMABLE_REORDER_V1'""");
+        long boundary = ((Number) flowRun.get("input_event_seq")).longValue();
 
         // 실패와 재개 사이: 경계 뒤 새 주문(늦게 들어온 구매), 아직 평가 안 된 고객의 기존 주문 취소
         long lateOrder = lateDuePurchase(lateBuyer);
-        assertThat(lateOrder).isGreaterThan(boundary);
+        assertThat(db.queryForObject("SELECT min(input_seq) FROM crm_source_events WHERE source_type = 'ORDER' AND order_id = ?", Long.class, lateOrder))
+                .as("늦은 주문의 사건 번호는 경계 뒤").isGreaterThan(boundary);
         db.update("UPDATE orders SET status = 'CANCELED', canceled_at = now() WHERE customer_id = ?", canceledLater);
 
         java.time.Instant beforeResume = java.time.Instant.now();
@@ -240,10 +245,12 @@ class FlowEvaluationRunApiTest {
                 .isEqualTo(((Timestamp) flowRun.get("as_of_at")).toInstant()).isBefore(beforeResume);
         assertThat(snapshot.get("basisDate").asText()).isEqualTo(flowRun.get("basis_date").toString());
         assertThat(snapshot.get("stateGate").get("basisDate").asText()).isEqualTo(flowRun.get("basis_date").toString());
-        assertThat(snapshot.get("inputBoundary").get("orderIdWatermark").asLong()).isEqualTo(boundary);
+        assertThat(snapshot.get("inputBoundary").get("committedInputSeq").asLong()).as("재개해도 같은 사건 번호 경계").isEqualTo(boundary);
         assertThat(snapshot.get("maxOrderIdAtWrite").asLong()).as("참고값은 경계 뒤 주문까지 봄").isGreaterThanOrEqualTo(lateOrder);
         assertThat(enrollments(lateBuyer)).as("경계 뒤 주문은 이 실행에서 쓰지 않음").isZero();
-        assertThat(enrollments(canceledLater)).as("평가 때 이미 알려진 취소는 반영(되돌려 고정하지 않음)").isZero();
+        assertThat(enrollments(canceledLater)).as("경계 뒤 취소는 고정 입력에 없지만 진입 직전 최신 검사가 막음").isZero();
+        assertThat(flows.eventLines(orgA, canceledLater, ((Timestamp) flowRun.get("as_of_at")).toInstant(), boundary).lines())
+                .as("같은 경계로 다시 계산하면 취소 전 입력(원래 후보)이 나옴").hasSize(1);
 
         // 경계 뒤 주문은 다음 평가(고객 한 명 평가는 그 순간 경계)에서 쓰임
         Session marketer = as(MARKETER);

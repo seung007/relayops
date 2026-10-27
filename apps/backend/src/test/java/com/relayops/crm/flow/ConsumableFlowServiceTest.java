@@ -179,6 +179,8 @@ class ConsumableFlowServiceTest {
         assertThat(snapshot.get("stateGate").get("jobRunId").asLong()).isEqualTo(stateJob);
         assertThat(snapshot.get("stateGate").get("basisDate").asText()).isEqualTo(day.toString());
         assertThat(snapshot.get("flowJobRunId").asLong()).isEqualTo(flowJob);
+        assertThat(snapshot.get("inputBoundary").get("kind").asText()).as("사건 번호가 없는 실행 행(V44 이전)은 주문 ID 경계로 이어 감, 숫자를 다시 해석하지 않음")
+                .isEqualTo("ORDER_ID");
         assertThat(attempts(c)).extracting(a -> a.get("status")).as("지금 시각으로는 1·2단계 기한이 모두 지나 보내지 않음").containsExactly("EXPIRED", "EXPIRED");
     }
 

@@ -59,15 +59,16 @@ class FlowEvaluationRuns implements DailyCustomerRuns.Job {
     }
 
     /**
-     * 하루 실행 안의 선정은 실행 행이 처음 만들어질 때 고정한 기준 시각·주문 경계와 전달받은 기준일을 쓴다(재개·자정 넘김에도 같음,
-     * 부록 B-8 "흐름 진입 선정 근거 기록"의 입력 고정). 진행 중 진입의 중단·발송은 실제 지금 시각으로 판단한다.
+     * 하루 실행 안의 선정은 실행 행이 처음 만들어질 때 고정한 기준 시각·사건 번호 경계와 전달받은 기준일을 쓴다(재개·자정 넘김에도 같음,
+     * 부록 B-8 "흐름 진입 선정 근거 기록"의 입력 고정, "주문 원천 사건과 재구매 선정 입력 경계"). 사건 번호가 없는 V44 이전 실행 행은
+     * 주문 ID 상한으로 이어 간다. 진행 중 진입의 중단·발송은 실제 지금 시각으로 판단한다.
      */
     @Override
     public void evaluateInRun(long organizationId, long customerId, long actorUserId, long jobRunId, LocalDate basis) {
         ConsumableFlowService.Selection selection = db.queryForObject("""
-                SELECT as_of_at, input_watermark FROM job_runs WHERE organization_id = ? AND id = ?""",
+                SELECT as_of_at, input_watermark, input_event_seq FROM job_runs WHERE organization_id = ? AND id = ?""",
                 (rs, n) -> new ConsumableFlowService.Selection("JOB_RUN", jobRunId, basis, rs.getTimestamp("as_of_at").toInstant(),
-                        rs.getLong("input_watermark")), organizationId, jobRunId);
+                        rs.getLong("input_watermark"), (Long) rs.getObject("input_event_seq", Long.class)), organizationId, jobRunId);
         flows.evaluate(organizationId, customerId, Instant.now(), selection);
     }
 }

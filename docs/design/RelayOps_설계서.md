@@ -2025,11 +2025,27 @@ teams·team_members(용량·응대 상태·마지막 배정), saved_views(검증
 | `input_snapshot` | `evaluatedAt`(선정 기준 시각), `basisDate`·`timezone`, `stateGate{jobRunId, basisDate, finishedAt}`, `flowJobRunId`(하루 실행이면 그 실행, 고객 한 명 평가면 null), `inputBoundary{source, asOfAt, orderIdWatermark}`(선정 쿼리가 실제로 쓴 경계, 아래 "입력 고정"), `maxOrderIdAtWrite`(진입 행을 쓸 때 읽은 주문 ID 최댓값 — 참고값이며 선정 경계가 아님), `validLineCount`(경계 안 유효 품목 수), `flow{activatedAt, controlPercent}`, `chosen{productId, orderId, lineId, purchaseDate, productCycleVersion, cycleDays, step1At, bucket}`, `dueCandidates`(그때 예정이 된 상품마다 품목·주기 판·1단계 시각) |
 | 입력 고정(2026-10-27 Codex 검토 뒤 보완) | 기존 장치 B-2("매 실행은 basis_date, as_of_at, input_watermark, settings_version_id를 고정한다")를 흐름 선정에 적용. 하루 실행: `job_runs.as_of_at`과 `input_watermark`를 실행 행을 처음 만드는 같은 INSERT에서 정하고(그 회사 주문 ID 최댓값) 재개에도 바꾸지 않음. 선정 쿼리는 `o.ordered_at <= as_of_at AND o.id <= input_watermark`로 품목을 읽고, 1단계 예정 판단·기준일·`stateGate`는 실행 행의 `as_of_at`·`basis_date`를 씀(`Instant.now()`를 쓰지 않음). 고객 한 명 평가: 평가 시작 때 같은 두 값(지금 시각, 주문 ID 최댓값)을 한 번 읽어 그 평가 안에서 고정(`source = EVALUATION`) |
 | 선정과 진행의 구분 | 고정 입력은 **새 진입을 고르는 데만** 씀. 이미 진입한 건의 재구매 중단·반품 중단·동의·주의 표시 검사와 발송 시각 판단은 지금 시각과 최신 주문·동의를 씀(발송 직전 최신 검사 유지) |
-| 보장하는 것과 못 하는 것 | 보장: 같은 하루 실행의 모든 고객과 재개가 같은 기준 시각·같은 기준일·같은 새 주문 범위로 고름(경계 뒤에 생긴 주문은 다음 실행). 못 함: 기존 주문의 취소·결제 환불·반품 환불은 원장 행이 그 자리에서 바뀌고 결제 환불에는 시각 칸이 없어 기준 시각 시점으로 되돌릴 수 없음 — 선정은 평가 때 이미 알려진 취소·환불을 반영해 그 주문을 빼고(보내지 않는 쪽), 고른 품목·후보는 스냅숏에 남겨 사후 대조. 완전한 고정은 B-2 `crm_source_events`(추가형 원천 사건)가 필요한 수집 체계 변경이라 이 절 범위 밖. 주문 ID는 커밋 순서와 같지 않아 경계보다 작은 ID가 늦게 커밋되면 재개 때 들어올 수 있음(한계). 자정을 넘겨 다시 부르면 새 기준일의 새 실행이고 전날 실패한 실행은 이어 가지 않음(기존 규칙) |
+| 보장하는 것과 못 하는 것 | (2026-10-27 뒤 "주문 원천 사건과 재구매 선정 입력 경계"가 V44 이후 새 실행의 주문 입력을 사건 번호 경계로 대체함. 아래는 주문 ID 경계로 남은 V44 이전 실행의 설명) 보장: 같은 하루 실행의 모든 고객과 재개가 같은 기준 시각·같은 기준일·같은 새 주문 범위로 고름(경계 뒤에 생긴 주문은 다음 실행). 못 함: 기존 주문의 취소·결제 환불·반품 환불은 원장 행이 그 자리에서 바뀌고 결제 환불에는 시각 칸이 없어 기준 시각 시점으로 되돌릴 수 없음 — 선정은 평가 때 이미 알려진 취소·환불을 반영해 그 주문을 빼고(보내지 않는 쪽), 고른 품목·후보는 스냅숏에 남겨 사후 대조. 완전한 고정은 B-2 `crm_source_events`(추가형 원천 사건)가 필요한 수집 체계 변경이라 이 절 범위 밖. 주문 ID는 커밋 순서와 같지 않아 경계보다 작은 ID가 늦게 커밋되면 재개 때 들어올 수 있음(한계). 자정을 넘겨 다시 부르면 새 기준일의 새 실행이고 전날 실패한 실행은 이어 가지 않음(기존 규칙) |
 | `decision_reasons` | 통과한 조건 코드 목록: `STEP1_DUE_WITHIN_48H`, `NO_ACTIVE_PROMOTION`, `CONSENT_GRANTED`, `NO_CAUTION_FLAG`, `NOT_IN_RECOVERY`, `EARLIEST_DUE_PRODUCT`, 다른 상품이 기다리면 `OTHER_PRODUCTS_WAIT_FOR_CUSTOMER_SLOT`. 군(발송·대조)은 기존 칸 |
 | 생애 단계 | 지금 선정은 생애 단계를 읽지 않으므로 단계 필터·`state_run_id` 칸을 더하지 않음. 흐름이 단계 값을 읽게 되면 그때 스냅숏에 그 실행의 결과 판을 더함 |
 | 정정과의 경계 | 정정은 진입·스냅숏·발송을 만들거나 고치지 않음(2부 6장). 발송 직전 최신 구매·수신 철회 검사는 그대로 |
 | 판단 설명 기록 | 3부 4장 `decision_records`(모든 판단 종류의 한 표)는 아직 만들지 않음. 흐름 진입의 근거는 이 두 칸이 원천이고, 표를 만들 때 옮김 |
+
+#### 주문 원천 사건과 재구매 선정 입력 경계 (2026-10-27, B-2 첫 적용)
+
+정한 이유: 앞 절의 입력 고정은 기준 시각·기준일·주문 ID 상한까지라, 기존 주문의 취소·환불과 작은 주문 ID의 늦은 커밋을 고정하지 못했다. B-2 "주문·환불 변경을 추가형 `crm_source_events`로 정규화"와 B-3 `crm_tenant_cursors.committed_input_seq`("수집 트랜잭션에서 행 잠금 후 연속 seq 할당")를 재구매 선정 경로 하나에 실제로 연결한다.
+
+| 항목 | 계약 |
+|---|---|
+| 표(V44) | `crm_tenant_cursors(organization_id PK, committed_input_seq, baseline_input_seq, baseline_at)` — B-3의 상태 실행권·활성 포인터 칸은 상태 계산을 연결할 때 더함. `crm_source_events(id, organization_id, input_seq, customer_id, order_id, source_type, source_id, source_revision, event_type, occurred_at null 가능, received_at, payload, supersedes_id null 가능, baseline)` UNIQUE(회사, input_seq), UNIQUE(회사, source_type, source_id, source_revision, event_type), 추가만(수정·삭제 트리거로 거절). `crm_product_cycles.input_seq`. `crm_flow_setting_versions`(흐름 설정 변경 이력, 추가만) |
+| 쓰기 방식 | DB 트리거. `orders`·`order_items`·`payments`·`order_returns`의 추가, 선정 관련 칸 변경, 삭제가 일어나면 같은 트랜잭션에서 회사 커서 행을 UPDATE(행 잠금은 커밋까지 유지)해 다음 번호를 받고 사건을 넣음. 업무 데이터·사건·커서는 함께 커밋되거나 함께 롤백됨. 같은 회사의 쓰기는 커서 행 잠금으로 줄을 서므로 번호 순서 = 커밋 순서. MAX(id)·일반 시퀀스로 대신하지 않음. 상품 주기 판 추가와 흐름 설정 변경도 같은 커서에서 번호를 받음. 트리거를 고른 이유: 실제 쓰기 경로가 가져오기(`CdpService.ingestOrders`)·취소 작업자(`CancellationService.succeed`)·마이그레이션 시드·합성 시드 SQL·시험 SQL로 흩어져 있어 Java 한 곳에 두면 빠지는 경로가 생김 |
+| 사건 내용 | 바뀐 뒤 상태의 최소 사실만: 주문(고객, 상태, 구매 시각, 취소 시각), 품목(주문, 상품, 상태), 결제(상태), 반품(받은 시각, 환불 시각). 금액·상품명·사유 글은 넣지 않음. 원장에 시각이 없는 변경(결제 환불 등)은 `occurred_at` NULL이고 `received_at`만 기록 시각 — 시각을 만들어 내지 않음 |
+| 멱등·revision | `source_revision`은 원천 행마다 1부터 늘어남(커서 잠금 아래 계산). 같은 값으로 다시 쓰면(재수신·재실행) 선정 관련 칸이 바뀌지 않아 사건이 생기지 않음. 가져오기는 기존대로 같은 원천 주문을 건너뜀. 고유 키는 마지막 안전망 |
+| 전환 기준선 | V44 실행 때 있던 주문·품목·결제·반품·상품 주기·흐름 설정을 회사마다 `baseline = true` 사건으로 한 번 기록함(그때 상태만, `occurred_at`은 원장에 있는 구매·취소·반품 환불 시각만). 그 마지막 번호가 `baseline_input_seq`, 시각이 `baseline_at`. 기준선 이전의 변경 이력은 없음. 기준선 사실로 고른 진입은 근거에 `factsFromBaseline`으로 표시하고, 기준선 이전 시점은 재현 가능하다고 하지 않음. 마이그레이션 뒤 생긴 회사는 기준선 0 |
+| 선정 경계 | 하루 실행 행을 처음 만들 때 새 칸 `job_runs.input_event_seq`에 그 회사의 커밋된 `committed_input_seq`를 고정함(재개에도 유지). 기존 `input_watermark`(주문 ID)는 참고값으로 그대로 둠. `input_event_seq`가 없는 실행(V44 이전에 만든 행)은 주문 ID 경계로 이어 가고, 숫자를 사건 번호로 다시 해석하지 않음. 고객 한 명 평가는 평가 시작 때 커밋된 값을 한 번 읽음. 선정 쿼리는 경계 이하 사건을 원천별 마지막 상태로 투영해 유효 품목을 고름. 상품 주기는 `input_seq ≤ 경계`인 마지막 판, 흐름 설정(켜짐·시작 시각·대조군 비율)도 경계 이하 마지막 판을 씀 |
+| 최신 안전 검사 | 고정 입력으로 고른 뒤 진입 직전에 지금 원장으로 다시 확인함: 기준 품목이 지금도 유효한지(아니면 `BASE_LINE_NO_LONGER_VALID`로 건너뜀), 경계 뒤 같은 상품 재구매(`PURCHASED_AFTER_INPUT_BOUNDARY`), 지금 흐름이 켜져 있는지, 동의·주의 표시·회복 중·진행 중 판촉. 이미 진입한 건의 중단·발송은 기존대로 최신 데이터로 판단함. 건너뛰거나 멈춰도 고정 입력과 이미 남긴 근거는 고치지 않음. 과거 진입·배정·발송은 다시 실행하지 않음 |
+| 재현 범위 | 주문 입력 재현: 기준선 이후 경계에서 그때 유효 품목을 다시 계산할 수 있음. 상품 주기 판·흐름 설정: 같은 번호로 고정됨. 전체 후보 재현은 미완료: 동의(사건 표는 추가형이지만 이 번호에 연결되지 않음)·주의 표시·회복 중·진행 중 판촉은 평가 때의 최신 값이라 같은 경계로 다시 만들 수 없음 |
+| 범위 밖(후속) | 상태 계산·정정의 입력 연결(완료 조건: 상태 실행이 `input_event_seq`로 유효 주문을 투영하고 정정이 새 경계로 다시 계산), 동의 사건의 번호 연결(완료 조건: 동의 쓰기도 같은 커서에서 번호를 받고 선정이 경계 이하 동의로 판단), 주의 표시·회복 상태 이력, 상태 실행권 칸, 보관 삭제 |
 
 #### 회복 진입·확인 작업 첫 구현 (2026-10-26, 야간 위임 P2 두 번째 조각)
 

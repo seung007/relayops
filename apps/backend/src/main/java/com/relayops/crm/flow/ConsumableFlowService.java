@@ -28,7 +28,9 @@ import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.HashSet;
 import java.util.Optional;
+import java.util.Set;
 
 /**
  * 소모품 재구매 흐름 CONSUMABLE_REORDER_V1(부록 B-6, B-8 "소모품 재구매 흐름 첫 구현"). 평가 시각을 인자로 받아 같은 입력이면 같은 결과를 낸다.
@@ -59,17 +61,24 @@ public class ConsumableFlowService {
         this.consents = consents;
     }
 
-    record Line(long lineId, long orderId, long productId, Instant orderedAt) {}
+    public record Line(long lineId, long orderId, long productId, Instant orderedAt) {}
 
     record Flow(boolean enabled, Instant activatedAt, int controlPercent, boolean emergencyPaused) {}
 
     public record Evaluation(String flowStatus, List<Long> enrolled, int missed, List<String> skippedReasons, List<Map<String, Object>> enrollments) {}
 
     /**
-     * 새 진입을 고르는 입력 경계(부록 B-8 "흐름 진입 선정 근거 기록"의 입력 고정). 하루 실행은 실행 행의 기준일·as_of_at·input_watermark(JOB_RUN),
-     * 고객 한 명 평가는 평가 시작 때 읽은 지금 시각·주문 ID 최댓값(EVALUATION). 진행 중 진입의 중단·발송 판단에는 쓰지 않는다.
+     * 새 진입을 고르는 입력 경계(부록 B-8 "흐름 진입 선정 근거 기록"의 입력 고정, "주문 원천 사건과 재구매 선정 입력 경계").
+     * 하루 실행은 실행 행의 기준일·as_of_at·input_event_seq(JOB_RUN), 고객 한 명 평가는 평가 시작 때 읽은 지금 시각·커밋된 사건 번호(EVALUATION).
+     * inputEventSeq가 null이면 V44 이전에 만든 실행 행이라 주문 ID 상한(orderIdWatermark)으로 이어 간다(숫자를 사건 번호로 다시 해석하지 않음).
+     * 진행 중 진입의 중단·발송 판단에는 쓰지 않는다.
      */
-    public record Selection(String source, Long jobRunId, LocalDate basisDate, Instant asOf, long orderIdWatermark) {}
+    public record Selection(String source, Long jobRunId, LocalDate basisDate, Instant asOf, long orderIdWatermark, Long inputEventSeq) {}
+
+    /** 경계 안 유효 품목과 그중 전환 기준선 사실(그 이전 이력 없음)로 고른 품목. */
+    public record Selectable(List<Line> lines, Set<Long> fromBaseline) {}
+
+    record BoundaryFlow(Flow flow, long inputSeq, boolean baseline) {}
 
     static Instant step1(LocalDate basePurchase, int cycleDays, ZoneId zone) {
         return basePurchase.plusDays(cycleDays - 3L).atTime(LocalTime.of(10, 0)).atZone(zone).toInstant();
@@ -155,21 +164,29 @@ public class ConsumableFlowService {
             List<Long> enrolled = new ArrayList<>();
             List<String> skipped = new ArrayList<>();
             int missed = 0;
-            Selection input = selection != null ? selection : new Selection("EVALUATION", null, LocalDate.ofInstant(now, zone), now, maxOrderId(organizationId));
-            List<Line> selectable = validLines(organizationId, customerId, input.asOf(), input.orderIdWatermark());
+            Selection input = selection != null ? selection : new Selection("EVALUATION", null, LocalDate.ofInstant(now, zone), now, maxOrderId(organizationId),
+                    committedInputSeq(organizationId));
+            boolean events = input.inputEventSeq() != null;
+            Selectable selectable = events ? eventLines(organizationId, customerId, input.asOf(), input.inputEventSeq())
+                    : new Selectable(validLines(organizationId, customerId, input.asOf(), input.orderIdWatermark()), Set.of());
+            // 경계 이하 흐름 설정(켜짐·시작 시각·대조군 비율). 주문 ID 경계 실행은 설정 이력이 없어 지금 설정을 쓴다.
+            Optional<BoundaryFlow> boundaryFlow = events ? flowAt(organizationId, input.inputEventSeq()) : flow.map(f -> new BoundaryFlow(f, 0, false));
             List<Line> lines = validLines(organizationId, customerId, now);
 
-            if (flow.isPresent() && flow.get().enabled()) {
+            if (flow.isPresent() && flow.get().enabled() && (boundaryFlow.isEmpty() || !boundaryFlow.get().flow().enabled())) {
+                skipped.add("FLOW_DISABLED_AT_INPUT_BOUNDARY");
+            } else if (flow.isPresent() && flow.get().enabled()) {
+                Flow selectionFlow = boundaryFlow.get().flow();
                 Map<Long, Line> latestByProduct = new LinkedHashMap<>();
-                for (Line line : selectable) latestByProduct.put(line.productId(), line);
+                for (Line line : selectable.lines()) latestByProduct.put(line.productId(), line);
                 record Candidate(Line base, Cycle cycle, Instant step1) {}
                 List<Candidate> due = new ArrayList<>();
                 for (Line base : latestByProduct.values()) {
-                    Optional<Cycle> cycle = cycle(organizationId, base.productId());
+                    Optional<Cycle> cycle = events ? cycleAt(organizationId, base.productId(), input.inputEventSeq()) : cycle(organizationId, base.productId());
                     if (cycle.isEmpty() || !cycle.get().enabled()) continue;
                     LocalDate baseDate = LocalDate.ofInstant(base.orderedAt(), zone);
                     Instant step1 = step1(baseDate, cycle.get().days(), zone);
-                    if (step1.isBefore(flow.get().activatedAt()) || input.asOf().isBefore(step1) || exists(organizationId, customerId, base)) continue;
+                    if (step1.isBefore(selectionFlow.activatedAt()) || input.asOf().isBefore(step1) || exists(organizationId, customerId, base)) continue;
                     if (!input.asOf().isBefore(step1.plus(STEP_VALIDITY))) {
                         missed++;
                         continue;
@@ -185,12 +202,15 @@ public class ConsumableFlowService {
                     else if (!"GRANTED".equals(consents.consent(organizationId, customerId))) skipped.add("CONSENT_NOT_GRANTED");
                     else if (caution(organizationId, customerId)) skipped.add("CAUTION_FLAG");
                     else if (recovering(organizationId, customerId)) skipped.add("RECOVERY_IN_PROGRESS");
+                    // 최신 안전 검사: 고정 입력으로 고른 기준 품목이 지금 원장에서도 유효한지, 경계 뒤 같은 상품을 다시 샀는지(고정 입력·근거는 고치지 않음)
+                    else if (lines.stream().noneMatch(l -> l.lineId() == due.get(0).base().lineId())) skipped.add("BASE_LINE_NO_LONGER_VALID");
+                    else if (repurchasedSince(lines, due.get(0).base())) skipped.add("PURCHASED_AFTER_INPUT_BOUNDARY");
                     else {
                         Candidate chosen = due.get(0);
                         LocalDate baseDate = LocalDate.ofInstant(chosen.base().orderedAt(), zone);
                         Instant step2 = step2(chosen.step1(), zone);
                         int bucket = bucket(organizationId, customerId, chosen.base().productId(), chosen.base().lineId());
-                        String group = bucket < flow.get().controlPercent() ? "CONTROL" : "TREATMENT";
+                        String group = bucket < selectionFlow.controlPercent() ? "CONTROL" : "TREATMENT";
                         // 선정 근거(부록 B-8 "흐름 진입 선정 근거 기록"): 그때 쓴 입력과 통과한 조건. 진입 때 한 번 쓰고 고치지 않는다.
                         Map<String, Object> chosenView = new LinkedHashMap<>();
                         chosenView.put("productId", chosen.base().productId());
@@ -201,6 +221,7 @@ public class ConsumableFlowService {
                         chosenView.put("cycleDays", chosen.cycle().days());
                         chosenView.put("step1At", chosen.step1().toString());
                         chosenView.put("bucket", bucket);
+                        if (events) chosenView.put("factsFromBaseline", selectable.fromBaseline().contains(chosen.base().lineId()));
                         List<Map<String, Object>> dueView = new ArrayList<>();
                         for (Candidate candidate : due) {
                             Map<String, Object> row = new LinkedHashMap<>();
@@ -210,7 +231,7 @@ public class ConsumableFlowService {
                             row.put("step1At", candidate.step1().toString());
                             dueView.add(row);
                         }
-                        Map<String, Object> snapshot = inputSnapshot(organizationId, input, zone, selectable.size(), flow.get());
+                        Map<String, Object> snapshot = inputSnapshot(organizationId, input, zone, selectable.lines().size(), boundaryFlow.get());
                         snapshot.put("chosen", chosenView);
                         snapshot.put("dueCandidates", dueView);
                         List<String> reasons = new ArrayList<>(List.of("STEP1_DUE_WITHIN_48H", "NO_ACTIVE_PROMOTION", "CONSENT_GRANTED", "NO_CAUTION_FLAG",
@@ -249,7 +270,8 @@ public class ConsumableFlowService {
      * 선정 기준 시각·입력 경계·진입을 허용한 정기 상태 실행. 상태 실행은 회사·작업 키·기준일·SCHEDULED·revision 0으로 하나뿐이라 번호만 적는다
      * (새 칸·외래 키 없음). 기준일은 선정 입력의 기준일(하루 실행이면 실행 행의 기준일). 성공한 정기 실행이 없으면(서비스를 직접 부른 시험) null.
      */
-    private Map<String, Object> inputSnapshot(long organizationId, Selection input, ZoneId zone, int validLines, Flow flow) {
+    private Map<String, Object> inputSnapshot(long organizationId, Selection input, ZoneId zone, int validLines, BoundaryFlow boundaryFlow) {
+        Flow flow = boundaryFlow.flow();
         LocalDate basis = input.basisDate();
         Map<String, Object> gate = db.query("""
                 SELECT id, finished_at FROM job_runs WHERE organization_id = ? AND job_key = ? AND basis_date = ? AND purpose = 'SCHEDULED' AND revision = 0
@@ -263,10 +285,26 @@ public class ConsumableFlowService {
         Map<String, Object> flowView = new LinkedHashMap<>();
         flowView.put("activatedAt", flow.activatedAt() == null ? null : flow.activatedAt().toString());
         flowView.put("controlPercent", flow.controlPercent());
+        if (input.inputEventSeq() != null) {
+            flowView.put("settingsInputSeq", boundaryFlow.inputSeq());
+            flowView.put("settingsFromBaseline", boundaryFlow.baseline());
+        }
         Map<String, Object> boundary = new LinkedHashMap<>();
         boundary.put("source", input.source());
         boundary.put("asOfAt", input.asOf().toString());
-        boundary.put("orderIdWatermark", input.orderIdWatermark());
+        if (input.inputEventSeq() != null) {
+            Map<String, Object> cursor = db.queryForList("SELECT baseline_input_seq, baseline_at FROM crm_tenant_cursors WHERE organization_id = ?", organizationId)
+                    .stream().findFirst().orElse(Map.of());
+            boundary.put("kind", "EVENT_SEQ");
+            boundary.put("committedInputSeq", input.inputEventSeq());
+            boundary.put("baselineInputSeq", cursor.get("baseline_input_seq") == null ? 0L : ((Number) cursor.get("baseline_input_seq")).longValue());
+            boundary.put("baselineAt", cursor.get("baseline_at") == null ? null : ((Timestamp) cursor.get("baseline_at")).toInstant().toString());
+            // 참고값: 같은 실행 행의 주문 ID 상한. 선정 경계가 아니다.
+            boundary.put("orderIdWatermarkReference", input.orderIdWatermark());
+        } else {
+            boundary.put("kind", "ORDER_ID");
+            boundary.put("orderIdWatermark", input.orderIdWatermark());
+        }
         Map<String, Object> snapshot = new LinkedHashMap<>();
         snapshot.put("evaluatedAt", input.asOf().toString());
         snapshot.put("basisDate", basis.toString());
@@ -279,6 +317,71 @@ public class ConsumableFlowService {
         snapshot.put("validLineCount", validLines);
         snapshot.put("flow", flowView);
         return snapshot;
+    }
+
+    /** 그 회사의 커밋된 사건 번호. 잠그지 않고 읽어 아직 커밋되지 않은 쓰기의 번호는 들어오지 않는다. */
+    long committedInputSeq(long organizationId) {
+        return db.queryForObject("SELECT COALESCE(max(committed_input_seq), 0) FROM crm_tenant_cursors WHERE organization_id = ?", Long.class, organizationId);
+    }
+
+    /**
+     * 사건 번호 경계 이하의 원천 사건을 원천별 마지막 상태로 투영한 유효 품목(부록 B-8 "주문 원천 사건과 재구매 선정 입력 경계").
+     * 원장의 지금 값을 읽지 않으므로 경계 뒤의 커밋(늦은 커밋·취소·결제 환불·반품 환불)은 들어오지 않는다. 같은 경계로 다시 부르면 같은 결과.
+     */
+    public Selectable eventLines(long organizationId, long customerId, Instant asOf, long inputEventSeq) {
+        Set<Long> fromBaseline = new HashSet<>();
+        List<Line> lines = db.query("""
+                WITH mine AS (
+                    SELECT DISTINCT order_id FROM crm_source_events
+                    WHERE organization_id = ? AND source_type = 'ORDER' AND customer_id = ? AND input_seq <= ?),
+                o AS (
+                    SELECT DISTINCT ON (e.order_id) e.order_id, e.customer_id, e.payload, e.baseline FROM crm_source_events e
+                    WHERE e.organization_id = ? AND e.source_type = 'ORDER' AND e.input_seq <= ? AND e.order_id IN (SELECT order_id FROM mine)
+                    ORDER BY e.order_id, e.input_seq DESC),
+                facts AS (
+                    SELECT DISTINCT ON (e.source_type, e.source_id) e.source_type, e.source_id, e.order_id, e.payload, e.baseline FROM crm_source_events e
+                    WHERE e.organization_id = ? AND e.source_type IN ('ORDER_LINE', 'PAYMENT', 'RETURN') AND e.input_seq <= ?
+                      AND e.order_id IN (SELECT order_id FROM mine)
+                    ORDER BY e.source_type, e.source_id, e.input_seq DESC)
+                SELECT l.source_id::bigint AS line_id, o.order_id, (l.payload->>'productId')::bigint AS product_id,
+                       (o.payload->>'orderedAt')::timestamptz AS ordered_at, (o.baseline OR l.baseline) AS from_baseline
+                FROM o JOIN facts l ON l.source_type = 'ORDER_LINE' AND l.order_id = o.order_id
+                WHERE o.customer_id = ? AND o.payload->>'status' = 'PAID' AND o.payload->>'deleted' IS NULL
+                  AND l.payload->>'status' = 'ACTIVE' AND l.payload->>'deleted' IS NULL AND l.payload->>'productId' IS NOT NULL
+                  AND (o.payload->>'orderedAt')::timestamptz <= ?
+                  AND NOT EXISTS (SELECT 1 FROM facts p WHERE p.source_type = 'PAYMENT' AND p.order_id = o.order_id
+                                    AND p.payload->>'deleted' IS NULL AND p.payload->>'status' <> 'PAID')
+                  AND NOT EXISTS (SELECT 1 FROM facts r WHERE r.source_type = 'RETURN' AND r.order_id = o.order_id
+                                    AND r.payload->>'deleted' IS NULL AND r.payload->>'refundedAt' IS NOT NULL)
+                ORDER BY ordered_at, o.order_id, line_id""", (rs, n) -> {
+            if (rs.getBoolean("from_baseline")) fromBaseline.add(rs.getLong("line_id"));
+            return new Line(rs.getLong("line_id"), rs.getLong("order_id"), rs.getLong("product_id"), rs.getTimestamp("ordered_at").toInstant());
+        }, organizationId, customerId, inputEventSeq, organizationId, inputEventSeq, organizationId, inputEventSeq, customerId, Timestamp.from(asOf));
+        return new Selectable(lines, fromBaseline);
+    }
+
+    /** 경계 이하 마지막 흐름 설정 판. */
+    Optional<BoundaryFlow> flowAt(long organizationId, long inputEventSeq) {
+        return db.query("""
+                SELECT enabled, activated_at, control_percent, emergency_paused, input_seq, baseline FROM crm_flow_setting_versions
+                WHERE organization_id = ? AND flow_key = ? AND input_seq <= ? ORDER BY input_seq DESC LIMIT 1""",
+                (rs, n) -> new BoundaryFlow(new Flow(rs.getBoolean("enabled"), rs.getTimestamp("activated_at") == null ? null
+                        : rs.getTimestamp("activated_at").toInstant(), rs.getInt("control_percent"), rs.getBoolean("emergency_paused")),
+                        rs.getLong("input_seq"), rs.getBoolean("baseline")), organizationId, FLOW, inputEventSeq).stream().findFirst();
+    }
+
+    /** 경계 이하에 커밋된 마지막 상품 주기 판. */
+    Optional<Cycle> cycleAt(long organizationId, long productId, long inputEventSeq) {
+        return db.query("""
+                SELECT version, enabled, cycle_days FROM crm_product_cycles WHERE organization_id = ? AND product_id = ? AND input_seq <= ?
+                ORDER BY version DESC LIMIT 1""", (rs, n) -> new Cycle(rs.getInt("version"), rs.getBoolean("enabled"), rs.getInt("cycle_days")),
+                organizationId, productId, inputEventSeq).stream().findFirst();
+    }
+
+    /** 기준 품목보다 뒤에 같은 상품을 산 유효 품목이 지금 원장에 있는가(advance의 재구매 판단과 같은 순서). */
+    private static boolean repurchasedSince(List<Line> lines, Line base) {
+        return lines.stream().anyMatch(l -> l.productId() == base.productId() && l.lineId() != base.lineId()
+                && (l.orderedAt().isAfter(base.orderedAt()) || (l.orderedAt().equals(base.orderedAt()) && l.lineId() > base.lineId())));
     }
 
     long maxOrderId(long organizationId) {
