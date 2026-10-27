@@ -45,6 +45,9 @@ const kinds = [
   (u) => u.get(`/api/console/crm/conversations?size=20`),
 ];
 const names = ["search", "profile", "state", "timeline", "conversations"];
+// D2_KINDS=search,profile,state,timeline 처럼 일부만 고를 수 있다(상담 목록 계약 결정 전 측정용). 기본은 다섯 가지 모두.
+const only = (process.env.D2_KINDS ?? "").split(",").filter(Boolean);
+if (only.length) { for (let i = names.length - 1; i >= 0; i--) if (!only.includes(names[i])) { names.splice(i, 1); kinds.splice(i, 1); } }
 const samples = [];
 const total = Number(seconds) * RPS;
 const started = performance.now();

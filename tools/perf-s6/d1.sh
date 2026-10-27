@@ -45,7 +45,7 @@ SAMPLER=$!
 HIST=$!
 # D2: 일괄 계산과 동시에 조회 부하(DURING_SECONDS가 있으면 상태 실행 요청과 같은 순간 시작)
 if [ -n "${DURING_SECONDS:-}" ]; then
-  ( node "$HERE/d2.mjs" http://127.0.0.1:18082 "$DURING_SECONDS" "$OUT/d2.json" > "$OUT/d2.txt" 2>&1 ) & D2PID=$!
+  ( D2_KINDS="${D2_KINDS:-}" node "$HERE/d2.mjs" http://127.0.0.1:18082 "$DURING_SECONDS" "$OUT/d2.json" > "$OUT/d2.txt" 2>&1 ) & D2PID=$!
 fi
 r0=$(date +%s.%N)
 curl -s -m 7200 -c "$C" -b "$C" -X POST -H "X-CSRF-TOKEN: $(tok)" http://127.0.0.1:18082/api/console/crm/state-runs > "$OUT/state-run.json"
