@@ -102,7 +102,8 @@ deploy "$BAD_WEB"; rc=$?
 check '[ $rc != 0 ]' "실패로 끝남"
 check 'last_log 6 | grep -q "직전 백업 backups/"' "직전 백업 기록"
 B=$(ls -t "$SRV"/backups/*.dump 2>/dev/null | head -1)
-check '[ -s "$B" ] && DC exec -T postgres pg_restore --list < "$B" | grep -q "TABLE DATA public orders"' "백업 파일 읽기(목록에 주문 표 데이터)"
+DC exec -T postgres pg_restore --list < "$B" > "$W/backup-list.txt" 2>&1; brc=$?
+check '[ -s "$B" ] && [ $brc = 0 ] && grep -q "TABLE DATA public orders " "$W/backup-list.txt"' "백업 파일 읽기(목록에 주문 표 데이터)"
 check 'last_log 3 | grep -q "자동 되돌리지 않는다"' "자동 되돌리기 안 함"
 check '[ "$(running backend)" != true ]' "Java 정지"
 deploy "$GOOD"; check '[ $? = 0 ]' "같은 스키마 정상 릴리스로 복구"
