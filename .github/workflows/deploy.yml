@@ -2,7 +2,8 @@
 #   1) 그 커밋의 CI가 모두 성공했는지 확인 → 2) 이미지를 커밋 SHA 태그로만 만들어 올리고(latest 없음) 실제 digest를 받음
 #   → 3) 코드 SHA·이미지 digest·모델 해시·스키마 판을 release.json으로 남김(작업 산출물) → 4) deploy=true이고 서버 비밀값이 있을 때만 배포.
 # 배포는 GitHub 환경 `production`을 거친다(저장소 설정에서 승인자를 두면 사람이 한 번 더 승인해야 진행).
-# 필요한 비밀값(배포할 때만): EC2_HOST, EC2_SSH_KEY. 선택: EC2_USER(기본 ubuntu). 비밀값은 로그에 찍지 않는다.
+# 필요한 비밀값(배포할 때만): SERVER_HOST, SERVER_SSH_KEY. 선택: SERVER_USER(기본 ubuntu). 예전 이름 EC2_HOST·EC2_SSH_KEY·EC2_USER도 받는다.
+# 이미지는 linux/amd64·linux/arm64 두 구조로 만든다(무료 Oracle A1 같은 ARM 서버와 x86 서버 모두 같은 digest로 받음). 비밀값은 로그에 찍지 않는다.
 name: Release
 
 on:
@@ -17,6 +18,11 @@ on:
         required: true
         type: boolean
         default: false
+      platforms:
+        description: "이미지 CPU 구조(쉼표로 구분). 기본은 x86·ARM 둘 다"
+        required: false
+        type: string
+        default: "linux/amd64,linux/arm64"
 
 concurrency:
   group: release
@@ -73,6 +79,11 @@ jobs:
       - name: Java 실행 파일(jar)
         working-directory: apps/backend
         run: ./gradlew bootJar --no-daemon
+      - name: 구조 목록 확인
+        env:
+          PLATFORMS: ${{ inputs.platforms }}
+        run: echo "$PLATFORMS" | grep -Eq '^linux/(amd64|arm64)(,linux/(amd64|arm64))?$' || { echo "platforms는 linux/amd64·linux/arm64 중에서만" >&2; exit 1; }
+      - uses: docker/setup-qemu-action@v3
       - uses: docker/setup-buildx-action@v3
       - uses: docker/login-action@v3
         with:
@@ -83,6 +94,7 @@ jobs:
         uses: docker/build-push-action@v6
         with:
           context: apps/backend
+          platforms: ${{ inputs.platforms }}
           push: true
           tags: ${{ env.REGISTRY }}/${{ env.OWNER }}/relayops-backend:${{ inputs.sha }}
           labels: org.opencontainers.image.source=https://github.com/${{ github.repository }}
@@ -90,6 +102,7 @@ jobs:
         uses: docker/build-push-action@v6
         with:
           context: apps/ai
+          platforms: ${{ inputs.platforms }}
           push: true
           tags: ${{ env.REGISTRY }}/${{ env.OWNER }}/relayops-ai:${{ inputs.sha }}
           labels: org.opencontainers.image.source=https://github.com/${{ github.repository }}
@@ -98,6 +111,7 @@ jobs:
         with:
           context: apps/web
           build-args: RELAYOPS_BACKEND_URL=http://backend:8080
+          platforms: ${{ inputs.platforms }}
           push: true
           tags: ${{ env.REGISTRY }}/${{ env.OWNER }}/relayops-web:${{ inputs.sha }}
           labels: org.opencontainers.image.source=https://github.com/${{ github.repository }}
@@ -108,6 +122,7 @@ jobs:
           build-args: |
             RELAYOPS_BACKEND_URL=http://backend:8080
             NEXT_PUBLIC_VISITOR_ORGANIZATION_ID=${{ vars.VISITOR_ORGANIZATION_ID }}
+          platforms: ${{ inputs.platforms }}
           push: true
           tags: ${{ env.REGISTRY }}/${{ env.OWNER }}/relayops-customer:${{ inputs.sha }}
           labels: org.opencontainers.image.source=https://github.com/${{ github.repository }}
@@ -119,6 +134,7 @@ jobs:
           AI: ${{ steps.ai.outputs.digest }}
           WEB: ${{ steps.web.outputs.digest }}
           CUSTOMER: ${{ steps.customer.outputs.digest }}
+          PLATFORMS: ${{ inputs.platforms }}
         run: python3 deploy/release-record.py > release.json && cat release.json
       - uses: actions/upload-artifact@v4
         with:
@@ -132,7 +148,7 @@ jobs:
     runs-on: ubuntu-24.04
     environment: production
     env:
-      HAS_SERVER: ${{ secrets.EC2_HOST != '' && secrets.EC2_SSH_KEY != '' }}
+      HAS_SERVER: ${{ (secrets.SERVER_HOST || secrets.EC2_HOST) != '' && (secrets.SERVER_SSH_KEY || secrets.EC2_SSH_KEY) != '' }}
     steps:
       - if: env.HAS_SERVER != 'true'
         run: |
@@ -146,9 +162,9 @@ jobs:
           name: release-${{ inputs.sha }}
       - name: SSH 준비
         env:
-          SSH_KEY: ${{ secrets.EC2_SSH_KEY }}
-          HOST: ${{ secrets.EC2_HOST }}
-          SSH_USER: ${{ secrets.EC2_USER || 'ubuntu' }}
+          SSH_KEY: ${{ secrets.SERVER_SSH_KEY || secrets.EC2_SSH_KEY }}
+          HOST: ${{ secrets.SERVER_HOST || secrets.EC2_HOST }}
+          SSH_USER: ${{ secrets.SERVER_USER || secrets.EC2_USER || 'ubuntu' }}
         run: |
           mkdir -p ~/.ssh && chmod 700 ~/.ssh
           printf '%s\n' "$SSH_KEY" > ~/.ssh/deploy_key && chmod 600 ~/.ssh/deploy_key
@@ -157,7 +173,7 @@ jobs:
       - name: 배포 파일·릴리스 기록 전송
         run: |
           ssh server 'mkdir -p ~/relayops/releases'
-          scp deploy/compose.prod.yaml deploy/Caddyfile deploy/deploy.sh server:relayops/
+          scp deploy/compose.prod.yaml deploy/Caddyfile deploy/deploy.sh deploy/backup-offsite.sh server:relayops/
           scp release.json "server:relayops/releases/${{ inputs.sha }}.json"
       - name: 배포(digest 고정, 스키마가 바뀌면 직전 백업, 실패 시 규칙에 따라 되돌림 또는 멈춤)
         env:

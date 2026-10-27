@@ -1,12 +1,15 @@
 #!/bin/bash
 # 서버 ~/relayops/.env 를 처음 한 번 만든다. 서버에서 운영자가 실행하며(릴리스 작업은 부르지 않음), 이미 있으면 빠진 비밀값만 더한다.
 # 실행 설정(RELAYOPS_PROFILES)은 일부러 넣지 않는다. 배포마다 운영자가 정해 적어야 compose가 시작된다.
-#   printf '%s' "$DEMO_PASSWORD" | bash bootstrap-env.sh <SITE_ADDRESS> <GHCR_OWNER>
+#   printf '%s' "$DEMO_PASSWORD" | bash bootstrap-env.sh <SITE_ADDRESS> <GHCR_OWNER> [CUSTOMER_SITE_ADDRESS]
+# 고객 화면 입구 주소를 주지 않고 SITE_ADDRESS가 sslip.io 이름이면 customer.<같은 이름>을 쓴다(두 입구 모두 443 자동 HTTPS, 유료 도메인 없음).
 # 검토자 비밀번호는 표준 입력으로만 받는다(명령줄·로그에 남기지 않음). DB 비밀번호는 서버에서 생성한다.
 set -euo pipefail
 cd "$(dirname "$0")"
 SITE="${1:?SITE_ADDRESS가 필요하다}"
 OWNER="${2:?GHCR_OWNER가 필요하다}"
+CUSTOMER_SITE="${3:-}"
+if [ -z "$CUSTOMER_SITE" ] && [[ "$SITE" == *.sslip.io ]]; then CUSTOMER_SITE="customer.$SITE"; fi
 add_secret() {
   if ! grep -q "^$1=" .env; then
     umask 077
@@ -32,8 +35,9 @@ umask 077
   echo "BASIC_AUTH_USER=demo"
   echo "BASIC_AUTH_HASH='$HASH'"
   echo "SITE_ADDRESS=$SITE"
+  [ -z "$CUSTOMER_SITE" ] || echo "CUSTOMER_SITE_ADDRESS=$CUSTOMER_SITE"
   echo "GHCR_OWNER=$OWNER"
   echo "AI_PROVIDER=local"
 } > .env
 for key in RELAYOPS_AI_SERVICE_TOKEN RELAYOPS_AUTH_KEY_HASH_SECRET RELAYOPS_VISITOR_CODE_SECRET; do add_secret "$key" >/dev/null; done
-echo ".env 생성: 접속 주소 https://$SITE (아이디 demo)"
+echo ".env 생성: 접속 주소 https://$SITE${CUSTOMER_SITE:+ · 고객 화면 https://$CUSTOMER_SITE} (아이디 demo)"

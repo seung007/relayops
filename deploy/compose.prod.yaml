@@ -117,7 +117,9 @@ services:
     ports:
       - "80:80"
       - "443:443"
-      - "8081:8081"
+      # 고객 화면 입구를 이름(예 customer.<IP>.sslip.io)으로 두면 443에서 HTTPS로 받는다. 8081은 이름이 없을 때의 예전 입구라
+      # 기본은 서버 안(127.0.0.1)에만 연다. 예전처럼 밖에 열려면 CUSTOMER_PORT_PUBLISH=8081 (설계서 6부 3장)
+      - "${CUSTOMER_PORT_PUBLISH:-127.0.0.1:8081}:8081"
     environment:
       SITE_ADDRESS: ${SITE_ADDRESS:-:80}          # 예: 3-35-1-2.sslip.io → 자동 HTTPS
       CUSTOMER_SITE_ADDRESS: ${CUSTOMER_SITE_ADDRESS:-:8081}   # 고객 화면 앱 입구(ADR-055)

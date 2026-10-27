@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """릴리스 기록(release.json)을 만든다. 코드 SHA, 이미지 digest(태그가 아니라 내용 주소), 상담 유형 모델 판·해시, DB 스키마 판.
 
-입력은 환경 변수(SHA, IMAGE_BASE, BACKEND, AI, WEB, CUSTOMER). digest가 하나라도 없거나 형식이 다르면 실패한다(latest로 대신하지 않음).
+입력은 환경 변수(SHA, IMAGE_BASE, BACKEND, AI, WEB, CUSTOMER, PLATFORMS). PLATFORMS는 이미지를 만든 CPU 구조(기본 linux/amd64). digest가 하나라도 없거나 형식이 다르면 실패한다(latest로 대신하지 않음).
 배포 스크립트는 이 파일의 이미지 주소만 쓰고, 되돌리기는 이전에 성공한 릴리스 기록이 있을 때만 한다.
 """
 import json
@@ -26,6 +26,10 @@ def main() -> int:
             print(f"{name} 이미지 digest가 없습니다.", file=sys.stderr)
             return 1
         images[name] = f"{os.environ['IMAGE_BASE']}/relayops-{name}@{digest}"
+    platforms = [p for p in os.environ.get("PLATFORMS", "linux/amd64").split(",") if p]
+    if not platforms or any(p not in ("linux/amd64", "linux/arm64") for p in platforms):
+        print("PLATFORMS는 linux/amd64·linux/arm64 중에서만", file=sys.stderr)
+        return 1
     models = ROOT / "apps/ai/models/cstype"
     active = (models / "ACTIVE").read_text(encoding="utf-8").strip()
     manifest = json.loads((models / active / "manifest.json").read_text(encoding="utf-8"))
@@ -36,6 +40,7 @@ def main() -> int:
         "sha": sha,
         "createdAt": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "images": images,
+        "platforms": platforms,
         "model": {"cstype": {"version": manifest["modelVersion"], "sha256": manifest["modelSha256"]}},
         "database": {"schemaVersion": int(latest[1:].split("__")[0]), "migration": latest},
     }

@@ -165,12 +165,26 @@ NEW_SCHEMA=$(field "$REL" database schemaVersion)
 PREV_REL=$(cat releases/CURRENT 2>/dev/null || true)
 log "배포 시작 ${PREV_REL:-없음} -> $REL"
 
+# CPU 구조: 이 서버 구조용 이미지가 기록에 있어야 한다(무료 ARM 서버 등). 구조 칸이 없는 예전 기록은 linux/amd64만 만든 것.
+case "$(docker info --format '{{.Architecture}}' 2>/dev/null)" in
+  x86_64|amd64) HOST_PLATFORM=linux/amd64 ;; aarch64|arm64) HOST_PLATFORM=linux/arm64 ;; *) HOST_PLATFORM=unknown ;;
+esac
+REL_PLATFORMS=$(python3 -c "import json,sys;print(' '.join(json.load(open(sys.argv[1])).get('platforms',['linux/amd64'])))" "$REL")
+case " $REL_PLATFORMS " in
+  *" $HOST_PLATFORM "*) ;;
+  *) log "이 서버 구조($HOST_PLATFORM)용 이미지가 기록($REL_PLATFORMS)에 없음 $SHA (변경 없음)"; exit 1 ;;
+esac
+
 cp "$ENV_FILE" "$ENV_FILE.before-$SHA"
 restore_env() { cp "$ENV_FILE.before-$SHA" "$ENV_FILE"; }
 use_release "$REL"
 if [ "${SKIP_PULL:-0}" != 1 ]; then
   $DC pull --quiet ai backend web customer || { restore_env; log "이미지 받기 실패 $SHA (변경 없음)"; exit 1; }
 fi
+for svc in $SERVICES; do # 받은 이미지가 이 서버 구조인지(에뮬레이션으로 도는 이미지를 쓰지 않음)
+  got=$(docker image inspect --format '{{.Os}}/{{.Architecture}}' "$(field "$REL" images "$svc")" 2>/dev/null || echo missing)
+  [ "$got" = "$HOST_PLATFORM" ] || { restore_env; log "$svc 이미지 구조 $got ≠ 서버 $HOST_PLATFORM $SHA (변경 없음)"; exit 1; }
+done
 
 ensure_db || { restore_env; log "DB 준비 실패 $SHA (변경 없음)"; exit 1; }
 STATE=$(db_state)

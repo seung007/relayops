@@ -143,4 +143,13 @@ check 'cmp -s "$SRV/.env" "$W/env-before"' ".env 그대로"
 check '[ -z "$(DC ps -q backend)" ]' "앱을 띄우지 않음"
 
 DC down -v --remove-orphans >/dev/null 2>&1
+echo "== 11. 이 서버 구조용 이미지가 기록에 없으면 바꾸지 않음"
+cp "$SRV/.env" "$W/env-before"
+ARM_ONLY="releases/$(printf arm-only | sha1sum | cut -c1-40).json"
+python3 -c "import json,sys; r=json.load(open(sys.argv[1])); r['sha']=sys.argv[3]; r['platforms']=['linux/arm64']; json.dump(r, open(sys.argv[2],'w'))" \
+  "$SRV/$GOOD" "$SRV/$ARM_ONLY" "$(printf arm-only | sha1sum | cut -c1-40)"
+deploy "$ARM_ONLY"; rc=$?
+check '[ $rc != 0 ] && last_log 1 | grep -q "이 서버 구조(linux/amd64)용 이미지가 기록(linux/arm64)에 없음"' "구조가 맞지 않아 거부"
+check '[ -z "$(DC ps -q backend)" ] && cmp -s "$SRV/.env" "$W/env-before"' "앱을 띄우지 않고 .env 그대로"
+
 echo "통과 $pass, 실패 $fail"; [ "$fail" = 0 ]

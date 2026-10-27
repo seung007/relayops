@@ -17,13 +17,13 @@ PR·push
        → digest로 받기 → (스키마가 오르면) 직전 백업·읽어 보기 → 교체 → 상태 확인
        → 실패: 스키마 그대로 + 이전 성공 기록 있음이면 되돌림, 아니면 Java를 멈추고 복구 절차
 
-EC2 1대 (Docker Compose, deploy/compose.prod.yaml)
+서버 1대 (Docker Compose, deploy/compose.prod.yaml. x86·ARM 모두, 무료 안은 13장)
   인터넷 → Caddy :443 (자동 HTTPS·기본 인증) → web:3000 → backend:8080 → postgres:5432
-  인터넷 → Caddy :8081 (기본 인증) → customer:3001 (고객 화면 앱, ADR-055) → backend:8080
+  인터넷 → Caddy :443 customer.<이름> (자동 HTTPS·기본 인증) → customer:3001 (고객 화면 앱, ADR-055) → backend:8080
                                                           └→ ai:8000 (Local Baseline)
 ```
 
-외부에 열리는 포트는 Caddy의 80·443과 고객 화면 앱용 8081뿐이다. 네트워크는 셋으로 나눈다: edge(Caddy·두 화면), app(두 화면·Java·Python, 바깥 연결 없음, 172.30.0.0/16), data(Java·PostgreSQL, 바깥 연결 없음). Python은 data 네트워크에 없고 DB 자격증명도 없다. Caddy(172.31.0.10)와 두 화면 서버(app 172.30.0.20·.21)는 고정 주소이고, Java는 이 세 주소에서 온 X-Forwarded-For만 믿어 로그인 실패 제한을 실제 접속자별로 센다. 한 장 구조와 선택 필요 항목은 설계서 6부 3장.
+외부에 열리는 포트는 Caddy의 80·443뿐이다. 고객 화면 앱은 `CUSTOMER_SITE_ADDRESS`(예 `customer.<IP>.sslip.io`)로 443에서 받고, 이름이 없을 때의 예전 입구 8081은 기본이 서버 안(127.0.0.1)만이다(`CUSTOMER_PORT_PUBLISH=8081`로 예전처럼 열 수 있음). 네트워크는 셋으로 나눈다: edge(Caddy·두 화면), app(두 화면·Java·Python, 바깥 연결 없음, 172.30.0.0/16), data(Java·PostgreSQL, 바깥 연결 없음). Python은 data 네트워크에 없고 DB 자격증명도 없다. Caddy(172.31.0.10)와 두 화면 서버(app 172.30.0.20·.21)는 고정 주소이고, Java는 이 세 주소에서 온 X-Forwarded-For만 믿어 로그인 실패 제한을 실제 접속자별로 센다. 한 장 구조와 선택 필요 항목은 설계서 6부 3장.
 
 ## 2. 서버 만들기 (AWS 콘솔, 한 번)
 
@@ -63,14 +63,14 @@ EC2 1대 (Docker Compose, deploy/compose.prod.yaml)
 
 | 이름 | 값 |
 |---|---|
-| `EC2_HOST` | 공인 IP |
-| `EC2_SSH_KEY` | `.pem` 파일 전체 내용(메모장으로 열어 복사) |
+| `SERVER_HOST` | 공인 IP (예전 이름 `EC2_HOST`도 받음) |
+| `SERVER_SSH_KEY` | 개인 키 파일 전체 내용(메모장으로 열어 복사). 예전 이름 `EC2_SSH_KEY`도 받음 |
 | `DEMO_PASSWORD` | 검토자에게 줄 비밀번호 |
-| `EC2_USER` | 선택. 생략하면 `ubuntu` |
+| `SERVER_USER` | 선택. 생략하면 `ubuntu` (예전 이름 `EC2_USER`) |
 
 Settings → Environments에 `production` 환경을 만들고 필요하면 승인자를 둔다(배포 작업이 이 환경을 거침). 변수 `VISITOR_ORGANIZATION_ID`(Variables)는 고객 화면 방문자 문의가 쓸 회사 번호이며 비우면 방문자 화면은 보내지 않고 안내만 한다.
 
-이미지는 GHCR 비공개 패키지로 올라간다. 서버는 배포 작업마다 그 작업의 임시 토큰으로 로그인해 이미지를 받고 바로 로그아웃하므로 서버에 GitHub 토큰을 저장하지 않는다. deploy=true인데 `EC2_HOST`·`EC2_SSH_KEY`가 없으면 배포 작업은 실패로 끝난다(이미지·release.json은 만들어짐).
+이미지는 GHCR 비공개 패키지로 올라간다. 서버는 배포 작업마다 그 작업의 임시 토큰으로 로그인해 이미지를 받고 바로 로그아웃하므로 서버에 GitHub 토큰을 저장하지 않는다. deploy=true인데 `SERVER_HOST`·`SERVER_SSH_KEY`(또는 예전 이름)가 없으면 배포 작업은 실패로 끝난다(이미지·release.json은 만들어짐).
 
 ## 5. 배포
 
@@ -234,8 +234,34 @@ npm run demo:down                         # 끝낼 때(데이터 유지). 처음
 배포는 사용자 승인 전이다(main 병합·유료 서버·실제 배포 보류). 아래는 승인 뒤 그대로 따라 할 순서이며, 비밀값 원문은 어디에도 적지 않는다. "배포 준비 완료"(아래 1~3이 끝남)와 "실제 접속 성공"(5의 확인이 모두 통과)을 따로 기록한다.
 
 1. 고정할 것: 병합 뒤 main의 커밋 SHA 40자리 → Release 실행 산출물 `release.json`의 이미지 digest 4개·모델 판·해시·스키마 판(지금 최신 V52). 배포 구성 판은 그 SHA의 `deploy/`(성공하면 서버 `releases/<SHA>.config/`에 해시와 함께 보관).
-2. 필요한 이름(값은 각 보관소에만): 저장소 비밀값 `EC2_HOST`·`EC2_SSH_KEY`·`DEMO_PASSWORD`(·`EC2_USER`), 변수 `VISITOR_ORGANIZATION_ID`, 환경 `production`. 서버 `.env`: `RELAYOPS_DB_PASSWORD`·`RELAYOPS_IDENTITY_HASH_KEY`·`RELAYOPS_AI_SERVICE_TOKEN`·`RELAYOPS_AUTH_KEY_HASH_SECRET`·`RELAYOPS_VISITOR_CODE_SECRET`·`BASIC_AUTH_USER`·`BASIC_AUTH_HASH`·`SITE_ADDRESS`·`GHCR_OWNER`·`RELAYOPS_PROFILES`(사람이 적음).
+2. 필요한 이름(값은 각 보관소에만): 저장소 비밀값 `SERVER_HOST`·`SERVER_SSH_KEY`·`DEMO_PASSWORD`(·`SERVER_USER`, 예전 이름 `EC2_*`도 받음), 변수 `VISITOR_ORGANIZATION_ID`, 환경 `production`. 서버 `.env`: `RELAYOPS_DB_PASSWORD`·`RELAYOPS_IDENTITY_HASH_KEY`·`RELAYOPS_AI_SERVICE_TOKEN`·`RELAYOPS_AUTH_KEY_HASH_SECRET`·`RELAYOPS_VISITOR_CODE_SECRET`·`BASIC_AUTH_USER`·`BASIC_AUTH_HASH`·`SITE_ADDRESS`·`CUSTOMER_SITE_ADDRESS`·`GHCR_OWNER`·`RELAYOPS_PROFILES`(사람이 적음), 서버 밖 백업을 쓰면 `OFFSITE_S3_*` 다섯 개.
 3. 실행: Actions → Release → SHA 40자리, deploy 체크 → 문턱(필수 CI 작업 6개)·이미지·`release.json` → `production` 승인 → 서버에서 `deploy.sh releases/<SHA>.json`. 서버에서 직접 할 때는 5장 수동 행.
 4. 기존 DB에 V44~V46이 아직 없으면 `deploy.sh`가 쓰기를 멈추고 마이그레이션 전용 실행·대사를 한다. 대사가 틀리면 Java를 멈춘 채 끝나므로 `deploy-history.log`를 보고 5장 대조 쿼리로 원인을 찾는다.
-5. 배포 뒤 확인 순서: `deploy-history.log` 마지막 줄 "배포 성공"과 스키마 판 → `docker compose ps` 6개 healthy → `https://<SITE_ADDRESS>` 기본 인증 → 직원 로그인(직책별 메뉴) → 회사 선택·고객 찾기·고객 기록 → 고객 화면(`:8081`) 방문자 문의 → Python `/health`의 모델 판·해시가 `release.json`과 같음(서버 안에서 `docker compose exec ai python -c …`, 바깥에서는 열리지 않음) → 하루 실행은 사람이 켤 때까지 꺼 둠(설계서 6부 3장 "하루 실행 주체").
+5. 배포 뒤 확인 순서: `deploy-history.log` 마지막 줄 "배포 성공"과 스키마 판 → `docker compose ps` 6개 healthy → `https://<SITE_ADDRESS>` 기본 인증 → 직원 로그인(직책별 메뉴) → 회사 선택·고객 찾기·고객 기록 → 고객 화면(`https://<CUSTOMER_SITE_ADDRESS>`, 이름이 없으면 서버 안 `:8081`) 방문자 문의 → Python `/health`의 모델 판·해시가 `release.json`과 같음(서버 안에서 `docker compose exec ai python -c …`, 바깥에서는 열리지 않음) → 하루 실행은 사람이 켤 때까지 꺼 둠(설계서 6부 3장 "하루 실행 주체").
 6. 복구: 같은 스키마 실패는 보관 구성이 맞을 때 자동 되돌림. 스키마가 바뀐 실패·불명은 Java를 멈추고 남긴 백업으로 6장 "스키마가 바뀐 배포가 실패했을 때"를 따른다. 복원 리허설 수치(합성 고객 10만 명, 백업 19초·복원 47초, 행 수·핵심 표 해시 차이 0)는 설계서 6부 1장 D8.
+
+## 13. 무료 단일 VM (Oracle Always Free A1, 2026-10-28 R4 준비, 배포 보류 중)
+
+비용 0원 지시에 맞춘 추천안이다(설계서 6부 3장 "무료 단일 VM 추천안"). 계정·무료 용량 확보는 사용자 작업이며 아직 확보되지 않았다. 이 장의 절차는 준비만 했고 실제 클라우드 자원을 만들거나 배포하지 않았다.
+
+| 단계 | 누가 | 할 일 |
+|---|---|---|
+| 1 | 사용자 | Oracle Cloud 계정 만들기(무료 등록에 카드 확인을 요구할 수 있음). 홈 지역 선택(무료 A1은 홈 지역 기준이라는 안내가 있음, 계정 화면에서 확인) |
+| 2 | 사용자 | 계산 → 인스턴스 만들기: 이미지 Ubuntu 24.04(aarch64), 모양 VM.Standard.A1.Flex, OCPU·메모리는 계정 화면의 Always Free 한도 안(전달문 기준 2 OCPU·12GB). 부트 볼륨 50GB 이상(무료 블록 저장 한도 안). SSH 공개 키 등록 |
+| 3 | 사용자 | 네트워크(VCN) 보안 목록 들어오는 규칙: 22·80·443 TCP만. 8081·5432·8080·8000·3000·3001은 열지 않음 |
+| 4 | 사용자 | 저장소 비밀값 `SERVER_HOST`(공인 IP)·`SERVER_SSH_KEY`·`DEMO_PASSWORD`, 필요하면 `SERVER_USER`(Ubuntu 이미지는 `ubuntu`) |
+| 5 | 서버(SSH) | `bash server-setup.sh`: Docker·Compose, 스왑 2GB, Oracle 이미지의 호스트 iptables에 80·443 허용(다른 포트는 그대로 막힘) |
+| 6 | 서버(SSH) | `printf '%s' "$DEMO_PASSWORD" \| bash bootstrap-env.sh <IP를-로-이은값>.sslip.io <GHCR_OWNER>` → `SITE_ADDRESS`와 `CUSTOMER_SITE_ADDRESS=customer.<같은 이름>`이 함께 들어감(두 입구 모두 자동 HTTPS). `.env`에 `RELAYOPS_PROFILES=f0,crm`을 직접 적음 |
+| 7 | 사용자 | (서버 밖 백업) Object Storage 버킷 하나와 고객 비밀 키(S3 호환) 만들기. `.env`에 `OFFSITE_S3_ENDPOINT=https://<namespace>.compat.objectstorage.<region>.oraclecloud.com`·`OFFSITE_S3_REGION`·`OFFSITE_S3_BUCKET`·`OFFSITE_S3_ACCESS_KEY_ID`·`OFFSITE_S3_SECRET_ACCESS_KEY`(값은 서버에만) |
+| 8 | 사람 | Actions → Release: SHA 40자리, platforms 기본값(`linux/amd64,linux/arm64`), deploy 체크 → `production` 승인. 배포 스크립트는 기록에 서버 구조(linux/arm64)가 없거나 받은 이미지 구조가 다르면 아무것도 바꾸지 않음 |
+| 9 | 서버(SSH) | 서버 밖 백업 첫 실행 `./backup-offsite.sh` → 성공 줄 확인 → 하루 한 번 예약: `crontab -e`에 `17 3 * * * cd ~/relayops && ./backup-offsite.sh >> backup-offsite.log 2>&1` |
+| 10 | 사람 | 확인: 5장 배포 뒤 확인 순서 + `curl -I https://<SITE_ADDRESS>`·`https://<CUSTOMER_SITE_ADDRESS>`가 401(기본 인증), 바깥에서 `:8081`·`:5432` 연결 안 됨, `docker volume ls`에 pgdata·aidata·caddydata, 재기동(`sudo reboot`) 뒤 같은 자료·인증서 |
+
+시연 자료: `f0` 설정의 합성 시드(회사·직원)와 필요하면 작은 합성 고객(`docker compose exec -T postgres psql -U relayops -d relayops -v customers=2000 -v seed=0.42 -v chunk=100 < tools/perf-s6/seed.sql`, 측정용 큰 DB를 옮기지 않음). 유료 LLM은 쓰지 않는다(`AI_PROVIDER=local`).
+
+복구:
+- 같은 스키마 실패·스키마가 바뀐 실패는 6장과 12장 순서 그대로.
+- 서버를 잃었을 때(회수·디스크 손상): 새 VM에서 1~6단계 → 같은 SHA로 Release(deploy 체크 해제) → 서버에서 `./backup-offsite.sh --list`·`--fetch <이름>` → DB만 띄워 `pg_restore`(12장 복원 절차, 예약·작업자 끈 채 기동 준비 확인) → `deploy.sh releases/<SHA>.json`.
+- 서버 밖 백업 시험: `deploy/tests/backup-offsite-test.sh`(로컬 S3 호환 서버 moto로 백업 → 올림 → 내용 대조 → 목록 → 받기 → 다른 DB 복원 해시 일치, 비밀값 출력 없음, 이상한 이름·설정 누락 거절. 2026-10-28 7건 통과). rclone 공식 이미지를 쓰는 길은 이 작업 환경에서 Docker Hub 요청 한도로 받지 못해 서버의 rclone으로만 시험했다.
+
+ARM 확인: 이 작업 환경(x86)에서 qemu 에뮬레이션으로 네 이미지를 arm64로 빌드·기동한 결과는 CHANGELOG "무료 단일 VM 준비" 항목. 에뮬레이션 속도는 실기 성능이 아니다.

@@ -193,3 +193,4 @@
 - 2026-10-27T17:02:14.334Z · changed · `apps/backend/src/main/java/com/relayops/crm/flow/FakeMessageChannel.java`
 - 2026-10-27T17:05:46.844Z · changed · `apps/backend/src/test/java/com/relayops/crm/flow/FlowDispatchRetryTest.java`
 - 2026-10-27T17:11:43.584Z · changed · `tools/perf-s6/d6r.sh`
+- 2026-10-27T17:33:04.657Z · changed · `deploy/backup-offsite.sh`
