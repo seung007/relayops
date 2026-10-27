@@ -57,7 +57,8 @@ export function ProposalDecision({ proposalId, onChanged }: { proposalId: number
   const [target, setTarget] = useState("PRODUCT");
   const [metric, setMetric] = useState("ISSUE_SOURCES_PER_1000_ORDERS");
   const [days, setDays] = useState("28");
-  const [from, setFrom] = useState(() => new Date(Date.now() + 86_400_000).toISOString().slice(0, 10));
+  // 측정 시작 기본값은 한국 날짜로 내일(보낼 때 +09:00 자정으로 바꿈). UTC 날짜로 계산하면 한국 0~9시에 오늘이 되어 서버가 거절한다
+  const [from, setFrom] = useState(() => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Seoul" }).format(new Date(Date.now() + 86_400_000)));
   const action = useAction();
   const selfOwner = me?.role === "MANAGER" || me?.role === "PLANNER";
   if (!can("PROPOSAL_DECIDE") && !can("PROPOSAL_REQUEST")) return null;
