@@ -1,7 +1,7 @@
 # RelayOps AI 인수인계
 
 마지막 갱신: 2026-10-28 (무료 배포 최종 보강 진행 중, 기능 브랜치는 아래 구현 진행 기록)
-현재 단계: **설계 확정(결정사항 D31~D38). F0 인수 보강은 `f0-auth`(3f45d37), 야간 위임 P1~P7과 2026-10-27 후속 연결(보상 한도·합성 통합 설정·정정·고객 확인·개선 계보·정책 내용 검증·로컬 그림자·브라우저 과업)은 `crm-overnight`에 구현·시험함. 둘 다 main 병합 전, 사용자 검토 대기.**
+현재 단계: **2026-10-28 무료 배포 최종 보강 구현·검증 끝, 최종 후보 PR #39, 병합·배포는 사용자 검토 대기. 설계 확정(결정사항 D31~D38). F0 인수 보강은 `f0-auth`(3f45d37), 야간 위임 P1~P7과 2026-10-27 후속 연결(보상 한도·합성 통합 설정·정정·고객 확인·개선 계보·정책 내용 검증·로컬 그림자·브라우저 과업)은 `crm-overnight`에 구현·시험함. 둘 다 main 병합 전, 사용자 검토 대기.**
 
 ## 0. 판단 근거
 
@@ -35,9 +35,14 @@
 
 ## 3. 다음 한 단계
 
-사용자가 ① `f0-auth`의 F0 인수 보강, ② `crm-overnight`의 P1~P7과 후속 연결 결과를 따로 검토하고 병합 여부와 "사용자 확인 필요" 목록(CHANGELOG 야간 위임 절)을 정한다. 이어서 할 구현을 고르면 그 묶음의 남은 조각부터 진행한다(아래 "야간 위임" 절의 "아직 없음").
+2026-10-28 무료 배포 최종 보강까지 구현·검증이 끝났고, 최종 후보는 `feature/improvement-chain-ui` 머리(PR #39)다. main 병합·클라우드 자원·배포는 보류 중이다.
 
-재개 명령: `git fetch origin crm-overnight && git checkout crm-overnight && cd apps/backend && ./gradlew test --no-daemon`(Java 17·Docker 필요), `cd apps/ai && uv sync --group dev && uv run pytest`, `cd apps/web && npm ci && npx tsc --noEmit`, `node scripts/docs-check.mjs && node scripts/docs-lint.mjs`. 업무 주소를 직접 띄우려면 백엔드를 `--spring.profiles.active=f0,crm`으로 실행.
+1. 사용자: PR을 #5 → #6 → … → #20 → #22 → #24 → #25 → … → #34 → #35 → #36 → #37 → #38 → #39 순서로 검토·병합한다(#21·#23은 뒤 브랜치에 이미 들어 있어 따로 병합하지 않음).
+2. 사용자: 결정 질문(반복 문제 탐지 세션 주소, 타임라인의 메시지 번호, 결과 단계 합성 업무 시계, 발송 스캔 켜기, 상담 목록 수 집계 주기, 무료 안 확정)에 답한다.
+3. 사용자: Oracle 계정·A1 용량·보안 목록·저장소 비밀값·Object Storage 키를 준비한다(배포 문서 13장).
+4. 그 뒤 main SHA로 Release(platforms 기본값) → 배포 문서 12·13장 순서로 배포·확인한다.
+
+재개 명령: `git fetch origin feature/improvement-chain-ui && git checkout feature/improvement-chain-ui && cd apps/backend && ./gradlew test --no-daemon`(Java 17·Docker 필요), `cd apps/ai && uv sync --group dev && uv run pytest`, `cd apps/web && npm ci && npx tsc --noEmit`, `npm run docs:all`, `bash deploy/tests/release-ci-gate-test.sh`. 서버 밖 백업 시험은 `MOTO=<moto_server> bash deploy/tests/backup-offsite-test.sh <폴더>`.
 
 ## 4. 승인 경계
 
