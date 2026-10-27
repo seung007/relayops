@@ -218,6 +218,8 @@ class RecoveryController {
         view.put("sendBasisAt", entry.sendBasisAt() == null ? null : entry.sendBasisAt().toString());
         view.put("sendExpiresAt", entry.sendExpiresAt() == null ? null : entry.sendExpiresAt().toString());
         view.put("messageStatus", entry.messageStatus());
+        view.put("controlGateStatus", entry.controlGateStatus());
+        view.put("controlGateReason", entry.controlGateReason());
         return view;
     }
 

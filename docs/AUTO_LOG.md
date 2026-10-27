@@ -142,3 +142,8 @@
 - 2026-10-27T05:20:21.285Z · changed · `apps/web/app/console/page.tsx`
 - 2026-10-27T05:27:19.692Z · changed · `/tmp/claude-0/-home-user-relayops/9a00dfb9-f0c2-5771-8a95-42184dc2186b/scratchpad/bin/ui/walk.js`
 - 2026-10-27T05:34:34.242Z · changed · `apps/web/lib/session.tsx`
+- 2026-10-27T06:07:47.540Z · changed · `apps/backend/src/main/resources/db/migration/V46__crm_risk_confirmations_and_recovery_basis.sql`
+- 2026-10-27T06:10:47.372Z · changed · `apps/backend/src/main/java/com/relayops/crm/risk/RiskEvidenceService.java`
+- 2026-10-27T06:11:21.455Z · changed · `apps/backend/src/main/java/com/relayops/crm/risk/RiskEvidenceController.java`
+- 2026-10-27T06:11:38.548Z · changed · `apps/backend/src/main/java/com/relayops/crm/recovery/RecoveryConfirmationRequestController.java`
+- 2026-10-27T06:15:06.644Z · changed · `apps/backend/src/test/java/com/relayops/security/RiskEvidenceRecoveryTest.java`

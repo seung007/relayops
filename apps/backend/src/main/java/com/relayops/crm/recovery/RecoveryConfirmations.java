@@ -23,7 +23,8 @@ import java.util.Map;
 import java.util.Optional;
 
 /**
- * 고객 해결 확인(부록 B-8 "고객 해결 확인·37일 결과 첫 구현"). 토큰은 진입마다 1개, DB에는 sha256만 둔다.
+ * 고객 해결 확인(부록 B-8 "고객 해결 확인·37일 결과 첫 구현"). 토큰은 (진입, 근거 판)마다 1개, DB에는 sha256만 둔다.
+ * 처음 판의 토큰은 첫 회복 메시지에, 더해진 판의 토큰은 직원이 요청한 추가 확인 메시지에만 실린다(B-8 "직원 확인 위험 근거와 회복 근거 갱신").
  * GET은 사건을 만들지 않고, 명시 POST만 recovery_confirmation_events에 남긴다. 고객이 보낸 고객 번호·상담 배열로 범위를 바꾸지 않는다.
  */
 @Service
@@ -48,27 +49,28 @@ public class RecoveryConfirmations {
         }
     }
 
-    /** 진입에 토큰이 없으면 발급하고 원문을 돌려준다(FAKE 메시지 미리보기에만 넣음). 이미 있으면 빈 값. */
+    /** 그 진입·판에 토큰이 없으면 발급하고 원문을 돌려준다(FAKE 메시지 미리보기에만 넣음). 이미 있으면 빈 값. */
     public Optional<String> issue(long organizationId, long customerId, long entryId, int basisRevision, Instant enteredAt) {
         byte[] bytes = new byte[32];
         RANDOM.nextBytes(bytes);
         String token = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
         int inserted = db.update("""
                 INSERT INTO crm_recovery_tokens(organization_id, customer_id, entry_id, token_sha256, basis_revision, expires_at)
-                VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (organization_id, entry_id) DO NOTHING""",
+                VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (organization_id, entry_id, basis_revision) DO NOTHING""",
                 organizationId, customerId, entryId, sha256(token), basisRevision, Timestamp.from(enteredAt.plus(TOKEN_LIFETIME)));
         return inserted == 1 ? Optional.of(token) : Optional.empty();
     }
 
-    public record Grant(long organizationId, long customerId, long entryId, boolean used) {}
+    public record Grant(long organizationId, long customerId, long entryId, boolean used, long tokenId) {}
 
     /** 토큰·진입이 맞고 만료 전이면 권한. 아니면 빈 값(호출 쪽은 정보 없이 404). */
     public Optional<Grant> verify(String token, long entryId, Instant now) {
         if (token == null || token.isBlank()) return Optional.empty();
         return db.query("""
-                SELECT organization_id, customer_id, entry_id, used_at FROM crm_recovery_tokens
+                SELECT id, organization_id, customer_id, entry_id, used_at FROM crm_recovery_tokens
                 WHERE token_sha256 = ? AND entry_id = ? AND expires_at > ?""",
-                (rs, n) -> new Grant(rs.getLong("organization_id"), rs.getLong("customer_id"), rs.getLong("entry_id"), rs.getTimestamp("used_at") != null),
+                (rs, n) -> new Grant(rs.getLong("organization_id"), rs.getLong("customer_id"), rs.getLong("entry_id"), rs.getTimestamp("used_at") != null,
+                        rs.getLong("id")),
                 sha256(token), entryId, Timestamp.from(now)).stream().findFirst();
     }
 
@@ -88,7 +90,17 @@ public class RecoveryConfirmations {
         Object first = entry.get("first_confirmed_at");
         view.put("firstFullConfirmationAt", first == null ? null : ((Timestamp) first).toInstant().toString());
         view.put("currentFullyConfirmed", currentFullyConfirmed(grant.organizationId(), grant.entryId(), (Integer) entry.get("basis_revision")));
+        // 앞선 판에서 이미 해결됐다고 확인한 상담 수(기저 상태로만 보여 줌, 새 성과로 다시 세지 않음)
+        view.put("alreadyConfirmedCount", alreadyConfirmed(grant.organizationId(), grant.entryId(), ids).size());
         return view;
+    }
+
+    /** 앞선 판의 RESOLVED 응답에 들어 있던 상담 중 지금 근거 집합에 있는 것. */
+    public List<Long> alreadyConfirmed(long organizationId, long entryId, List<Long> current) {
+        return db.queryForList("""
+                SELECT DISTINCT c FROM recovery_confirmation_events e, unnest(e.conversation_ids) AS c
+                WHERE e.organization_id = ? AND e.entry_id = ? AND e.answer = 'RESOLVED' AND c = ANY (?) ORDER BY c""", Long.class,
+                organizationId, entryId, current.toArray(new Long[0]));
     }
 
     private boolean currentFullyConfirmed(long organizationId, long entryId, int revision) {
@@ -113,8 +125,8 @@ public class RecoveryConfirmations {
             if (previous.isPresent()) {
                 return previous.get().equals(requestHash) ? new Result(view(grant), null) : new Result(view(grant), Failure.IDEMPOTENCY_CONFLICT);
             }
-            Boolean used = db.queryForObject("SELECT used_at IS NOT NULL FROM crm_recovery_tokens WHERE organization_id = ? AND entry_id = ? FOR UPDATE",
-                    Boolean.class, grant.organizationId(), grant.entryId());
+            Boolean used = db.queryForObject("SELECT used_at IS NOT NULL FROM crm_recovery_tokens WHERE organization_id = ? AND id = ? FOR UPDATE",
+                    Boolean.class, grant.organizationId(), grant.tokenId());
             if (Boolean.TRUE.equals(used)) return new Result(view(grant), Failure.TOKEN_USED);
             int current = (Integer) entry.get("basis_revision");
             if (basisRevision != current) return new Result(view(grant), Failure.STALE_BASIS);
@@ -125,8 +137,8 @@ public class RecoveryConfirmations {
                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'RECOVERY_TOKEN', ?) RETURNING id""", Long.class,
                     grant.organizationId(), grant.customerId(), grant.entryId(), current, conversations.toArray(new Long[0]), answer, idempotencyKey,
                     requestHash, Timestamp.from(now));
-            db.update("UPDATE crm_recovery_tokens SET used_at = ? WHERE organization_id = ? AND entry_id = ?", Timestamp.from(now),
-                    grant.organizationId(), grant.entryId());
+            db.update("UPDATE crm_recovery_tokens SET used_at = ? WHERE organization_id = ? AND id = ?", Timestamp.from(now),
+                    grant.organizationId(), grant.tokenId());
             if ("RESOLVED".equals(answer)) {
                 db.update("""
                         UPDATE crm_recovery_entries SET first_confirmed_at = ?, row_version = row_version + 1, updated_at = now()

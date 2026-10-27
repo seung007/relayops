@@ -22,6 +22,8 @@ import java.util.Optional;
 public class RecoveryMessages {
     static final String TEMPLATE = "RECOVERY_APOLOGY_V1";
     static final String PREVIEW = "불편을 드려 죄송합니다. 문의하신 내용이 잘 해결되었는지 확인 부탁드립니다.";
+    static final String ADDITIONAL_TEMPLATE = "RECOVERY_ADDITIONAL_CONFIRM_V1";
+    static final String ADDITIONAL_PREVIEW = "지난번 안내 뒤 새로 문의하신 내용이 있어 다시 여쭤봅니다. 모두 해결되었는지 확인 부탁드립니다.";
     static final LocalTime WINDOW_START = LocalTime.of(10, 0);
     static final LocalTime WINDOW_END = LocalTime.of(18, 0);
 
@@ -84,6 +86,27 @@ public class RecoveryMessages {
                     row_version = row_version + 1, updated_at = now() WHERE organization_id = ? AND idempotency_key = ?""",
                 fake, "FAILED".equals(fake) ? "FAKE_CHANNEL_FAILED" : null, Timestamp.from(now), PREVIEW, organizationId, key);
         return new Outcome(fake, "FAILED".equals(fake) ? "FAKE_CHANNEL_FAILED" : null);
+    }
+
+    /**
+     * 준비 뒤 더해진 근거가 아직 처리 준비 전일 때: 보내지 않고 같은 시도 키를 유지한다. 발송 기한이 지나면 EXPIRED(BASIS_NOT_READY).
+     * 이미 끝난 시도(ACCEPTED·UNKNOWN 등)는 그대로 돌려준다 — 접수된 메시지를 근거 변경 때문에 되돌리거나 다시 보내지 않는다.
+     */
+    public Outcome holdForBasis(long organizationId, long customerId, long entryId, Instant sendBasisAt, Instant sendExpiresAt, ZoneId zone, Instant now) {
+        String key = "recovery:" + entryId + ":1:FAKE_EMAIL";
+        db.update("""
+                INSERT INTO crm_message_attempts(organization_id, customer_id, entry_id, step, channel, idempotency_key, template_key, status,
+                    scheduled_at, expires_at)
+                VALUES (?, ?, ?, 1, 'FAKE_EMAIL', ?, ?, 'SCHEDULED', ?, ?) ON CONFLICT (organization_id, idempotency_key) DO NOTHING""",
+                organizationId, customerId, entryId, key, TEMPLATE, Timestamp.from(firstAllowed(sendBasisAt, zone)), Timestamp.from(sendExpiresAt));
+        Outcome attempt = db.query("""
+                SELECT status, reason FROM crm_message_attempts WHERE organization_id = ? AND idempotency_key = ? FOR UPDATE""",
+                (rs, n) -> new Outcome(rs.getString("status"), rs.getString("reason")), organizationId, key).stream().findFirst().orElseThrow();
+        if (!"SCHEDULED".equals(attempt.status()) && !"FAILED".equals(attempt.status())) return attempt;
+        if (!now.isBefore(sendExpiresAt) || !firstAllowed(now, zone).isBefore(sendExpiresAt)) {
+            return finish(organizationId, key, "EXPIRED", "BASIS_NOT_READY", now);
+        }
+        return attempt; // 기다림: 시도 상태를 바꾸지 않는다
     }
 
     private Outcome finish(long organizationId, String key, String status, String reason, Instant now) {

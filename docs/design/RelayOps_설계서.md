@@ -1960,7 +1960,7 @@ teams·team_members(용량·응대 상태·마지막 배정), saved_views(검증
 |---|---|
 | 계산 | 순수 계산(`RiskScorer`): 기준일 d(회사 시간대)에 경험 시각이 `[d−89일 00:00, d+1일 00:00)` 안이고 취소되지 않은 근거가 하나 이상인 **서로 다른 상담 수**. 상담 한 건은 근거가 여럿이어도 1점. 조건 마(사람이 확인한 HIGH 이상)는 점수와 별도로 `severeReview` 목록에 올림 |
 | 위험 구간 | 기준일까지 최근 365일의 일별 점수로 계산. 점수가 2 이상이 된 날 시작, 2 미만이 된 첫날 끝(끝난 날 미포함). 응답에는 기준일이 속한 구간의 시작일 |
-| 근거 원천(지금 스키마) | 다: `conversations.resolution_outcome = 'FAILED'`, 경험 시각은 그 상담이 CLOSED로 바뀐 상태 기록 시각(없으면 `updated_at`). 라: `customer_satisfaction_responses.score` 1~2, 경험 시각은 제출 시각. 가·나·마: 고객 부정 응답·직원 같은 문제 확인·직원 심각도 확인을 담는 원천이 아직 없어 새 사건 표 `crm_risk_evidence_events`(V29, 추가형·append-only)에 기록된 것만 셈. 이 표는 어느 조건이든 같은 원천 참조의 근거를 취소(`CANCEL`)할 수 있음. 기록하는 API는 회복 작업 조각에서 |
+| 근거 원천(지금 스키마) | 다: `conversations.resolution_outcome = 'FAILED'`, 경험 시각은 그 상담이 CLOSED로 바뀐 상태 기록 시각(없으면 `updated_at`). 라: `customer_satisfaction_responses.score` 1~2, 경험 시각은 제출 시각. 가·나·마: 고객 부정 응답·직원 같은 문제 확인·직원 심각도 확인을 담는 원천이 아직 없어 새 사건 표 `crm_risk_evidence_events`(V29, 추가형·append-only)에 기록된 것만 셈. 이 표는 어느 조건이든 같은 원천 참조의 근거를 취소(`CANCEL`)할 수 있음. 가는 고객 확인 응답이, 나·마와 취소는 "직원 확인 위험 근거와 회복 근거 갱신 첫 구현"의 직원 확인 주소가 기록함 |
 | 주소 | `GET /api/console/customers/{id}/risk?basisDate=YYYY-MM-DD`(f0 + crm, 허용 기능 `CUSTOMER_RISK_READ`). 신원·회사·범위 판정은 고객 상태 조회와 같음 |
 | 칸 투영(3부 1장 "관계 위험 점수·근거") | OWNER·ADMIN·MANAGER: 점수·근거(상담 ID·조건·경험 시각)·심각 검토 목록·구간. AGENT: 근거 고객의 같은 사실. MARKETER: 점수와 조건 코드만(상담 ID·시각 가림). PLANNER: 403 `ROLE_FORBIDDEN`(합계만, 합계 화면은 다음 단계) |
 | 품질 표시 | `coverage`에 조건별 원천 상태(다·라 `DERIVED`, 가·나·마 `EVENTS_ONLY`)를 넣어 0점이 "신호 없음"인지 "원천 없음"인지 구분 |
@@ -2229,6 +2229,24 @@ teams·team_members(용량·응대 상태·마지막 배정), saved_views(검증
 | 고객 화면 | 고객 앱 `apps/customer`의 `/recoveries/[id]`. 열면 `#` 뒤 토큰을 읽고 바로 주소에서 지움. 보기(GET)는 상담 수·날짜만 보이고 아무것도 기록하지 않음. "해결됐어요"·"아직이에요" 버튼을 눌러야 POST. 같은 페이지의 재시도는 같은 요청 키(브라우저 탭 저장소)라 한 번만 기록. 바뀐 근거면 새 내용을 보이고 다시 누르게 함, 이미 응답했으면 그대로 알림 |
 | 응답 머리글 | 고객 회복 주소의 모든 응답에 `Cache-Control: no-store, private`, `Referrer-Policy: no-referrer` |
 | 세 사실 | 직원 작업 완료(`crm_tasks`), 고객 명시 확인(`recovery_confirmation_events`), 37일 결과(창이 닫혀야 판정, 열려 있으면 관측 중)는 서로 다른 칸에서 따로 확인 |
+
+#### 직원 확인 위험 근거와 회복 근거 갱신 첫 구현 (2026-10-27, 검토 보완 v2 S1)
+
+정한 이유: 2부 3장 조건 나·마의 확정 근거를 만드는 업무 경로가 없어 관계 위험이 직원 확인을 반영하지 못했고, 회복 진입 뒤 새 근거·추가 확인(2부 3장 "추가 확인 상태"), 양 군 공통 확인 작업(2부 4장), 365일 넘는 위험 구간의 진입 유지가 코드에 없었다.
+
+| 항목 | 계약 |
+|---|---|
+| 같은 문제 재문의(나) | `POST /api/console/crm/risk-evidence/reinquiries` `{previousConversationId, newConversationId, reason?}`(MANAGER 회사 범위, AGENT는 두 상담 중 하나의 담당자, CSRF, 허용 기능 `RISK_EVIDENCE_CONFIRM`). 두 상담이 같은 회사·같은 고객, 이전 상담이 CLOSED이고 새 문의 시작이 `[종료 시각, 종료 + 7×24시간]`(양 끝 포함)일 때만. 이전 상담에 점수, 경험 시각 = 새 문의 시작. 원천 참조 `reinquiry:{이전}:{새}`, 원천 판 `new-conversation:{새}`, 확인자·확인 시각 저장. 밖이면 422, 다른 회사 404 |
+| 심각 의견 확인(마) | `POST .../risk-evidence/severe-opinions` `{observationId, severity: HIGH·CRITICAL, reason?}`(MANAGER, AGENT는 그 의견 상담의 담당자). 의견 아님 처리·상담 없는 의견은 422. 모델이 낸 HIGH를 그대로 확인해도 근거, 모델 값만으로는 근거 아님. 경험 시각 = 원래 의견 발생 시각. 원천 판에 그때 축 심각도·모델 심각도. 같은 트랜잭션에서 90일 창 안이면 즉시 검토 작업(`SEVERE_REVIEW`, 팀장, 원천마다 1개) |
+| 근거 취소 | `POST .../risk-evidence/cancellations` `{customerId, condition, sourceRef, reason}`(MANAGER, 허용 기능 `RISK_EVIDENCE_CANCEL`). 오류로 확인된 근거만. 추가형 CANCEL 사건이며 같은 상담의 다른 유효 근거가 있으면 그 상담 1점 유지. 이미 취소면 409 |
+| 중복·동시성 | 원천 참조의 마지막 사건이 같은 내용(ASSERT·같은 심각도)이면 새 사건 없음(200, `created=false`). 고객 잠금(회복 평가와 같은 키)으로 줄 세워 동시 요청도 사건 하나 |
+| 근거 판 | 같은 위험 구간의 회복 평가에서 점수에 새로 든 상담을 근거 집합에 더하고 판을 올림. 판마다 `crm_recovery_basis_revisions`(V46, 추가형). 빠진 상담은 지우지 않음. 진입 시각·배정·대기 기한·`send_basis_at`·`send_expires_at`·최초 확인 시각은 바꾸지 않음 |
+| 발송 경계 | 발송군 메시지가 아직 끝나지 않았는데 현재 판 전체가 처리 준비 전이면 보내지 않음(같은 시도 키 유지). 발송 기한이 지나면 EXPIRED `BASIS_NOT_READY`와 확인 작업. 접수된 메시지는 되돌리거나 다시 보내지 않음 |
+| 추가 확인 | `POST /api/console/crm/recovery-entries/{id}/confirmation-requests`(MANAGER, AGENT는 그 고객 근거, 허용 기능 `RECOVERY_CONFIRMATION_REQUEST`). 첫 메시지가 접수된 발송군 진입에서 마지막 토큰 판보다 근거 판이 높고, 현재 판 전체가 준비됐고, 동의·주의 표시·10~18시 검사를 통과하고, 진입 + 37일 전일 때만. FAKE 메시지 하나(`recovery:{진입}:confirm-r{판}:FAKE_EMAIL`)에 그 판의 토큰 링크. 토큰은 (진입, 판)마다 1개(V46), 요청한 직원에게 원문을 돌려주지 않음. 대조군·같은 판 재요청은 409 |
+| 고객 확인 | 쓴 토큰은 410. 쓰지 않은 옛 판 토큰은 기존대로 바뀐 내용을 보여 주고 현재 판으로 다시 확인받음. 미리보기에 앞선 판에서 이미 해결 확인한 상담 수(`alreadyConfirmedCount`)를 기저 상태로 보임. 최초 확인 시각은 처음 현재 판 전체를 확인한 시각 그대로이며 추가 확인을 새 회복 성과로 세지 않음 |
+| 대조군 공통 확인 | 처리 준비된 대조군 진입은 발송군이 첫 메시지 검사를 받는 시점(첫 허용 시각)에 같은 순서(기한 → 근거 준비 → 동의 → 주의 표시)로 한 번 판정(`control_gate_status` PASSED·SKIPPED·EXPIRED, V46). SKIPPED·EXPIRED면 발송군과 같은 확인 작업(`MESSAGE_SKIPPED`·`MESSAGE_EXPIRED`). 메시지는 보내지 않고, 메시지가 없다는 이유만으로 작업을 만들지 않음 |
+| 365일 넘는 구간 | 구간 계산 시작을 `min(오늘 − 365일, 마지막 진입의 구간 시작일)`로 넓혀, 이어진 위험 구간이 날마다 잘려 새 구간처럼 보이지 않게 함. 재현 시험(수정 전 다음 날 새 진입) 뒤 수정 |
+| 남은 것 | 직원 확인 화면(고객 의견·재문의 확인 버튼)은 UI 묶음. 정정 때 위험 점수 재계산·구간 판 이력은 이 묶음에 없음 |
 
 #### 회복 보상 요청·승인 첫 구현 (2026-10-26, 야간 위임 P2 다섯 번째 조각)
 
