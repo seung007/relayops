@@ -222,6 +222,10 @@ export const crm = {
   requestRecoveryConfirmation: (id: string) => call<{ entryId: string; basisRevision: number; messageStatus: string }>("POST",
     `/crm/recovery-entries/${encodeURIComponent(id)}/confirmation-requests`),
   flowState: () => call<FlowState>("GET", "/flows/CONSUMABLE_REORDER_V1"),
+  experiments: () => call<ExperimentList>("GET", "/experiments"),
+  experiment: (id: string) => call<Experiment>("GET", `/experiments/${id}`),
+  startExperiment: (variantBTemplate: string, reason: string, recruitDays?: number) =>
+    call<Experiment>("POST", "/experiments", { variantBTemplate, reason, ...(recruitDays ? { recruitDays } : {}) }),
   products: () => call<{ items: Product[] }>("GET", "/crm/products"),
   issueProposals: (issueId: number) => call<{ items: ProposalView[] }>("GET", `/crm/issues/${issueId}/proposals`),
   improvementActions: (includeDone = false) => call<{ items: ActionView[] }>("GET", `/crm/improvement-actions?includeDone=${includeDone}`),
@@ -320,4 +324,25 @@ export const taskLabel: Record<string, string> = {
 export const compensationLabel: Record<string, string> = {
   COUPON: "쿠폰", GOODWILL_REFUND: "호의 환불", REQUESTED: "승인 대기", APPROVED: "승인됨", REJECTED: "기각",
   EXECUTED: "실행됨(FAKE)", COMPENSATION_LIMIT_NOT_CONFIGURED: "위임 한도 미설정", OWNER_APPROVAL_REQUIRED: "대표 승인 필요", EXECUTION_UNKNOWN: "실행 결과 미상", ACCEPTED: "제안 수락", MODIFIED: "제안 수정", MANUAL: "직접 지정",
+};
+
+/** 문구 A/B(설계서 2부 5장). 표본은 귀속 기간이 닫힌 고객만 세고, 열린 고객은 관측 중으로 따로 센다. */
+export type ExperimentVariantCounts = {
+  variant: "A" | "B"; assignedCustomers: number; closedCustomers: number; observingCustomers: number; conversions: number; conversionRate: number | null;
+};
+export type ExperimentObservation = {
+  variants: ExperimentVariantCounts[]; final: boolean; kind: "WINNER_SIGNIFICANT" | "DEADLINE_OBSERVED" | "KEEP_DEFAULT" | "CONTINUE";
+  winner: "A" | "B" | null; winProbabilityB: number | null; overlap: number | null; reason: string;
+};
+export type Experiment = {
+  id: string; flowKey: string; status: "RUNNING" | "DECIDED"; defaultVariant: "A" | "B"; recruitDays: number; startedAt: string; recruitUntil: string;
+  reason: string; dataKind: string; variants: { variant: "A" | "B"; templateKey: string; preview: string }[];
+  observation?: ExperimentObservation;
+  decision?: { kind: ExperimentObservation["kind"]; winner: "A" | "B" | null; templateKey: string | null; winProbabilityB: number | null; overlap: number | null;
+    reason: string; decidedAt: string; observation: ExperimentObservation };
+  currentDefault: { version: number; templateKey: string };
+};
+export type ExperimentList = {
+  items: { id: string; status: "RUNNING" | "DECIDED"; startedAt: string; recruitUntil: string; decisionKind: string | null; winner: string | null }[];
+  templates: Record<string, string>; currentDefault: { version: number; templateKey: string };
 };

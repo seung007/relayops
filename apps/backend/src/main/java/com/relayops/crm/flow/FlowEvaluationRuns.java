@@ -22,9 +22,11 @@ class FlowEvaluationRuns implements DailyCustomerRuns.Job {
     private final JdbcTemplate db;
     private final ConsumableFlowService flows;
     private final CustomerStateDailyRun stateRun;
+    private final AbExperiments experiments;
 
-    FlowEvaluationRuns(JdbcTemplate db, ConsumableFlowService flows, CustomerStateDailyRun stateRun) {
+    FlowEvaluationRuns(JdbcTemplate db, ConsumableFlowService flows, CustomerStateDailyRun stateRun, AbExperiments experiments) {
         this.db = db;
+        this.experiments = experiments;
         this.flows = flows;
         this.stateRun = stateRun;
     }
@@ -70,5 +72,11 @@ class FlowEvaluationRuns implements DailyCustomerRuns.Job {
                 (rs, n) -> new ConsumableFlowService.Selection("JOB_RUN", jobRunId, basis, rs.getTimestamp("as_of_at").toInstant(),
                         rs.getLong("input_watermark"), (Long) rs.getObject("input_event_seq", Long.class)), organizationId, jobRunId);
         flows.evaluate(organizationId, customerId, Instant.now(), selection);
+    }
+
+    /** 문구 A/B 판정은 하루 흐름 실행이 끝날 때 한 번(설계서 2부 5장 "판정 주기"). 실패하면 실행이 FAILED로 남아 재개 때 다시 판정한다. */
+    @Override
+    public void publish(long organizationId, long jobRunId, LocalDate basis) {
+        experiments.decideRunning(organizationId, jobRunId, Instant.now());
     }
 }

@@ -51,10 +51,12 @@ public class ConsumableFlowService {
     private final CustomerStateService states;
     private final CustomerRiskService risks;
     private final RecoveryMessages consents;
+    private final AbExperiments experiments;
 
     public ConsumableFlowService(JdbcTemplate db, TransactionTemplate transaction, CustomerStateService states, CustomerRiskService risks,
-                                 RecoveryMessages consents) {
+                                 RecoveryMessages consents, AbExperiments experiments) {
         this.db = db;
+        this.experiments = experiments;
         this.transaction = transaction;
         this.states = states;
         this.risks = risks;
@@ -237,14 +239,18 @@ public class ConsumableFlowService {
                         List<String> reasons = new ArrayList<>(List.of("STEP1_DUE_WITHIN_48H", "NO_ACTIVE_PROMOTION", "CONSENT_GRANTED", "NO_CAUTION_FLAG",
                                 "NOT_IN_RECOVERY", "EARLIEST_DUE_PRODUCT"));
                         if (due.size() > 1) reasons.add("OTHER_PRODUCTS_WAIT_FOR_CUSTOMER_SLOT");
+                        // 문구는 진입 때 고정: 발송군만 진행 중 실험의 변형 또는 지금 기본 문구 판(설계서 2부 5장 "문구·혜택 A/B")
+                        AbExperiments.Assignment message = "TREATMENT".equals(group) ? experiments.assign(organizationId, customerId, now) : null;
                         enrolled.add(db.queryForObject("""
                                 INSERT INTO crm_flow_enrollments(organization_id, flow_key, customer_id, product_id, base_order_id, base_line_id,
                                     base_purchase_date, product_cycle_version, cycle_days, step1_at, step2_at, measure_end_at, experiment_group, enrolled_at,
-                                    input_snapshot, decision_reasons)
-                                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?::jsonb, ?::jsonb) RETURNING id""", Long.class,
+                                    input_snapshot, decision_reasons, message_template_key, message_version, ab_experiment_id, ab_variant, ab_sample)
+                                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?::jsonb, ?::jsonb, ?, ?, ?, ?, ?) RETURNING id""", Long.class,
                                 organizationId, FLOW, customerId, chosen.base().productId(), chosen.base().orderId(), chosen.base().lineId(), baseDate,
                                 chosen.cycle().version(), chosen.cycle().days(), Timestamp.from(chosen.step1()), Timestamp.from(step2),
-                                Timestamp.from(step2.atZone(zone).plusDays(5).toInstant()), group, Timestamp.from(now), json(snapshot), json(reasons)));
+                                Timestamp.from(step2.atZone(zone).plusDays(5).toInstant()), group, Timestamp.from(now), json(snapshot), json(reasons),
+                                message == null ? null : message.templateKey(), message == null ? null : message.messageVersion(),
+                                message == null ? null : message.experimentId(), message == null ? null : message.variant(), message != null && message.sample()));
                         if (due.size() > 1) skipped.add("OTHER_PRODUCTS_WAIT_FOR_CUSTOMER_SLOT");
                     }
                 }
@@ -429,8 +435,9 @@ public class ConsumableFlowService {
         Instant step2 = ((Timestamp) e.get("step2_at")).toInstant();
         if ("TREATMENT".equals(e.get("experiment_group"))) {
             if (flow != null && flow.emergencyPaused()) return;
-            if (!now.isBefore(step1)) dispatch(organizationId, customerId, id, 1, step1, zone, now);
-            if (!now.isBefore(step2)) dispatch(organizationId, customerId, id, 2, step2, zone, now);
+            String fixed = (String) e.get("message_template_key");
+            if (!now.isBefore(step1)) dispatch(organizationId, customerId, id, 1, step1, zone, now, fixed);
+            if (!now.isBefore(step2)) dispatch(organizationId, customerId, id, 2, step2, zone, now, fixed);
             Integer done = db.queryForObject("SELECT count(*) FROM crm_message_attempts WHERE enrollment_id = ? AND status = ANY (?)", Integer.class,
                     id, TERMINAL.toArray(new String[0]));
             if (done != null && done == 2) complete(organizationId, id);
@@ -465,10 +472,12 @@ public class ConsumableFlowService {
                 Boolean.class, organizationId, customerId));
     }
 
-    private void dispatch(long organizationId, long customerId, long enrollmentId, int step, Instant stepAt, ZoneId zone, Instant now) {
+    /** fixed: 진입 때 고정한 일반 문구(V47 이전 진입은 없음 → 처음 문구). 사과형 조건이면 사과형이 앞선다(2부 2장). */
+    private void dispatch(long organizationId, long customerId, long enrollmentId, int step, Instant stepAt, ZoneId zone, Instant now, String fixed) {
         String key = "flow:" + enrollmentId + ":" + step + ":FAKE_EMAIL";
         Instant expires = stepAt.plus(STEP_VALIDITY);
-        String template = apologyVariant(organizationId, customerId, zone, now) ? "CONSUMABLE_REORDER_APOLOGY_V1" : "CONSUMABLE_REORDER_V1";
+        String template = apologyVariant(organizationId, customerId, zone, now) ? "CONSUMABLE_REORDER_APOLOGY_V1"
+                : fixed == null ? AbExperiments.BASE_TEMPLATE : fixed;
         db.update("""
                 INSERT INTO crm_message_attempts(organization_id, customer_id, enrollment_id, step, channel, idempotency_key, template_key, status,
                     scheduled_at, expires_at, purpose)
@@ -506,7 +515,7 @@ public class ConsumableFlowService {
     static String preview(String template) {
         return "CONSUMABLE_REORDER_APOLOGY_V1".equals(template)
                 ? "지난번 불편을 드려 죄송합니다. 쓰시던 상품을 다시 주문하실 때가 되어 알려 드려요."
-                : "쓰시던 상품을 다시 주문하실 때가 되어 알려 드려요.";
+                : AbExperiments.TEMPLATES.getOrDefault(template, AbExperiments.TEMPLATES.get(AbExperiments.BASE_TEMPLATE));
     }
 
     private void finish(long organizationId, String key, String status, String reason, Instant now) {

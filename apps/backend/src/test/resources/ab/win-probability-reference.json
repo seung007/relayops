@@ -1,0 +1,140 @@
+{
+  "method": "scipy.integrate.quad(beta.pdf_B * beta.cdf_A) and beta.ppf",
+  "cases": [
+    {
+      "conversionsA": 60,
+      "customersA": 600,
+      "conversionsB": 90,
+      "customersB": 600,
+      "winProbabilityB": 0.9955695217697219,
+      "intervalA": [
+        0.0785297336892379,
+        0.12663518638338703
+      ],
+      "intervalB": [
+        0.1236951862442439,
+        0.18082496493548025
+      ]
+    },
+    {
+      "conversionsA": 30,
+      "customersA": 400,
+      "conversionsB": 36,
+      "customersB": 400,
+      "winProbabilityB": 0.7779675555348131,
+      "intervalA": [
+        0.05312828470767233,
+        0.10507928719928199
+      ],
+      "intervalB": [
+        0.06579928422089158,
+        0.12212007804490425
+      ]
+    },
+    {
+      "conversionsA": 4,
+      "customersA": 600,
+      "conversionsB": 5,
+      "customersB": 600,
+      "winProbabilityB": 0.6235617176398298,
+      "intervalA": [
+        0.0027066678126453736,
+        0.01695259954995433
+      ],
+      "intervalB": [
+        0.0036722816195880175,
+        0.019307350448713224
+      ]
+    },
+    {
+      "conversionsA": 0,
+      "customersA": 1,
+      "conversionsB": 0,
+      "customersB": 1,
+      "winProbabilityB": 0.5000000000000001,
+      "intervalA": [
+        0.01257911709342505,
+        0.841886116991581
+      ],
+      "intervalB": [
+        0.01257911709342505,
+        0.841886116991581
+      ]
+    },
+    {
+      "conversionsA": 1,
+      "customersA": 2,
+      "conversionsB": 0,
+      "customersB": 3,
+      "winProbabilityB": 0.14285714285714285,
+      "intervalA": [
+        0.09429932405024609,
+        0.9057006759497539
+      ],
+      "intervalB": [
+        0.006309463209709866,
+        0.6023646356164746
+      ]
+    },
+    {
+      "conversionsA": 3,
+      "customersA": 3,
+      "conversionsB": 0,
+      "customersB": 5,
+      "winProbabilityB": 0.00476190476190476,
+      "intervalA": [
+        0.3976353643835253,
+        0.9936905367902902
+      ],
+      "intervalB": [
+        0.00421074451448947,
+        0.45925812643990044
+      ]
+    },
+    {
+      "conversionsA": 10,
+      "customersA": 50,
+      "conversionsB": 3,
+      "customersB": 700,
+      "winProbabilityB": 1.470409100489692e-11,
+      "intervalA": [
+        0.11289059974974346,
+        0.3311573512529288
+      ],
+      "intervalB": [
+        0.0015568527057122394,
+        0.012455453147541148
+      ]
+    },
+    {
+      "conversionsA": 200,
+      "customersA": 1000,
+      "conversionsB": 230,
+      "customersB": 1000,
+      "winProbabilityB": 0.9486182892111016,
+      "intervalA": [
+        0.17639237749914635,
+        0.22593716107257145
+      ],
+      "intervalB": [
+        0.2049922062183831,
+        0.257104422480198
+      ]
+    },
+    {
+      "conversionsA": 90,
+      "customersA": 600,
+      "conversionsB": 60,
+      "customersB": 600,
+      "winProbabilityB": 0.0044304782302778505,
+      "intervalA": [
+        0.1236951862442439,
+        0.18082496493548025
+      ],
+      "intervalB": [
+        0.0785297336892379,
+        0.12663518638338703
+      ]
+    }
+  ]
+}

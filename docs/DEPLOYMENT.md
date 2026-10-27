@@ -88,6 +88,10 @@ V44는 지금 있는 주문·품목·결제·반품·상품 주기·흐름 설�
 
 V46은 열 추가, 근거 판 이력 표 생성과 기존 진입의 판 1 행 채우기, 확인 토큰 유일 제약 교체(진입당 1개 → 진입·판당 1개)만 한다. 기존 토큰·확인 사건·진입 값은 바꾸지 않는다. 다만 판 이력을 채우는 동안 진입이 새로 생기면 그 진입의 판 1 행이 빠질 수 있으므로 V44·V45와 같은 순서(쓰기 중지 → 적용 → 대조 → 재기동)로 한다. 대조: `SELECT count(*) FROM crm_recovery_entries e WHERE NOT EXISTS (SELECT 1 FROM crm_recovery_basis_revisions r WHERE r.entry_id = e.id AND r.revision = e.basis_revision)`가 0. V46을 적용한 DB에서 V45 시점 앱을 다시 띄우면 토큰 발급의 `ON CONFLICT (organization_id, entry_id)`가 제약과 맞지 않아 실패하므로, V46 뒤 되돌리기는 앱만 되돌리지 않고 DB 복구 지점과 함께 판단한다.
 
+### V47 (문구 A/B 실험·변형·판정, 흐름 기본 문구 판)
+
+V47은 새 표 4개(`ab_experiments`·`ab_variants`·`ab_decisions`·`crm_flow_message_versions`)와 흐름 진입의 빈 칸 5개(문구·문구 판·실험·변형·표본 여부)만 더한다. 기존 행은 바꾸지 않으며, 문구 칸이 빈 기존 진입은 처음 문구로 보낸다. 쓰기를 멈추지 않고 적용해도 된다. V47 뒤 V46 시점 앱으로 되돌려도 새 칸은 비어 있거나 기본값이라 진입·발송이 실패하지 않는다(다만 진행 중 실험의 변형 문구는 처음 문구로 나감). 대조: `SELECT count(*) FROM crm_flow_enrollments WHERE ab_sample AND experiment_group <> 'TREATMENT'`가 0.
+
 ## 6. 되돌리기
 
 ```bash

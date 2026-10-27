@@ -7,6 +7,7 @@ import { crm, type FlowSwitch } from "@/lib/crm-api";
 import { formatDateTime } from "@/lib/shell";
 import { useLoad } from "@/lib/use-load";
 import { RunCard } from "@/lib/crm-ui";
+import { ExperimentCard } from "@/lib/experiments";
 import { FlowResultsCard } from "@/lib/results";
 import { useSession } from "@/lib/session";
 import { PageHead } from "@/lib/shell";
@@ -22,7 +23,7 @@ export default function FlowsPage() {
         desc="고객마다 다 쓸 때쯤 1차·2차 안내를 보내고, 같은 상품을 다시 샀는지 비교군과 견줘요. 지금 환경의 발송은 FAKE예요." />
       {!allowed && <Forbidden />}
       <div className="grid-2">
-        <div className="stack">{can("FLOW_RESULTS_READ") && <FlowResultsCard />}</div>
+        <div className="stack">{can("FLOW_RESULTS_READ") && <FlowResultsCard />}{can("AB_EXPERIMENT_READ") && <ExperimentCard />}</div>
         <aside className="stack">
           {can("FLOW_TOGGLE") && <FlowToggleCard />}
           {can("PRODUCT_CYCLE_WRITE") && <ProductCycleCard />}
