@@ -78,8 +78,18 @@ Settings → Environments에 `production` 환경을 만들고 필요하면 승�
 |---|---|
 | 릴리스(Actions) | Actions → Release → Run workflow → 커밋 SHA 40자리, deploy 체크 여부. 자동 배포는 없다 |
 | 수동(서버) | 릴리스 산출물 `release.json`을 `~/relayops/releases/<SHA>.json`에 두고 `./deploy.sh releases/<SHA>.json`. 먼저 `read:packages` 권한 토큰으로 `docker login ghcr.io`, 끝나면 `docker logout ghcr.io` |
+| 릴리스 문턱 | 지정 SHA에서 실제로 돈 CI 워크플로(`ci.yml`) 실행 중 가장 최근에 끝난 것의 마지막 시도에서 필수 작업 6개(이름은 `ci.yml` 작업 이름과 같아야 함)가 각각 하나씩 끝남·성공이어야 한다. 건너뜀은 성공이 아니고, 릴리스 워크플로 자신의 검사나 다른 SHA의 실행은 근거로 쓰지 않는다(`deploy/release-ci-gate.sh`, 시험 `deploy/tests/release-ci-gate-test.sh`는 CI 배포 구성 검사에서 돈다) |
 
-`deploy.sh`는 ai·backend·web·customer가 모두 healthy가 되면 `releases/CURRENT`에 그 기록을 적고 성공으로 끝난다. DB 스키마 판이 오르는 배포는 바꾸기 직전에 `backups/pre-<SHA>-<시각>.dump`를 만들고 `pg_restore --list`로 읽어 본다(실패하면 아무것도 바꾸지 않음). 실패하면 스키마가 그대로이고 이전 성공 기록이 있을 때만 그 릴리스로 되돌린다. 이력은 서버의 `~/relayops/deploy-history.log`에 남는다.
+`deploy.sh` 순서(시험: `deploy/tests/deploy-scenarios.sh`, 격리된 로컬 Docker):
+
+1. 이미지 받기. 실패하면 아무것도 바꾸지 않는다.
+2. DB만 띄우고 상태를 판정한다: 기존 판(`EXISTING n`) / 표가 하나도 없는 새 DB(`EMPTY`, 최초 설치) / 불명(조회 실패, 실패한 마이그레이션 기록, 기록 없이 다른 표가 있음). 불명이면 바꾸지 않는다. 릴리스 판이 DB 판보다 낮으면 바꾸지 않는다(호환을 사람이 확인했을 때만 `ALLOW_OLDER_SCHEMA=<DB 판>`).
+3. 판이 오르고 그 사이에 쓰기 중지 판(V44·V45·V46)이 있으면: Java를 멈추고 컨테이너 정지·DB 앱 연결 0을 확인 → 백업과 `pg_restore --list` → **마이그레이션 전용 실행**(`RELAYOPS_MIGRATE_ONLY=true`로 새 backend 이미지를 한 번 실행. Spring 앱·합성 시드·보정·작업자를 시작하지 않고 같은 이미지의 같은 마이그레이션 파일과 같은 DB 설정으로 Flyway만 적용) → 실제 판 확인 → 대사(아래 V44·V45·V46 대조 쿼리) → 맞을 때만 재기동. 대사가 틀리면 Java를 멈춘 채 끝난다.
+4. 그 밖의 판 상승은 백업과 읽어 보기 뒤 앱 기동이 적용한다(V47~V50은 추가형이라 쓰기를 멈추지 않음).
+5. 네 앱이 healthy이고 실제 스키마 판이 기록의 판과 같으면 성공. `releases/CURRENT`를 적고, 이 릴리스의 구성(비밀값 제외: compose·Caddyfile·deploy.sh·이미지 주소·스키마 판과 그 해시)을 `releases/<SHA>.config/`에 보관한다.
+6. 실패하면 자동 되돌리기는 아래가 모두 맞을 때만 한다: 이번 배포에서 스키마가 바뀌지 않음, 이전 성공 기록과 그 구성 보관본이 있음, 보관본 해시 일치, 보관본 이미지 = 이전 기록 이미지, 이전 기록 스키마 판 = 지금 DB 판. 되돌릴 때는 보관본의 compose·Caddyfile로 띄우고, 상태 확인·실행 이미지 digest·스키마 판을 다시 확인한다. 하나라도 아니면 되돌리지 않고 Java를 멈춘 뒤 실제 정지를 확인해 "멈춤 확인" 또는 "멈춤 불명"을 남긴다.
+
+이력은 서버의 `~/relayops/deploy-history.log`에 남는다.
 
 정상 배포에도 약 13초 동안 502가 난다(ADR-050 측정). 시연 직전에는 배포하지 않는다.
 
@@ -122,7 +132,7 @@ tail deploy-history.log; ls releases/        # 이전 성공 릴리스 기록 �
 SKIP_PULL=1 ./deploy.sh releases/<이전SHA>.json   # 서버에 그 digest 이미지가 남아 있으면 받기 생략
 ```
 
-태그·`latest`로 되돌리지 않는다. 이전 성공 기록이 없으면 되돌릴 대상이 없다고 본다.
+태그·`latest`로 되돌리지 않는다. 이전 성공 기록이 없으면 되돌릴 대상이 없다고 본다. 이 방식의 첫 배포 전 릴리스에는 구성 보관본이 없으므로 그 릴리스로는 자동 되돌리기를 하지 않는다(수동으로 위 명령).
 
 ### 스키마가 바뀐 배포가 실패했을 때
 

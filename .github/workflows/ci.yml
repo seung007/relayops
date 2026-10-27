@@ -136,7 +136,9 @@ jobs:
           ! docker compose -f deploy/compose.prod.yaml --env-file /tmp/ci-noprofile.env config -q 2>/dev/null
           # latest·태그로 이미지를 받지 않는다
           ! grep -nE 'relayops-[a-z]+:(latest|\$\{TAG)' deploy/compose.prod.yaml .github/workflows/deploy.yml
-          bash -n deploy/deploy.sh deploy/bootstrap-env.sh deploy/synthetic/local-repro.sh
+          bash -n deploy/deploy.sh deploy/bootstrap-env.sh deploy/synthetic/local-repro.sh deploy/release-ci-gate.sh
+          # 릴리스 문턱: 지정 SHA의 CI 워크플로 마지막 시도에서 필수 작업 6개 성공만 통과(가짜 gh로 10가지 경우)
+          bash deploy/tests/release-ci-gate-test.sh
           d=sha256:$(printf '0%.0s' $(seq 64))
           SHA=$(git rev-parse HEAD) IMAGE_BASE=ghcr.io/example BACKEND=$d AI=$d WEB=$d CUSTOMER=$d python3 deploy/release-record.py | python3 -c \
             "import json,sys; r=json.load(sys.stdin); assert all('@sha256:' in v for v in r['images'].values()) and r['database']['schemaVersion'] > 0"

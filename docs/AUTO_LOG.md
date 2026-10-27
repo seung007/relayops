@@ -176,3 +176,8 @@
 - 2026-10-27T07:42:30.255Z · changed · `.github/workflows/deploy.yml`
 - 2026-10-27T07:43:17.908Z · changed · `deploy/deploy.sh`
 - 2026-10-27T07:45:45.325Z · changed · `docs/design/RelayOps_설계서.md`
+- 2026-10-27T10:17:27.204Z · changed · `apps/backend/src/main/java/com/relayops/MigrateOnly.java`
+- 2026-10-27T10:17:28.793Z · changed · `apps/backend/src/main/java/com/relayops/RelayOpsBackendApplication.java`
+- 2026-10-27T10:17:47.011Z · changed · `apps/backend/src/test/java/com/relayops/MigrateOnlyTest.java`
+- 2026-10-27T10:18:44.963Z · changed · `deploy/deploy.sh`
+- 2026-10-27T10:21:52.292Z · changed · `deploy/tests/deploy-scenarios.sh`

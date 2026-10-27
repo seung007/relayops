@@ -25,7 +25,7 @@ concurrency:
 permissions:
   contents: read
   packages: write
-  checks: read
+  actions: read
 
 env:
   REGISTRY: ghcr.io
@@ -41,17 +41,14 @@ jobs:
           SHA: ${{ inputs.sha }}
         run: |
           [[ "$SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "커밋 SHA 40자리(소문자 16진수)만 받습니다." >&2; exit 1; }
-      - name: 그 커밋의 CI 성공 여부
+      # 문턱 스크립트는 릴리스할 커밋이 아니라 이 릴리스 워크플로를 실행한 판의 것을 쓴다(옛 커밋에 스크립트가 없거나 다를 수 있음)
+      - uses: actions/checkout@v7
+      - name: 그 커밋의 CI 워크플로 결과(필수 작업 6개, deploy/release-ci-gate.sh)
         env:
           GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
           SHA: ${{ inputs.sha }}
-        run: |
-          runs=$(gh api "repos/${{ github.repository }}/commits/$SHA/check-runs?per_page=100" --jq '[.check_runs[] | {name, status, conclusion}]')
-          echo "$runs" | jq -r '.[] | "\(.name): \(.status)/\(.conclusion)"'
-          total=$(echo "$runs" | jq 'length')
-          bad=$(echo "$runs" | jq '[.[] | select(.status != "completed" or (.conclusion != "success" and .conclusion != "skipped"))] | length')
-          [ "$total" -gt 0 ] || { echo "이 커밋에 CI 결과가 없습니다." >&2; exit 1; }
-          [ "$bad" -eq 0 ] || { echo "성공하지 않은 검사가 $bad개 있습니다." >&2; exit 1; }
+        run: bash deploy/release-ci-gate.sh
 
   images:
     name: 이미지(커밋 SHA 태그)·릴리스 기록
