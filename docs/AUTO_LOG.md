@@ -147,3 +147,8 @@
 - 2026-10-27T06:11:21.455Z · changed · `apps/backend/src/main/java/com/relayops/crm/risk/RiskEvidenceController.java`
 - 2026-10-27T06:11:38.548Z · changed · `apps/backend/src/main/java/com/relayops/crm/recovery/RecoveryConfirmationRequestController.java`
 - 2026-10-27T06:15:06.644Z · changed · `apps/backend/src/test/java/com/relayops/security/RiskEvidenceRecoveryTest.java`
+- 2026-10-27T06:21:41.814Z · changed · `apps/backend/src/main/java/com/relayops/crm/session/SessionGate.java`
+- 2026-10-27T06:22:25.103Z · changed · `apps/backend/src/main/java/com/relayops/crm/session/SessionConversationController.java`
+- 2026-10-27T06:23:24.966Z · changed · `apps/backend/src/main/java/com/relayops/crm/session/SessionCustomerController.java`
+- 2026-10-27T06:24:23.938Z · changed · `apps/backend/src/main/java/com/relayops/crm/session/SessionWorkController.java`
+- 2026-10-27T06:25:45.391Z · changed · `apps/backend/src/test/java/com/relayops/security/SessionWorkApiTest.java`

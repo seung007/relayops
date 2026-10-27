@@ -88,7 +88,9 @@ public class BusinessTimeService {
                         rs.getObject("business_end", LocalTime.class),
                         rs.getInt("first_human_response_target_minutes")
                 ))
-                .single();
+                .optional()
+                // 회사 설정 행이 아직 없는 회사(예: 직원 로그인 검증 회사)는 표의 기본값(V4)과 같은 값으로 계산한다
+                .orElseGet(() -> new Settings(ZoneId.of("Asia/Seoul"), LocalTime.of(9, 0), LocalTime.of(18, 0), 60));
     }
 
     private boolean isBusinessDay(long organizationId, LocalDate date) {

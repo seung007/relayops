@@ -22,47 +22,78 @@ import java.util.Set;
 @Profile(CrmProfile.WITH_F0)
 public class CustomerTimelineService {
     public static final List<String> KINDS = List.of("ORDER_PLACED", "ORDER_CANCELED", "RETURN_REQUESTED", "RETURN_REFUNDED",
-            "CONVERSATION_STATUS_CHANGED", "SATISFACTION_SUBMITTED", "MESSAGE_SENT", "CONVERSATION_LINKED_TO_MESSAGE");
+            "CONVERSATION_STATUS_CHANGED", "SATISFACTION_SUBMITTED", "MESSAGE_SENT", "CONVERSATION_LINKED_TO_MESSAGE",
+            "RECOVERY_ENTERED", "RECOVERY_BASIS_EXTENDED", "RECOVERY_TASK_CREATED", "RECOVERY_TASK_CLOSED", "COMPENSATION_REQUESTED",
+            "COMPENSATION_DECIDED", "RECOVERY_CONFIRMED", "RECOVERY_WINDOW_CLOSED");
+    /** 업무 금액(보상 요청 금액)을 보는 역할(3부 1장 "업무 금액"). 마케팅 담당자는 주문만 보므로 보상 금액을 빼고 준다. */
+    static final Set<String> AMOUNT_ROLES = Set.of("OWNER", "ADMIN", "MANAGER", "AGENT");
     static final Set<String> SCORE_ROLES = Set.of("OWNER", "ADMIN", "MANAGER", "AGENT");
 
     private static final String EVENTS = """
             SELECT 'ORDER_PLACED' AS kind, o.id AS ref_id, o.ordered_at AS occurred_at, o.id AS order_id, NULL::bigint AS conversation_id,
                    o.status AS status, (o.status = 'PAID' AND COALESCE(p.status, 'PAID') = 'PAID' AND r.refunded_at IS NULL) AS valid_order,
-                   NULL::int AS score, NULL::text AS purpose, NULL::int AS step
+                   NULL::int AS score, NULL::text AS purpose, NULL::int AS step, NULL::text AS detail, NULL::bigint AS amount
             FROM orders o
             LEFT JOIN payments p ON p.order_id = o.id AND p.organization_id = o.organization_id
             LEFT JOIN order_returns r ON r.order_id = o.id AND r.organization_id = o.organization_id
             WHERE o.organization_id = :org AND o.customer_id = :customer
             UNION ALL
-            SELECT 'ORDER_CANCELED', o.id, o.canceled_at, o.id, NULL, o.status, NULL, NULL, NULL, NULL
+            SELECT 'ORDER_CANCELED', o.id, o.canceled_at, o.id, NULL, o.status, NULL, NULL, NULL, NULL, NULL, NULL
             FROM orders o WHERE o.organization_id = :org AND o.customer_id = :customer AND o.canceled_at IS NOT NULL
             UNION ALL
-            SELECT 'RETURN_REQUESTED', r.order_id, r.requested_at, r.order_id, NULL, NULL, NULL, NULL, NULL, NULL
+            SELECT 'RETURN_REQUESTED', r.order_id, r.requested_at, r.order_id, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL
             FROM order_returns r JOIN orders o ON o.id = r.order_id AND o.organization_id = r.organization_id
             WHERE o.organization_id = :org AND o.customer_id = :customer
             UNION ALL
-            SELECT 'RETURN_REFUNDED', r.order_id, r.refunded_at, r.order_id, NULL, NULL, NULL, NULL, NULL, NULL
+            SELECT 'RETURN_REFUNDED', r.order_id, r.refunded_at, r.order_id, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL
             FROM order_returns r JOIN orders o ON o.id = r.order_id AND o.organization_id = r.organization_id
             WHERE o.organization_id = :org AND o.customer_id = :customer AND r.refunded_at IS NOT NULL
             UNION ALL
-            SELECT 'CONVERSATION_STATUS_CHANGED', h.id, h.created_at, NULL, h.conversation_id, h.to_status, NULL, NULL, NULL, NULL
+            SELECT 'CONVERSATION_STATUS_CHANGED', h.id, h.created_at, NULL, h.conversation_id, h.to_status, NULL, NULL, NULL, NULL, NULL, NULL
             FROM conversation_status_history h JOIN conversations c ON c.id = h.conversation_id AND c.organization_id = h.organization_id
             WHERE c.organization_id = :org AND c.customer_id = :customer
             UNION ALL
-            SELECT 'SATISFACTION_SUBMITTED', s.id, s.submitted_at, NULL, s.conversation_id, NULL, NULL, s.score, NULL, NULL
+            SELECT 'SATISFACTION_SUBMITTED', s.id, s.submitted_at, NULL, s.conversation_id, NULL, NULL, s.score, NULL, NULL, NULL, NULL
             FROM customer_satisfaction_responses s WHERE s.organization_id = :org AND s.customer_id = :customer
             UNION ALL
-            SELECT 'MESSAGE_SENT', m.id, m.attempted_at, NULL, NULL, m.status, NULL, NULL, m.purpose, m.step
+            SELECT 'MESSAGE_SENT', m.id, m.attempted_at, NULL, NULL, m.status, NULL, NULL, m.purpose, m.step, NULL, NULL
             FROM crm_message_attempts m WHERE m.organization_id = :org AND m.customer_id = :customer AND m.status IN ('ACCEPTED', 'UNKNOWN')
             UNION ALL
-            SELECT 'CONVERSATION_LINKED_TO_MESSAGE', l.id, l.linked_at, NULL, l.conversation_id, l.basis, NULL, NULL, 'ADVERTISING', l.step
+            SELECT 'CONVERSATION_LINKED_TO_MESSAGE', l.id, l.linked_at, NULL, l.conversation_id, l.basis, NULL, NULL, 'ADVERTISING', l.step, NULL, NULL
             FROM crm_conversation_message_links l JOIN conversations c ON c.id = l.conversation_id AND c.organization_id = l.organization_id
-            WHERE c.organization_id = :org AND c.customer_id = :customer""";
+            WHERE c.organization_id = :org AND c.customer_id = :customer
+            UNION ALL
+            SELECT 'RECOVERY_ENTERED', e.id, e.entered_at, NULL, NULL, NULL, NULL, NULL, 'RECOVERY', 1, NULL, NULL
+            FROM crm_recovery_entries e WHERE e.organization_id = :org AND e.customer_id = :customer
+            UNION ALL
+            SELECT 'RECOVERY_BASIS_EXTENDED', b.id, b.created_at, NULL, NULL, NULL, NULL, NULL, 'RECOVERY', b.revision, NULL, NULL
+            FROM crm_recovery_basis_revisions b JOIN crm_recovery_entries e ON e.id = b.entry_id AND e.organization_id = b.organization_id
+            WHERE e.organization_id = :org AND e.customer_id = :customer AND b.revision > 1
+            UNION ALL
+            SELECT 'RECOVERY_TASK_CREATED', t.id, t.created_at, NULL, NULL, t.kind, NULL, NULL, NULL, NULL, t.reason_code, NULL
+            FROM crm_tasks t WHERE t.organization_id = :org AND t.customer_id = :customer
+            UNION ALL
+            SELECT 'RECOVERY_TASK_CLOSED', t.id, t.updated_at, NULL, NULL, t.status, NULL, NULL, NULL, NULL, t.kind, NULL
+            FROM crm_tasks t WHERE t.organization_id = :org AND t.customer_id = :customer AND t.status IN ('DONE', 'CANCELLED')
+            UNION ALL
+            SELECT 'COMPENSATION_REQUESTED', q.id, q.created_at, NULL, NULL, 'REQUESTED', NULL, NULL, NULL, NULL, q.kind, q.amount_krw
+            FROM crm_compensation_requests q WHERE q.organization_id = :org AND q.customer_id = :customer
+            UNION ALL
+            SELECT 'COMPENSATION_DECIDED', q.id, q.decided_at, NULL, NULL, q.status, NULL, NULL, NULL, NULL, q.kind, q.amount_krw
+            FROM crm_compensation_requests q WHERE q.organization_id = :org AND q.customer_id = :customer AND q.decided_at IS NOT NULL
+            UNION ALL
+            SELECT 'RECOVERY_CONFIRMED', r.id, r.occurred_at, NULL, NULL, r.answer, NULL, NULL, 'RECOVERY', r.basis_revision, NULL, NULL
+            FROM recovery_confirmation_events r WHERE r.organization_id = :org AND r.customer_id = :customer
+            UNION ALL
+            SELECT 'RECOVERY_WINDOW_CLOSED', e.id, e.entered_at + interval '37 days', NULL, NULL, NULL, NULL, NULL, 'RECOVERY', NULL, NULL, NULL
+            FROM crm_recovery_entries e WHERE e.organization_id = :org AND e.customer_id = :customer AND e.entered_at + interval '37 days' <= now()""";
 
     private final JdbcTemplate db;
+    private final com.relayops.crm.risk.CustomerRiskService risks;
 
-    public CustomerTimelineService(JdbcTemplate db) {
+    public CustomerTimelineService(JdbcTemplate db, com.relayops.crm.risk.CustomerRiskService risks) {
         this.db = db;
+        this.risks = risks;
     }
 
     public record Cursor(Instant occurredAt, String kind, long refId) {
@@ -102,6 +133,7 @@ public class CustomerTimelineService {
         args.add(limit + 1);
 
         boolean showScore = SCORE_ROLES.contains(role);
+        boolean showAmount = AMOUNT_ROLES.contains(role);
         List<Map<String, Object>> items = new ArrayList<>();
         List<Cursor> cursors = new ArrayList<>();
         db.query(sql.toString(), rs -> {
@@ -123,7 +155,13 @@ public class CustomerTimelineService {
             String purpose = rs.getString("purpose");
             if (purpose != null) item.put("messagePurpose", purpose); // 문구 원문·링크는 넣지 않는다
             int step = rs.getInt("step");
-            if (!rs.wasNull()) item.put("messageStep", step);
+            if (!rs.wasNull()) item.put(kind.startsWith("RECOVERY_") ? "basisRevision" : "messageStep", step);
+            String detail = rs.getString("detail");
+            if (detail != null) item.put("detail", detail); // 작업 이유·종류, 보상 종류(코드)
+            long amount = rs.getLong("amount");
+            if (!rs.wasNull() && showAmount) item.put("amountKrw", amount);
+            if (kind.startsWith("RECOVERY_") || kind.startsWith("COMPENSATION_")) item.put("recoveryRef", Long.toString(rs.getLong("ref_id")));
+            if ("RECOVERY_WINDOW_CLOSED".equals(kind)) item.put("outcome", outcome(organizationId, customerId, rs.getLong("ref_id"), asOf));
             items.add(item);
             cursors.add(new Cursor(occurred, kind, rs.getLong("ref_id")));
         }, args.toArray());
@@ -134,5 +172,15 @@ public class CustomerTimelineService {
             next = cursors.get(limit - 1).encode();
         }
         return new Page(items, next, asOf);
+    }
+
+    /** 닫힌 37일 창의 대표 결과(2부 3장 네 결과). 집계(RecoveryResults)와 같은 판정이며 경험 시각으로 비교한다. */
+    private String outcome(long organizationId, long customerId, long entryId, Instant now) {
+        Map<String, Object> entry = db.queryForMap("SELECT entered_at, first_confirmed_at FROM crm_recovery_entries WHERE id = ?", entryId);
+        Instant entered = ((Timestamp) entry.get("entered_at")).toInstant();
+        Instant confirmed = entry.get("first_confirmed_at") == null ? null : ((Timestamp) entry.get("first_confirmed_at")).toInstant();
+        List<Instant> adverse = risks.evidence(organizationId, customerId).stream().filter(e -> !e.cancelled())
+                .map(com.relayops.crm.risk.RiskModel.Evidence::experiencedAt).filter(t -> !t.isBefore(entered)).toList();
+        return com.relayops.crm.risk.RecoveryOutcome.classify(entered, confirmed, adverse, now).name();
     }
 }
