@@ -226,9 +226,12 @@ class CustomerStateApiTest {
     @Test
     void meListsTheCapabilityOnlyForRolesThatMayUseIt() {
         assertThat(as(OWNER, orgA).get("/api/console/me").json().get("capabilities")).extracting(JsonNode::asText)
-                .containsExactly("COMPENSATION_LIMIT_SET", "COMPENSATION_READ", "CUSTOMER_RISK_READ", "CUSTOMER_STATE_READ", "CUSTOMER_TIMELINE_READ", "FLOW_RESULTS_READ", "ISSUE_READ", "LINEAGE_READ", "PROPOSAL_DECIDE", "RECOVERY_RESULTS_READ", "STATE_CORRECTION_READ", "TASK_READ");
+                .containsExactly("ASSIGNEE_CANDIDATES_READ", "COMPENSATION_LIMIT_SET", "COMPENSATION_READ", "CONVERSATION_READ", "CUSTOMER_PROFILE_READ", "CUSTOMER_RISK_READ",
+                        "CUSTOMER_SEARCH", "CUSTOMER_STATE_READ", "CUSTOMER_TIMELINE_READ", "FLOW_RESULTS_READ", "FLOW_STATE_READ", "IMPROVEMENT_READ", "ISSUE_READ",
+                        "KPI_READ", "LINEAGE_READ", "PRODUCT_READ", "PROPOSAL_DECIDE", "RECOVERY_ENTRY_DETAIL_READ", "RECOVERY_ENTRY_READ", "RECOVERY_RESULTS_READ",
+                        "STATE_CORRECTION_READ", "TASK_READ");
         assertThat(as(PLANNER, orgA).get("/api/console/me").json().get("capabilities")).extracting(JsonNode::asText)
-                .containsExactly("IMPROVEMENT_ACTION_WRITE", "ISSUE_READ", "LINEAGE_READ", "PROPOSAL_DECIDE", "PROPOSAL_REQUEST", "PROPOSAL_WRITE");
+                .containsExactly("IMPROVEMENT_ACTION_WRITE", "IMPROVEMENT_READ", "ISSUE_READ", "LINEAGE_READ", "PROPOSAL_DECIDE", "PROPOSAL_REQUEST", "PROPOSAL_WRITE", "VOC_READ");
         assertThat(as(MANAGER, null).get("/api/console/me").json().get("capabilities")).as("회사 미선택").isEmpty();
     }
 
