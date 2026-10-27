@@ -101,6 +101,16 @@ public class CustomerStateService {
         }
     }
 
+    /**
+     * 발행 직전 검사: 이 run에 근거(explanation)가 빠진 값 행이 하나라도 있으면 발행하지 않고 실패시킨다. 그래서 발행된 결과에서 근거가 없는 행은
+     * V42 이전에 만든 행뿐이고, 조회는 그것을 "근거 미보존"(NOT_RETAINED)으로 보인다(부록 B-8 "고객 상태 조회의 발행 결과 읽기").
+     */
+    static void requireEvidence(JdbcTemplate db, long organizationId, long stateRunId) {
+        Integer missing = db.queryForObject("SELECT count(*) FROM customer_state_values WHERE organization_id = ? AND state_run_id = ? AND explanation IS NULL",
+                Integer.class, organizationId, stateRunId);
+        if (missing != null && missing > 0) throw new IllegalStateException("state run " + stateRunId + " has " + missing + " rows without evidence");
+    }
+
     private static String text(LocalDate date) {
         return date == null ? null : date.toString();
     }

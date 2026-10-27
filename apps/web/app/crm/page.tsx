@@ -483,8 +483,10 @@ function StateCard({ state }: { state: CustomerState }) {
   }
   return (
     <article className="space-y-2 rounded bg-slate-50 p-3">
-      {publication.status === "PREVIOUS" &&
-        <p className="text-amber-800">{state.requestedBasisDate} 결과가 아직 없어 {state.basisDate} 결과를 보여 줘요 (오늘 상태 계산: {today})</p>}
+      {publication.status === "PREVIOUS" && versions &&
+        <p className="text-amber-800">요청한 {state.requestedBasisDate} 결과가 없어 그 이전 최신 결과를 보여 줘요: 기준일 {state.basisDate} ·
+          실행 {versions.stateRunId}({versions.purpose === "CORRECTION" ? "정정" : "정기"}, revision {versions.revision}) ·
+          {state.requestedBasisDate} 정기 상태 계산: {today}</p>}
       {publication.status === "NOT_IN_RUN"
         ? <h3 className="font-medium">{state.basisDate} 상태 계산 뒤에 생긴 고객이라 아직 상태가 없어요</h3>
         : <>
@@ -499,7 +501,9 @@ function StateCard({ state }: { state: CustomerState }) {
             {facts.returnUntil && <li>복귀 기간 {facts.returnStartDate} ~ {facts.returnUntil}</li>}
             {(state.quarantinedFutureOrderCount ?? 0) > 0 && <li>미래 시각 주문 {state.quarantinedFutureOrderCount}건은 계산에서 뺐어요</li>}
           </ul>}
-          <p className="text-xs text-slate-500">근거 주문 {state.sourceOrders.map((o) => o.orderId).join(", ") || "없음"}</p>
+          {publication.evidenceStatus === "NOT_RETAINED"
+            ? <p className="text-amber-800">이 결과의 근거는 보존되지 않았어요(근거 저장 전에 만든 결과). 지금 기록으로 다시 채우지 않아요.</p>
+            : <p className="text-xs text-slate-500">근거 주문 {state.sourceOrders.map((o) => o.orderId).join(", ") || "없음"}</p>}
         </>}
       {versions && <p className="text-xs text-slate-500">
         기준일 {state.basisDate} · 기준 시각 {state.calculatedAt} · 실행 {versions.stateRunId}

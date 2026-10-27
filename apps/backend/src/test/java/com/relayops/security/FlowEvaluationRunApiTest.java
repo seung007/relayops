@@ -128,6 +128,62 @@ class FlowEvaluationRunApiTest {
                 .containsExactly("crm.customer-state", "crm.flow-evaluation.CONSUMABLE_REORDER_V1");
     }
 
+    /** 진입 근거(부록 B-8 "흐름 진입 선정 근거 기록"): 허용한 정기 상태 실행·기준 시각·입력 범위·품목·주기 판·이유. 정정은 진입·근거·발송을 바꾸지 않음. */
+    @Test
+    void anEnrollmentRecordsWhatAllowedAndChoseItAndACorrectionLeavesItAlone() throws Exception {
+        flow(true);
+        long c = dueCustomer();
+        long single = dueCustomer();
+        stateRun();
+        assertThat(run(as(MARKETER)).json().get("status").asText()).isEqualTo("SUCCEEDED");
+        long stateJob = db.queryForObject("SELECT id FROM job_runs WHERE job_key = 'crm.customer-state' AND purpose = 'SCHEDULED'", Long.class);
+        long flowJob = db.queryForObject("SELECT id FROM job_runs WHERE job_key = 'crm.flow-evaluation.CONSUMABLE_REORDER_V1'", Long.class);
+        Map<String, Object> e = db.queryForMap("""
+                SELECT id, base_order_id, base_line_id, product_id, product_cycle_version, enrolled_at, input_snapshot::text AS snapshot,
+                       decision_reasons::text AS reasons FROM crm_flow_enrollments WHERE customer_id = ?""", c);
+        System.out.println("[FLOW-SNAPSHOT] " + e.get("snapshot") + " reasons=" + e.get("reasons"));
+        JsonNode snapshot = new com.fasterxml.jackson.databind.ObjectMapper().readTree((String) e.get("snapshot"));
+        assertThat(snapshot.get("stateGate").get("jobRunId").asLong()).as("진입을 허용한 정기 상태 실행").isEqualTo(stateJob);
+        assertThat(java.time.Instant.parse(snapshot.get("stateGate").get("finishedAt").asText()))
+                .as("상태 실행이 진입보다 먼저 끝남").isBefore(((Timestamp) e.get("enrolled_at")).toInstant());
+        assertThat(snapshot.get("flowJobRunId").asLong()).isEqualTo(flowJob);
+        assertThat(java.time.Instant.parse(snapshot.get("evaluatedAt").asText()).truncatedTo(java.time.temporal.ChronoUnit.MICROS))
+                .as("선정 기준 시각 = 진입 시각(DB는 마이크로초로 반올림)")
+                .isCloseTo(((Timestamp) e.get("enrolled_at")).toInstant(), org.assertj.core.api.Assertions.within(1, java.time.temporal.ChronoUnit.MICROS));
+        assertThat(snapshot.get("orderWatermark").asLong()).isGreaterThanOrEqualTo(((Number) e.get("base_order_id")).longValue());
+        JsonNode chosen = snapshot.get("chosen");
+        assertThat(chosen.get("lineId").asLong()).isEqualTo(((Number) e.get("base_line_id")).longValue());
+        assertThat(chosen.get("orderId").asLong()).isEqualTo(((Number) e.get("base_order_id")).longValue());
+        assertThat(chosen.get("productCycleVersion").asInt()).isEqualTo(((Number) e.get("product_cycle_version")).intValue());
+        assertThat(snapshot.get("dueCandidates")).hasSize(1);
+        assertThat(new com.fasterxml.jackson.databind.ObjectMapper().readTree((String) e.get("reasons"))).extracting(JsonNode::asText)
+                .containsExactly("STEP1_DUE_WITHIN_48H", "NO_ACTIVE_PROMOTION", "CONSENT_GRANTED", "NO_CAUTION_FLAG", "NOT_IN_RECOVERY", "EARLIEST_DUE_PRODUCT");
+
+        // 하루 실행이 이미 진입시킨 두 번째 고객의 근거도 같은 실행. 고객 한 명 평가로 새로 진입하는 경우는 흐름 실행 번호가 없음
+        db.update("DELETE FROM crm_message_attempts WHERE customer_id = ?", single);
+        db.update("DELETE FROM crm_flow_enrollments WHERE customer_id = ?", single);
+        Session marketer = as(MARKETER);
+        HttpProbe.Reply one = marketer.http().post("/api/console/crm/flow-evaluations", Map.of("customerId", Long.toString(single)), CSRF_HEADER,
+                marketer.token());
+        assertThat(one.status()).as(one.body()).isEqualTo(200);
+        JsonNode singleSnapshot = new com.fasterxml.jackson.databind.ObjectMapper().readTree(db.queryForObject(
+                "SELECT input_snapshot::text FROM crm_flow_enrollments WHERE customer_id = ?", String.class, single));
+        assertThat(singleSnapshot.get("flowJobRunId").isNull()).isTrue();
+        assertThat(singleSnapshot.get("stateGate").get("jobRunId").asLong()).isEqualTo(stateJob);
+
+        // 과거 날짜 정정: 진입·근거·발송 시도는 그대로
+        String before = db.queryForObject("SELECT string_agg(id || ':' || status || ':' || input_snapshot::text, '|' ORDER BY id) FROM crm_flow_enrollments",
+                String.class);
+        int attempts = db.queryForObject("SELECT count(*) FROM crm_message_attempts", Integer.class);
+        Session admin = as(ADMIN);
+        HttpProbe.Reply correction = admin.http().post("/api/console/crm/state-corrections",
+                Map.of("fromDate", LocalDate.now(SEOUL).minusDays(2).toString(), "reason", "늦게 온 주문 반영"), CSRF_HEADER, admin.token());
+        assertThat(correction.json().get("status").asText()).as(correction.body()).isEqualTo("SUCCEEDED");
+        assertThat(db.queryForObject("SELECT string_agg(id || ':' || status || ':' || input_snapshot::text, '|' ORDER BY id) FROM crm_flow_enrollments",
+                String.class)).isEqualTo(before);
+        assertThat(db.queryForObject("SELECT count(*) FROM crm_message_attempts", Integer.class)).isEqualTo(attempts);
+    }
+
     @Test
     void aDisabledFlowTakesNoNewCustomers() {
         flow(false);

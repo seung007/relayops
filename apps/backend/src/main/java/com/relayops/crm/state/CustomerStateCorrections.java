@@ -169,6 +169,7 @@ public class CustomerStateCorrections {
                         VALUES (?, ?, ?, ?, ?, ?, ?)""", organizationId, runId, customer, first ? null : before, stage, previousRun, Date.valueOf(basis));
             }
         }
+        CustomerStateService.requireEvidence(db, organizationId, runId);
         db.update("UPDATE customer_state_runs SET row_count = ?, result_hash = ?, published_at = now() WHERE id = ?", customers.size(),
                 sha256(hashInput.toString()), runId);
         // 활성 결과 교체: 더 높은 revision이 이미 활성이면 덮지 않는다.

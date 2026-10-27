@@ -1,9 +1,12 @@
 package com.relayops.crm.flow;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.relayops.crm.recovery.RecoveryMessages;
 import com.relayops.crm.risk.CustomerRiskService;
 import com.relayops.crm.risk.RiskModel;
 import com.relayops.crm.state.CrmProfile;
+import com.relayops.crm.state.CustomerStateDailyRun;
 import com.relayops.crm.state.CustomerStateService;
 import org.springframework.context.annotation.Profile;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -124,6 +127,11 @@ public class ConsumableFlowService {
     }
 
     public Evaluation evaluate(long organizationId, long customerId, Instant now) {
+        return evaluate(organizationId, customerId, now, null);
+    }
+
+    /** flowJobRunId: 하루 실행 안이면 그 실행 번호(진입 근거에 남김), 고객 한 명 평가면 null. */
+    public Evaluation evaluate(long organizationId, long customerId, Instant now, Long flowJobRunId) {
         return transaction.execute(status -> {
             db.queryForList("SELECT pg_advisory_xact_lock(?, ?)", CUSTOMER_GATE_LOCK, (int) (customerId ^ (customerId >>> 32)));
             ZoneId zone = states.settings(organizationId).zone();
@@ -163,15 +171,41 @@ public class ConsumableFlowService {
                         Candidate chosen = due.get(0);
                         LocalDate baseDate = LocalDate.ofInstant(chosen.base().orderedAt(), zone);
                         Instant step2 = step2(chosen.step1(), zone);
-                        String group = bucket(organizationId, customerId, chosen.base().productId(), chosen.base().lineId()) < flow.get().controlPercent()
-                                ? "CONTROL" : "TREATMENT";
+                        int bucket = bucket(organizationId, customerId, chosen.base().productId(), chosen.base().lineId());
+                        String group = bucket < flow.get().controlPercent() ? "CONTROL" : "TREATMENT";
+                        // 선정 근거(부록 B-8 "흐름 진입 선정 근거 기록"): 그때 쓴 입력과 통과한 조건. 진입 때 한 번 쓰고 고치지 않는다.
+                        Map<String, Object> chosenView = new LinkedHashMap<>();
+                        chosenView.put("productId", chosen.base().productId());
+                        chosenView.put("orderId", chosen.base().orderId());
+                        chosenView.put("lineId", chosen.base().lineId());
+                        chosenView.put("purchaseDate", baseDate.toString());
+                        chosenView.put("productCycleVersion", chosen.cycle().version());
+                        chosenView.put("cycleDays", chosen.cycle().days());
+                        chosenView.put("step1At", chosen.step1().toString());
+                        chosenView.put("bucket", bucket);
+                        List<Map<String, Object>> dueView = new ArrayList<>();
+                        for (Candidate candidate : due) {
+                            Map<String, Object> row = new LinkedHashMap<>();
+                            row.put("productId", candidate.base().productId());
+                            row.put("lineId", candidate.base().lineId());
+                            row.put("productCycleVersion", candidate.cycle().version());
+                            row.put("step1At", candidate.step1().toString());
+                            dueView.add(row);
+                        }
+                        Map<String, Object> snapshot = inputSnapshot(organizationId, now, zone, flowJobRunId, lines.size(), flow.get());
+                        snapshot.put("chosen", chosenView);
+                        snapshot.put("dueCandidates", dueView);
+                        List<String> reasons = new ArrayList<>(List.of("STEP1_DUE_WITHIN_48H", "NO_ACTIVE_PROMOTION", "CONSENT_GRANTED", "NO_CAUTION_FLAG",
+                                "NOT_IN_RECOVERY", "EARLIEST_DUE_PRODUCT"));
+                        if (due.size() > 1) reasons.add("OTHER_PRODUCTS_WAIT_FOR_CUSTOMER_SLOT");
                         enrolled.add(db.queryForObject("""
                                 INSERT INTO crm_flow_enrollments(organization_id, flow_key, customer_id, product_id, base_order_id, base_line_id,
-                                    base_purchase_date, product_cycle_version, cycle_days, step1_at, step2_at, measure_end_at, experiment_group, enrolled_at)
-                                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id""", Long.class,
+                                    base_purchase_date, product_cycle_version, cycle_days, step1_at, step2_at, measure_end_at, experiment_group, enrolled_at,
+                                    input_snapshot, decision_reasons)
+                                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?::jsonb, ?::jsonb) RETURNING id""", Long.class,
                                 organizationId, FLOW, customerId, chosen.base().productId(), chosen.base().orderId(), chosen.base().lineId(), baseDate,
                                 chosen.cycle().version(), chosen.cycle().days(), Timestamp.from(chosen.step1()), Timestamp.from(step2),
-                                Timestamp.from(step2.atZone(zone).plusDays(5).toInstant()), group, Timestamp.from(now)));
+                                Timestamp.from(step2.atZone(zone).plusDays(5).toInstant()), group, Timestamp.from(now), json(snapshot), json(reasons)));
                         if (due.size() > 1) skipped.add("OTHER_PRODUCTS_WAIT_FOR_CUSTOMER_SLOT");
                     }
                 }
@@ -189,6 +223,46 @@ public class ConsumableFlowService {
                     FROM crm_flow_enrollments WHERE organization_id = ? AND customer_id = ? ORDER BY id""", organizationId, customerId);
             return new Evaluation(flow.map(f -> f.enabled() ? "ENABLED" : "DISABLED").orElse("NOT_CONFIGURED"), enrolled, missed, skipped, views);
         });
+    }
+
+    private static final ObjectMapper JSON = new ObjectMapper();
+
+    /**
+     * 선정 기준 시각·입력 범위·진입을 허용한 정기 상태 실행. 상태 실행은 회사·작업 키·기준일·SCHEDULED·revision 0으로 하나뿐이라 번호만 적는다
+     * (새 칸·외래 키 없음). 성공한 정기 실행이 없으면(서비스를 직접 부른 시험) null.
+     */
+    private Map<String, Object> inputSnapshot(long organizationId, Instant now, ZoneId zone, Long flowJobRunId, int validLines, Flow flow) {
+        LocalDate basis = LocalDate.ofInstant(now, zone);
+        Map<String, Object> gate = db.query("""
+                SELECT id, finished_at FROM job_runs WHERE organization_id = ? AND job_key = ? AND basis_date = ? AND purpose = 'SCHEDULED' AND revision = 0
+                  AND status = 'SUCCEEDED'""", (rs, n) -> {
+            Map<String, Object> row = new LinkedHashMap<>();
+            row.put("jobRunId", rs.getLong("id"));
+            row.put("basisDate", basis.toString());
+            row.put("finishedAt", rs.getTimestamp("finished_at") == null ? null : rs.getTimestamp("finished_at").toInstant().toString());
+            return row;
+        }, organizationId, CustomerStateDailyRun.KEY, java.sql.Date.valueOf(basis)).stream().findFirst().orElse(null);
+        Map<String, Object> flowView = new LinkedHashMap<>();
+        flowView.put("activatedAt", flow.activatedAt() == null ? null : flow.activatedAt().toString());
+        flowView.put("controlPercent", flow.controlPercent());
+        Map<String, Object> snapshot = new LinkedHashMap<>();
+        snapshot.put("evaluatedAt", now.toString());
+        snapshot.put("basisDate", basis.toString());
+        snapshot.put("timezone", zone.getId());
+        snapshot.put("stateGate", gate);
+        snapshot.put("flowJobRunId", flowJobRunId);
+        snapshot.put("orderWatermark", db.queryForObject("SELECT COALESCE(max(id), 0) FROM orders WHERE organization_id = ?", Long.class, organizationId));
+        snapshot.put("validLineCount", validLines);
+        snapshot.put("flow", flowView);
+        return snapshot;
+    }
+
+    private static String json(Object value) {
+        try {
+            return JSON.writeValueAsString(value);
+        } catch (JsonProcessingException e) {
+            throw new IllegalStateException(e);
+        }
     }
 
     private boolean exists(long organizationId, long customerId, Line base) {

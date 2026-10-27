@@ -1979,7 +1979,7 @@ teams·team_members(용량·응대 상태·마지막 배정), saved_views(검증
 | 날짜 하나 | 한 트랜잭션: 실행 행 잠금(두 실행자 동시 방지, 끝났으면 건너뜀) → 그 날짜 상점 주기 새 판(옛 행 남김, 활성만 바꿈) → 회사 모든 고객의 상태 값(기준일 당일까지 주문) → 전날 활성 run과 비교한 단계 이동(실제 변경만, 첫 등록은 이전 없음) → 결과 요약값·발행 → 활성 포인터 교체(더 높은 revision이 이미 활성이면 덮지 않음) → 시도 기록·감사 기록 |
 | 실패·재개 | 실패한 날짜는 트랜잭션이 되돌려져 결과·상점 주기 새 판을 남기지 않음. run FAILED·시도 FAILED·묶음 FAILED. `resume`은 끝난 날짜를 건너뛰고 실패한 날짜를 같은 run의 새 시도로 다시 함 |
 | 행동 | 흐름 진입·발송 예약·쿠폰·보상·사람 작업·회복 진입을 만들지 않음. 정정 뒤에도 조치가 필요하면 현재 기준 하루 실행이 처리 |
-| 남은 것 | 정기(SCHEDULED) 발행은 "회사 전체 상태 정기 발행 첫 구현"(2026-10-27). 상태 API의 활성 run 읽기는 "고객 상태 조회의 발행 결과 읽기"(2026-10-27). 결과 보관 2회 정리는 사용자 결정 대기. 위험 점수 정정은 이 묶음에 넣지 않음 |
+| 남은 것 | 정기(SCHEDULED) 발행은 "회사 전체 상태 정기 발행 첫 구현"(2026-10-27). 상태 API의 활성 run 읽기는 "고객 상태 조회의 발행 결과 읽기"(2026-10-27). 결과 보관 정리(정본: 최근 성공 2개와 진행 중 run)는 구현하지 않음 — 차이는 "고객 상태 조회의 발행 결과 읽기"의 보관 줄, 정리 방식은 사용자 결정 대기. 위험 점수 정정은 이 묶음에 넣지 않음 |
 
 #### 회사 전체 상태 정기 발행 첫 구현 (2026-10-27, 후속 지시 다음 조각)
 
@@ -1992,7 +1992,7 @@ teams·team_members(용량·응대 상태·마지막 배정), saved_views(검증
 | 발행 | SUCCEEDED로 바꾸는 트랜잭션 안에서 행 수·결과 요약값·발행 시각을 쓰고 기준일 활성 포인터를 바꿈. 더 높은 revision(정정)이 이미 활성이면 덮지 않음. 발행에 실패하면 run은 FAILED로 남고 다음 호출이 이어 감 |
 | 흐름 진입 순서 | 소모품 재구매 흐름의 하루 실행과 고객 한 명 평가(`flow-evaluations`)는 오늘 상태 실행이 SUCCEEDED가 아니면 시작하지 않음(409 `STATE_RUN_NOT_READY`, 흐름 실행 행도 만들지 않음). 회복 평가는 관계 위험 점수를 읽고 생애 단계를 읽지 않아 이 순서에 넣지 않음 |
 | 주소·예약 | `POST /api/console/crm/state-runs`(ADMIN, CSRF). 합성 설정 예약 tick은 회사마다 상태 실행을 먼저 부르고 흐름·회복·그림자 순서 |
-| 남은 것 | 상태 조회 API의 활성 run 읽기는 아래 절. 결과 보관 기간·자동 삭제는 사용자 결정 대기, 대용량에서 한 고객씩 계산하는 비용 측정 |
+| 남은 것 | 상태 조회 API의 활성 run 읽기는 아래 절. 결과 보관 정리는 구현하지 않음(정본과 차이는 아래 절의 보관 줄, 정리 방식은 사용자 결정 대기), 대용량에서 한 고객씩 계산하는 비용 측정 |
 
 #### 고객 상태 조회의 발행 결과 읽기 (2026-10-27, 후속 지시 다음 조각)
 
@@ -2004,13 +2004,29 @@ teams·team_members(용량·응대 상태·마지막 배정), saved_views(검증
 | 읽는 결과 | 요청 기준일(없으면 회사 시간대 오늘) 이하에서 가장 최근 기준일의 활성 결과(`crm_state_active_runs`) 하나. 활성 포인터·실행 행(`customer_state_runs`)·고객 값(`customer_state_values`)을 한 SQL 문으로 읽어 상태·이유·근거·판이 같은 run/revision에서 옴. 활성 결과가 바뀌는 중에도 두 판이 섞이지 않음 |
 | 근거 저장 | V42 `customer_state_values.explanation`(B-3 칸, 추가형). 정기·정정 실행이 상태 값과 같은 행에 `allowedFacts`·`sourceOrders`·`calcVersion`·`storeCycleRevision`·`quarantinedFutureOrderCount`를 씀. 고객 가치·금액은 넣지 않음. V42 이전 행은 비어 있어 `allowedFacts = null`, `sourceOrders = []` |
 | 응답 | 기존 칸 + `requestedBasisDate`(요청 기준일), `basisDate`(읽은 결과의 기준일), `calculatedAt`(실행 기준 시각 `as_of_at`), `versions`(`settingsVersion`·`inputWatermark`는 실행 행 값, `calcVersion`·`storeCycleRevision`은 저장된 근거, `stateRunId`·`purpose` SCHEDULED/CORRECTION·`revision`), `publication`(`status`, `requestedRunStatus`, `publishedAt`, `resultHash`) |
-| 발행 상태 `publication.status` | `CURRENT`: 요청 기준일의 활성 결과. `PREVIOUS`: 요청 기준일 결과가 아직 없어 이전 기준일의 활성 결과(계산 중·실패도 여기). `NOT_IN_RUN`: 활성 결과는 있으나 그 실행 뒤에 생긴 고객(`stage`·`reasonCode`·`allowedFacts` null). `NOT_PUBLISHED`: 요청 기준일 이하 활성 결과 없음(값 칸과 `basisDate`·`versions` null). 모두 HTTP 200 |
+| 발행 상태 `publication.status` | `CURRENT`: 요청 기준일과 **같은 기준일**의 활성 결과(정확한 그날 결과, 그날 정기 실행이든 그날을 다시 발행한 정정이든). `PREVIOUS`: 요청 기준일의 활성 결과가 없어 **그 이하 가장 최근 기준일**의 활성 결과(오늘 계산 중·실패도 여기, 과거 날짜를 물었는데 그날 결과가 없을 때도 여기). PREVIOUS일 때 실제 기준일은 `basisDate`, 실행·판은 `versions.stateRunId`·`purpose`·`revision`으로 함께 돌려주고 화면은 요청한 날짜와 다른 결과라는 문장과 함께 보임. `NOT_IN_RUN`: 활성 결과는 있으나 그 실행 뒤에 생긴 고객(`stage`·`reasonCode`·`allowedFacts` null). `NOT_PUBLISHED`: 요청 기준일 이하 활성 결과 없음(값 칸과 `basisDate`·`versions` null). 모두 HTTP 200 |
 | 오늘 계산 상태 `requestedRunStatus` | 요청 기준일의 정기(SCHEDULED·revision 0) 실행 상태 그대로: 행이 없으면 `NOT_STARTED`, 그 밖에 `READY`·`RUNNING`·`FAILED`·`SUCCEEDED`. 실패한 run에 쓰인 값은 발행 전이라 읽지 않음 |
 | 하지 않음 | 읽기 전용 트랜잭션(REPEATABLE READ)으로만 읽음. 조회 때 재계산·상점 주기 저장·발행·실행 시작·감사 기록을 하지 않고, 실시간 계산값을 발행 결과처럼 대신 돌려주지 않음 |
-| 과거 기준일 | 그 날짜 이하 활성 결과가 있어야 보임. 과거 날짜를 새로 보려면 정정 실행이 발행함(조회가 만들지 않음) |
+| 과거 기준일 | 그날 정기 실행이 성공했거나 정정 실행이 그날을 발행했으면 정확한 그날 결과(`CURRENT`). 둘 다 없으면 그 이하 최신 결과(`PREVIOUS`, 실제 기준일 표시) 또는 `NOT_PUBLISHED`. 조회는 그날을 계산하지 않음. 2026-10-27 첫 보고의 "과거는 정정해야만 보인다"는 정기 실행이 매일 쌓은 과거 결과를 빠뜨린 설명이라 이 줄로 바로잡음. 지금 직원 화면에는 기준일 입력이 없어 과거 날짜 조회는 API로만 함 |
+| 근거 상태 `publication.evidenceStatus` | `STORED`: 결과 행에 근거가 있음. `NOT_RETAINED`: V42 이전에 발행된 행이라 근거를 저장하지 않았음 — `allowedFacts = null`, `sourceOrders = []`, `calcVersion`·`storeCycleRevision`·`quarantinedFutureOrderCount` null, 화면은 "이 결과의 근거는 보존되지 않았어요". 지금 원천으로 과거 근거를 추정해 채우지 않음. 결과 행이 없으면(`NOT_IN_RUN`·`NOT_PUBLISHED`) null. 새 실행은 근거를 쓰지 못하면 발행하지 않고 실패함: 정기는 그 고객에서 `CUSTOMER_EVALUATION_FAILED`(재개 때 그 고객부터 다시 계산), 발행 직전에도 근거 빠진 행이 있으면 `PUBLISH_FAILED`, 정정은 그 날짜 실패(재개 때 그 날짜를 다시 함). 그래서 발행된 새 결과에서 근거가 빠질 수 없음 |
 | 흐름과의 경계 | 흐름 진입 조건은 그대로 "오늘 SCHEDULED 실행 SUCCEEDED"(정정 결과가 활성이어도 정기 실행 전이면 409 `STATE_RUN_NOT_READY`). 조회가 정정 결과를 보여도 과거 진입·발송·작업을 다시 만들지 않음(2부 6장 "정정과 실제 행동의 경계"). 발송 직전 최신 구매·수신 동의 검사는 그대로. 지금 소모품 재구매 흐름의 선정은 상품 주기·주문 줄로 하고 생애 단계 값을 읽지 않음 |
 | 화면 | 직원 CRM 화면은 `publication`으로 "발행 결과 없음 / 이전 기준일 결과 + 오늘 계산 상태 / 실행 뒤 생긴 고객"을 먼저 알리고, 기준일·기준 시각·실행 번호·판(정기/정정 n판)을 보임 |
-| 정하지 않은 것 | 결과 보관 기간·옛 판 자동 삭제(사용자 결정 대기). 진입 기록에 상태 run 번호를 남기는 진입 스냅숏은 흐름이 단계 값을 읽게 될 때 |
+| 보관(정본과 구현 차이, 2026-10-27 확인) | 정본: "full 결과 행은 최근 성공 2개와 진행 중 run만 보관, 장기 보관은 실행 명세·지문·변경 이력·원천 사건"(B-3 상태 계산 문단, 3부 6장 표). 구현: 삭제 장치 없음 — 모든 `customer_state_runs`·`customer_state_values`·`customer_stage_transitions`·활성 포인터가 남음. 구현하지 않은 이유: "2개"가 회사 전체 기준인지 기준일마다인지, 과거 기준일 활성 포인터·단계 이동의 `previous_run_id`·흐름 진입 근거가 가리키는 실행을 지울 수 있는지, 과거 조회가 `PREVIOUS`/`NOT_PUBLISHED`로 바뀌는 범위가 정본에 없음. 활성 결과·진행 중 실행·참조 중인 근거는 지우지 않음. 자동 삭제·보관 기간은 사용자 결정 대기 |
+| 정하지 않은 것 | 위 보관 정리 방식. 화면의 기준일 입력 |
+
+#### 흐름 진입 선정 근거 기록 (2026-10-27, 근거·표시 계약 보완)
+
+정한 이유: 진입 행(`crm_flow_enrollments`)에는 기준 주문·품목·상품 주기 판·주기 일수·진입 시각만 있어 "어느 정기 상태 실행 뒤에, 어떤 입력 범위로, 왜 골랐나"를 다시 만들 수 없다. 유효 주문 여부는 나중 취소·환불로 바뀌므로 지금 원천으로 다시 계산해도 그때의 선정이 재현되지 않는다. 3부 B-3 `flow_enrollments` 칸에 이미 있는 `input_snapshot`·`decision_reasons`만 채운다.
+
+| 항목 | 계약 |
+|---|---|
+| 칸 | V43 `crm_flow_enrollments.input_snapshot jsonb`, `decision_reasons jsonb`(추가형, 진입 때 한 번 쓰고 고치지 않음). V43 이전 진입은 null(근거 미보존) |
+| 진입을 허용한 상태 실행 | 새 칸·외래 키를 만들지 않음. 회사·작업 키 `crm.customer-state`·기준일·SCHEDULED·revision 0은 `job_runs`에서 하나뿐이라 진입 때 그 실행 번호·끝난 시각을 스냅숏의 `stateGate`에 적음(진입 시각보다 먼저 끝났는지 대조 가능). 서비스를 직접 부른 시험처럼 성공한 정기 실행이 없으면 null |
+| `input_snapshot` | `evaluatedAt`(선정 기준 시각), `basisDate`·`timezone`, `stateGate{jobRunId, basisDate, finishedAt}`, `flowJobRunId`(하루 실행이면 그 실행, 고객 한 명 평가면 null), `orderWatermark`(그 회사 주문 ID 최댓값 = 입력 범위), `validLineCount`, `flow{activatedAt, controlPercent}`, `chosen{productId, orderId, lineId, purchaseDate, productCycleVersion, cycleDays, step1At, bucket}`, `dueCandidates`(그때 예정이 된 상품마다 품목·주기 판·1단계 시각) |
+| `decision_reasons` | 통과한 조건 코드 목록: `STEP1_DUE_WITHIN_48H`, `NO_ACTIVE_PROMOTION`, `CONSENT_GRANTED`, `NO_CAUTION_FLAG`, `NOT_IN_RECOVERY`, `EARLIEST_DUE_PRODUCT`, 다른 상품이 기다리면 `OTHER_PRODUCTS_WAIT_FOR_CUSTOMER_SLOT`. 군(발송·대조)은 기존 칸 |
+| 생애 단계 | 지금 선정은 생애 단계를 읽지 않으므로 단계 필터·`state_run_id` 칸을 더하지 않음. 흐름이 단계 값을 읽게 되면 그때 스냅숏에 그 실행의 결과 판을 더함 |
+| 정정과의 경계 | 정정은 진입·스냅숏·발송을 만들거나 고치지 않음(2부 6장). 발송 직전 최신 구매·수신 철회 검사는 그대로 |
+| 판단 설명 기록 | 3부 4장 `decision_records`(모든 판단 종류의 한 표)는 아직 만들지 않음. 흐름 진입의 근거는 이 두 칸이 원천이고, 표를 만들 때 옮김 |
 
 #### 회복 진입·확인 작업 첫 구현 (2026-10-26, 야간 위임 P2 두 번째 조각)
 

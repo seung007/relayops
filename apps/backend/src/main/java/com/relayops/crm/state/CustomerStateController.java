@@ -46,11 +46,12 @@ class CustomerStateController {
 
     private static final ObjectMapper JSON = new ObjectMapper();
 
+    @JsonInclude(JsonInclude.Include.ALWAYS)
     record Versions(String calcVersion, String settingsVersion, Integer storeCycleRevision, String inputWatermark, String stateRunId, String purpose,
                     int revision) {}
 
     @JsonInclude(JsonInclude.Include.ALWAYS)
-    record Publication(String status, String requestedRunStatus, Instant publishedAt, String resultHash) {}
+    record Publication(String status, String requestedRunStatus, Instant publishedAt, String resultHash, String evidenceStatus) {}
 
     @JsonInclude(JsonInclude.Include.ALWAYS)
     record StateResponse(String customerId, LocalDate requestedBasisDate, LocalDate basisDate, String stage, String reasonCode, String cycleSource,
@@ -110,7 +111,7 @@ class CustomerStateController {
         PublishedCustomerStates.Published run = read.published();
         if (run == null) {
             return new StateResponse(Long.toString(customerId), read.requestedBasisDate(), null, null, null, null, null, null, JSON.createArrayNode(),
-                    null, null, new Publication(read.status().name(), read.requestedRunStatus(), null, null));
+                    null, null, new Publication(read.status().name(), read.requestedRunStatus(), null, null, null));
         }
         JsonNode explanation = parse(run.explanation());
         boolean inRun = read.status() != PublishedCustomerStates.Status.NOT_IN_RUN;
@@ -122,10 +123,11 @@ class CustomerStateController {
                 explanation.hasNonNull("allowedFacts") ? explanation.get("allowedFacts") : null,
                 explanation.hasNonNull("sourceOrders") ? explanation.get("sourceOrders") : JSON.createArrayNode(), versions,
                 explanation.hasNonNull("quarantinedFutureOrderCount") ? explanation.get("quarantinedFutureOrderCount").asInt() : null,
-                new Publication(read.status().name(), read.requestedRunStatus(), run.publishedAt(), run.resultHash()));
+                new Publication(read.status().name(), read.requestedRunStatus(), run.publishedAt(), run.resultHash(),
+                        read.evidence() == null ? null : read.evidence().name()));
     }
 
-    /** 근거 칸이 없는 행(V42 이전 실행·실행 뒤에 생긴 고객)은 빈 근거로 본다. */
+    /** 근거 칸이 없는 행(V42 이전 실행·실행 뒤에 생긴 고객)은 빈 근거로 본다. 지금 원천으로 추정해 채우지 않는다. */
     private static JsonNode parse(String explanation) {
         if (explanation == null) return JSON.createObjectNode();
         try {

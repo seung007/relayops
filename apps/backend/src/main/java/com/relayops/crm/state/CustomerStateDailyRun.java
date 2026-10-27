@@ -73,6 +73,11 @@ public class CustomerStateDailyRun implements DailyCustomerRuns.Job {
                     cycle_source = EXCLUDED.cycle_source, explanation = EXCLUDED.explanation""", organizationId, runId, customerId, stage, reason,
                 result.facts().orderCount(), result.facts().lastPurchaseDate() == null ? null : Date.valueOf(result.facts().lastPurchaseDate()),
                 result.facts().storeCycleDays(), result.storeCycle().source().name(), CustomerStateService.explanation(state));
+        // 근거가 저장되지 않았으면 이 고객에서 실패한다(재개 때 이 고객부터 다시 계산). 발행 직전에도 한 번 더 막는다.
+        if (Boolean.TRUE.equals(db.queryForObject("SELECT explanation IS NULL FROM customer_state_values WHERE organization_id = ? AND state_run_id = ? AND customer_id = ?",
+                Boolean.class, organizationId, runId, customerId))) {
+            throw new IllegalStateException("state value without evidence for customer " + customerId);
+        }
         Long previousRun = db.queryForList("SELECT state_run_id FROM crm_state_active_runs WHERE organization_id = ? AND basis_date = ?", Long.class,
                 organizationId, Date.valueOf(basis.minusDays(1))).stream().findFirst().orElse(null);
         List<String> before = previousRun == null ? List.of() : db.queryForList(
@@ -90,6 +95,7 @@ public class CustomerStateDailyRun implements DailyCustomerRuns.Job {
     @Override
     public void publish(long organizationId, long jobRunId, LocalDate basis) {
         long runId = stateRun(organizationId, jobRunId);
+        CustomerStateService.requireEvidence(db, organizationId, runId);
         StringBuilder hashInput = new StringBuilder();
         db.query("SELECT customer_id, stage, reason_code, order_count FROM customer_state_values WHERE organization_id = ? AND state_run_id = ? ORDER BY customer_id",
                 rs -> {

@@ -244,6 +244,97 @@ class PublishedCustomerStateApiTest {
         assertThat(evaluated.json().get("enrolledIds")).isEmpty();
     }
 
+    /** 과거 조회: 그날 결과(CURRENT)와 그 이하 최신 결과(PREVIOUS, 실제 기준일·실행·판)를 구분. 정기 실행이 쌓은 과거 결과도 정정 없이 보임. */
+    @Test
+    void aPastQueryTellsAnExactDayFromTheLatestEarlierResult() {
+        long c = customer(orgA);
+        order(orgA, c, today.minusDays(20));
+        Session owner = as(OWNER, orgA);
+        // 시험 준비: 오늘 정기 실행을 3일 전 기준일로 옮겨 "3일 전에 돈 정기 실행"을 만든다
+        assertThat(publish().json().get("status").asText()).isEqualTo("SUCCEEDED");
+        long job = scheduledJobRun(today);
+        LocalDate threeAgo = today.minusDays(3);
+        db.update("UPDATE job_runs SET basis_date = ? WHERE id = ?", Date.valueOf(threeAgo), job);
+        db.update("UPDATE customer_state_runs SET basis_date = ? WHERE job_run_id = ?", Date.valueOf(threeAgo), job);
+        db.update("UPDATE crm_state_active_runs SET basis_date = ? WHERE organization_id = ? AND basis_date = ?", Date.valueOf(threeAgo), orgA,
+                Date.valueOf(today));
+        long scheduledRun = db.queryForObject("SELECT id FROM customer_state_runs WHERE job_run_id = ?", Long.class, job);
+        correct(today.minusDays(1));
+
+        JsonNode exactScheduled = state(owner, c, "?basisDate=" + threeAgo);
+        assertThat(exactScheduled.get("publication").get("status").asText()).as("정정 없이 정기 실행 결과로 그날이 보임").isEqualTo("CURRENT");
+        assertThat(exactScheduled.get("basisDate").asText()).isEqualTo(threeAgo.toString());
+        assertThat(exactScheduled.get("versions").get("purpose").asText()).isEqualTo("SCHEDULED");
+        assertThat(exactScheduled.get("publication").get("requestedRunStatus").asText()).isEqualTo("SUCCEEDED");
+
+        JsonNode earlier = state(owner, c, "?basisDate=" + today.minusDays(2));
+        assertThat(earlier.get("publication").get("status").asText()).as("그날 결과 없음 → 그 이하 최신").isEqualTo("PREVIOUS");
+        assertThat(earlier.get("requestedBasisDate").asText()).isEqualTo(today.minusDays(2).toString());
+        assertThat(earlier.get("basisDate").asText()).isEqualTo(threeAgo.toString());
+        assertThat(earlier.get("versions").get("stateRunId").asText()).isEqualTo(Long.toString(scheduledRun));
+        assertThat(earlier.get("versions").get("revision").asInt()).isZero();
+        assertThat(earlier.get("publication").get("requestedRunStatus").asText()).isEqualTo("NOT_STARTED");
+
+        JsonNode exactCorrection = state(owner, c, "?basisDate=" + today.minusDays(1));
+        assertThat(exactCorrection.get("publication").get("status").asText()).isEqualTo("CURRENT");
+        assertThat(exactCorrection.get("versions").get("purpose").asText()).isEqualTo("CORRECTION");
+        assertThat(exactCorrection.get("versions").get("revision").asInt()).isEqualTo(1);
+
+        assertThat(state(owner, c, "?basisDate=" + today.minusDays(5)).get("publication").get("status").asText()).isEqualTo("NOT_PUBLISHED");
+    }
+
+    /** V42 이전 행(근거 없음)은 NOT_RETAINED로 오류 없이 보이고, 새 실행에서 근거가 빠지면 발행하지 않음(둘을 구분). */
+    @Test
+    void legacyRowsShowEvidenceNotRetainedAndNewRunsNeverPublishWithoutEvidence() {
+        long c = customer(orgA);
+        order(orgA, c, today.minusDays(20));
+        long other = customer(orgA);
+        Session owner = as(OWNER, orgA);
+
+        // 새 정기 실행에서 근거가 빠지는 경우(시험용 트리거가 근거를 지움): 발행하지 않고 실패
+        db.execute("""
+                CREATE OR REPLACE FUNCTION test_fail_published_state() RETURNS trigger AS $$
+                BEGIN NEW.explanation := NULL; RETURN NEW; END; $$ LANGUAGE plpgsql""");
+        db.execute("CREATE TRIGGER test_fail_published_state BEFORE INSERT OR UPDATE ON customer_state_values FOR EACH ROW EXECUTE FUNCTION test_fail_published_state()");
+        HttpProbe.Reply missing;
+        HttpProbe.Reply missingCorrection;
+        try {
+            missing = publish();
+            Session admin = as(ADMIN, orgA);
+            missingCorrection = admin.http().post("/api/console/crm/state-corrections", Map.of("fromDate", today.toString(), "reason", "근거 누락 시험"),
+                    CSRF_HEADER, admin.token());
+        } finally {
+            db.execute("DROP TRIGGER test_fail_published_state ON customer_state_values");
+        }
+        assertThat(missing.json().get("status").asText()).as(missing.body()).isEqualTo("FAILED");
+        assertThat(missing.json().get("errorCode").asText()).as("근거를 쓰지 못한 고객에서 실패, 재개 때 다시 계산").isEqualTo("CUSTOMER_EVALUATION_FAILED");
+        assertThat(missingCorrection.json().get("status").asText()).as(missingCorrection.body()).isEqualTo("FAILED");
+        assertThat(db.queryForObject("SELECT count(*) FROM crm_state_active_runs WHERE organization_id = ?", Integer.class, orgA))
+                .as("근거 없는 새 결과는 활성이 되지 않음").isZero();
+        assertThat(state(owner, c, "").get("publication").get("status").asText()).isEqualTo("NOT_PUBLISHED");
+
+        // 같은 실행을 이어 가면 근거와 함께 발행
+        assertThat(publish().json().get("status").asText()).isEqualTo("SUCCEEDED");
+        assertThat(state(owner, c, "").get("publication").get("evidenceStatus").asText()).isEqualTo("STORED");
+
+        // 시험 준비: 이 고객 행을 V42 이전 행처럼 근거 없이 둔다
+        db.update("""
+                UPDATE customer_state_values SET explanation = NULL
+                WHERE customer_id = ? AND state_run_id = (SELECT state_run_id FROM crm_state_active_runs WHERE organization_id = ? AND basis_date = ?)""",
+                c, orgA, Date.valueOf(today));
+        HttpProbe.Reply legacy = owner.http().get("/api/console/customers/" + c + "/state");
+        assertThat(legacy.status()).as(legacy.body()).isEqualTo(200);
+        JsonNode body = legacy.json();
+        assertThat(body.get("publication").get("evidenceStatus").asText()).isEqualTo("NOT_RETAINED");
+        assertThat(body.get("stage").asText()).as("단계·이유는 그대로").isEqualTo("NEW");
+        assertThat(body.get("allowedFacts").isNull()).as("지금 원천으로 추정해 채우지 않음").isTrue();
+        assertThat(body.get("sourceOrders")).isEmpty();
+        assertThat(body.get("versions").get("calcVersion").isNull()).isTrue();
+        assertThat(body.get("quarantinedFutureOrderCount").isNull()).isTrue();
+        assertThat(state(owner, other, "").get("publication").get("evidenceStatus").asText()).isEqualTo("STORED");
+        assertThat(state(owner, customer(orgA), "").get("publication").get("evidenceStatus").isNull()).as("실행 뒤 고객은 행이 없음").isTrue();
+    }
+
     int[] actionCounts() {
         return new int[]{
                 db.queryForObject("SELECT count(*) FROM crm_flow_enrollments", Integer.class),

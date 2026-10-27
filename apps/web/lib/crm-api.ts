@@ -26,6 +26,8 @@ export type CustomerState = {
     status: "CURRENT" | "PREVIOUS" | "NOT_IN_RUN" | "NOT_PUBLISHED";
     requestedRunStatus: "NOT_STARTED" | "READY" | "RUNNING" | "FAILED" | "SUCCEEDED";
     publishedAt: string | null; resultHash: string | null;
+    // STORED: 근거 있음, NOT_RETAINED: V42 이전 결과라 근거를 저장하지 않음(추정해 채우지 않음), null: 결과 행 없음
+    evidenceStatus: "STORED" | "NOT_RETAINED" | null;
   };
 };
 

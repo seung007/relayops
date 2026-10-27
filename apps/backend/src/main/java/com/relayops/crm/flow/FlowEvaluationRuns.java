@@ -57,4 +57,10 @@ class FlowEvaluationRuns implements DailyCustomerRuns.Job {
     public void evaluate(long organizationId, long customerId, long actorUserId) {
         flows.evaluate(organizationId, customerId, Instant.now());
     }
+
+    /** 하루 실행 안의 평가는 실행 번호를 진입 근거에 남긴다(부록 B-8 "흐름 진입 선정 근거 기록"). */
+    @Override
+    public void evaluateInRun(long organizationId, long customerId, long actorUserId, long jobRunId, LocalDate basis) {
+        flows.evaluate(organizationId, customerId, Instant.now(), jobRunId);
+    }
 }

@@ -20,12 +20,21 @@ import java.time.LocalDate;
 public class PublishedCustomerStates {
     public enum Status { CURRENT, PREVIOUS, NOT_IN_RUN, NOT_PUBLISHED }
 
+    /** 결과 행의 근거: STORED, 또는 V42 이전 행이라 저장하지 않은 NOT_RETAINED. 새 실행은 근거가 빠지면 발행하지 않는다. */
+    public enum Evidence { STORED, NOT_RETAINED }
+
     public record Published(long stateRunId, LocalDate basisDate, String purpose, int revision, Instant asOfAt, Instant publishedAt,
                             long settingsVersion, long inputWatermark, String resultHash, boolean inRun, String stage, String reasonCode,
                             String cycleSource, String explanation) {}
 
     /** requestedRunStatus: 요청 기준일의 정기(SCHEDULED·revision 0) 실행 상태. 행이 없으면 NOT_STARTED. */
-    public record Read(Status status, LocalDate requestedBasisDate, String requestedRunStatus, Published published) {}
+    public record Read(Status status, LocalDate requestedBasisDate, String requestedRunStatus, Published published) {
+        /** 결과 행이 없으면(NOT_IN_RUN·NOT_PUBLISHED) null. */
+        public Evidence evidence() {
+            if (published == null || !published.inRun()) return null;
+            return published.explanation() == null ? Evidence.NOT_RETAINED : Evidence.STORED;
+        }
+    }
 
     private final JdbcTemplate db;
     private final TransactionTemplate readOnly;
