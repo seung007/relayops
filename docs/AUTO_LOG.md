@@ -170,3 +170,6 @@
 - 2026-10-27T07:14:50.195Z · changed · `apps/backend/src/main/java/com/relayops/crm/flow/FlowOutcomes.java`
 - 2026-10-27T07:15:20.797Z · changed · `apps/backend/src/main/java/com/relayops/crm/flow/FlowPeriodReport.java`
 - 2026-10-27T07:17:21.498Z · changed · `apps/backend/src/test/java/com/relayops/crm/flow/FlowOutcomeReportTest.java`
+- 2026-10-27T07:24:59.891Z · changed · `apps/backend/src/main/java/com/relayops/crm/visitor/VisitorService.java`
+- 2026-10-27T07:25:36.639Z · changed · `apps/backend/src/main/java/com/relayops/crm/visitor/VisitorController.java`
+- 2026-10-27T07:26:21.929Z · changed · `apps/backend/src/test/java/com/relayops/security/VisitorOrderProofApiTest.java`

@@ -86,6 +86,7 @@
 - 2026-10-27 S4 문구 A/B(`feature/ab-experiments`, base S3, V47): 시작·배정·고정 문구·하루 판정·새 기본 문구 판·화면. 다음: 상품 주기 조정 제안→승인, 기간 보고, 비회원 주문 증명.
 - 2026-10-27 S4 상품 주기 조정 제안(`feature/cycle-proposals`, base A/B, V48): 90일 간격 계산·제안·마케팅 담당자 승인·새 판·화면. 사용자 확인 필요: 동기화 확인을 "오늘 시작 뒤 끝난 상거래 수집 기록"으로 본 해석.
 - 2026-10-27 S4 흐름 결과 판정 판·기간 보고(`feature/flow-period-report`, base 주기 제안, V49). 다음: 비회원 방문자 문의·FAKE 주문 증명.
+- 2026-10-27 S4 비회원 방문자 문의·FAKE 주문 증명(`feature/visitor-order-proof`, base 기간 보고, V50). S4 승인 기능 네 개 완료. 다음: S5 인프라 구조도·배치 선택안.
 - 2026-10-27 옛 콘솔 API 결함(`fix/legacy-console-defects`): 개선 과제 완료 포함 목록 500 수정, 고객 가치 읽기를 대표·운영 관리자·마케팅 담당자로 좁힘(D31).
 - Python 실행: `cd apps/ai && uv sync --group dev && uv run pytest`. 모델 다시 학습: `uv run python -m app.cstype.train --out models/cstype --code-version <sha>`.
 

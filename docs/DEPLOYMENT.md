@@ -100,6 +100,10 @@ V48은 새 표 `crm_product_cycle_proposals` 하나만 더한다. 기존 표는 
 
 V49는 새 표 `crm_enrollment_outcome_revisions` 하나만 더한다(추가만 되는 트리거). 첫 하루 흐름 실행이 닫힌 진입의 1판을 한꺼번에 만들므로 진입이 많은 회사는 그날 실행이 길어질 수 있다. V48 시점 앱으로 되돌려도 표를 읽지 않을 뿐 실패하지 않는다. 대조: `SELECT count(*) FROM crm_enrollment_outcome_revisions r JOIN crm_flow_enrollments e ON e.id = r.enrollment_id WHERE e.measure_end_at > r.computed_at`이 0(닫히기 전 판정 없음).
 
+### V50 (비회원 방문자 세션·주문 확인 도전·주문 열람 권한)
+
+V50은 새 표 3개만 더한다. 운영에서 코드를 검증하려면 `relayops.visitor.code-secret`(비밀값 저장소로 주입, 출력 금지)을 정해야 하며, 비워 두면 기동마다 새 값이라 재기동 전 도전은 통과하지 않는다. `relayops.visitor.fake-code-visible`은 합성 환경에서만 켠다(켜면 응답에 FAKE 코드가 실림). V49 시점 앱으로 되돌리면 방문자 주소가 사라질 뿐 기존 표는 그대로다. 대조: `SELECT count(*) FROM order_verification_challenges WHERE status = 'VERIFIED' AND order_id IS NULL`이 0.
+
 ## 6. 되돌리기
 
 ```bash

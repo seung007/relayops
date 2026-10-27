@@ -749,8 +749,8 @@ CS 팀 대기열은 원문 없는 요약만 보여요. 가져가기는 같은 �
 | 비회원 주문자 기록 | **있음**: 원천 고객 종류 "비회원 주문자"(코드 `GUEST`), 번호는 `guest:주문번호` | 원문 확인 `docs/archive/옛기준/CONTRACTS.md` 631·780행(보관 근거) |
 | 상담만 한 고객 기록 | **있음**: 원천 고객 종류 "상담 고객"(코드 `CONTACT`) | 같은 곳 780행, `docs/archive/옛기준/UBIQUITOUS-LANGUAGE.md` 122행(보관 근거) |
 | 회원·비회원 기록을 한 고객으로 묶기 | **있음**: 묶기 규칙과 애매할 때 사람 검토(가족 공용 이메일 같은 잘못 묶기 방지) | `docs/archive/옛기준/CONTRACTS.md` 915~917행(보관 근거) |
-| 로그인 안 한 방문자가 고객 화면에서 바로 문의 시작 | **없음**: 지금 고객 화면은 시험 고객 번호를 골라서 들어감 | 코드 확인 `apps/customer/app/customer-app.tsx` 67~75행 |
-| 비회원이 주문 문의할 때 본인 확인 | **없음** | — |
+| 로그인 안 한 방문자가 고객 화면에서 바로 문의 시작 | **있음(2026-10-27)**: 고객 앱 `/visitor`가 회사 범위 방문자 세션으로 상담을 만든다(직원 로그인 설정, 부록 B-8 "비회원 방문자 문의와 FAKE 주문 증명 첫 구현"). 시험 고객 번호 화면은 기본 설정 시연용으로 그대로 | 코드 확인 `apps/backend/src/main/java/com/relayops/crm/visitor/VisitorController.java` |
+| 비회원이 주문 문의할 때 본인 확인 | **FAKE만 있음(2026-10-27)**: 주문번호·끝 4자리로 후보를 찾고 FAKE 일회용 코드를 통과하면 그 주문 하나만 30분 열람. 실제 쇼핑몰 증명·코드 발송은 연동 전 | 코드 확인 `apps/backend/src/main/java/com/relayops/crm/visitor/VisitorService.java` |
 
 결론: 데이터 구조는 비회원을 받을 준비가 돼 있지만, **문의를 시작하는 입구와 본인 확인 절차가 비어 있어요.**
 
@@ -1036,7 +1036,7 @@ CS 팀 대기열은 원문 없는 요약만 보여요. 가져가기는 같은 �
 | 새로 | 단계 이동표, 회복 메시지 추가 효과 | `GET /api/console/metrics/stage-transitions`, `.../metrics/recovery-message-effect` | 3부 1장 성과 권한 범위 |
 | 새로 | 모델이 제안한 상담 유형 확정·수정 | `POST /api/console/conversations/{id}/type-decision` | 상담 담당자(근거)·팀장 |
 | 새로 | 수신 동의 받기·보기 | `POST /api/console/consents/events`, `GET /customers/{id}/consents` | 시스템이 받음, 범위 안에서 봄 |
-| 새로 | 방문자 문의 시작 | `POST /api/customer/visitor-conversations` | 회사 범위 방문자 세션 |
+| 새로 | 방문자 문의 시작·보기·더 적기 | `POST /api/customer/visitor-conversations`, `GET .../{id}`, `POST .../{id}/messages` | 회사 범위 방문자 세션(`X-Visitor-Token` 머리글, 쿠키·CSRF 없음) |
 | 새로 | 주문 확인 도전·증명 | `POST /api/customer/visitor-conversations/{id}/order-check/challenges`, `POST /api/customer/visitor-conversations/{id}/order-check/verify` | 해당 상담 방문자. 연동 전 FAKE만 |
 | 새로 | 회복 근거 확인 페이지·명시 응답 | `GET /api/customer/recoveries/{id}`, `POST /api/customer/recoveries/{id}/confirmation` | 회사·고객·진입·근거 revision·만료가 검증된 세션/토큰. GET은 확인 사건 생성 0 |
 | 서버 사이(새로) | 상담 유형 분류 | `POST /ai/classify` | Java → Python. 보내는 것: 요청 번호·회사·원천 번호·글·유형 체계 판·허용 모델 판·마감 시각. 받는 것: 제안 유형·유형별 점수·기각 여부·이유·실제 모델 판·입력 요약값·걸린 시간 |
@@ -1066,7 +1066,7 @@ CS 팀 대기열은 원문 없는 요약만 보여요. 가져가기는 같은 �
 | 모델 예측·모델 판 | `ml_predictions`, `ml_model_versions` | 새로 | 회사·원천·원천 판·모델 판마다 하나 | 5부 3장 |
 | 정책 색인 판 | `policy_index_generations` | 새로 | 회사·판마다 하나, 사용 중 하나 | 3부 7장 회사 정책 색인 |
 | 작업 실행·시도 | `job_runs`, `job_attempts` | 새로 | 회사·작업·기준일·목적·판마다 하나 | 부록 B-7 인증·입력·작업 |
-| 방문자·주문 증명·고객 확인 | `visitor_sessions`, `order_verification_challenges`, `customer_order_claims`, `recovery_confirmation_events` | 새로 | 회사·세션·주문 범위, 만료·일회성·근거 revision. 원문 연락처·코드 비저장 | 2부 7장·2부 4장 |
+| 방문자·주문 증명·고객 확인 | `visitor_sessions`, `order_verification_challenges`, `customer_order_claims`(V50), `recovery_confirmation_events` | 새로 | 회사·세션·주문 범위, 만료·일회성·근거 revision. 원문 연락처·코드 비저장 | 2부 7장·2부 4장 |
 | 보낼 일 목록 | `outbox_events` | 그대로 | 아직 안 보낸 것 찾기 색인 있음 [코드 확인] | — |
 
 모든 표에 회사 번호가 있고, 다른 표를 가리킬 때도 회사 번호를 함께 써서 다른 회사 것을 가리키지 못하게 해요. 금액은 원 단위 정수, 시각은 시간대 포함, 업무일은 날짜로 저장해요.
@@ -2318,6 +2318,20 @@ teams·team_members(용량·응대 상태·마지막 배정), saved_views(검증
 | 쓰지 않는 말 | 관측 매출은 흐름 때문이라고 단정하지 않음. 네 사실은 겹칠 수 있음. 데이터는 FAKE 발송 기준 |
 | 화면 | 성과 화면 "기간 보고"(진입 시작일·끝일, 두 군 표, 차이 문구, 판정 정정 이력) |
 | 남은 것 | 하루 집계 표(`crm_daily_metrics`)와 04:00 일별 보고, 고객 재문의로 재개된 상담을 문의로 세기, 부분 환불(원장에 부분 환불 칸이 없음), 회복 37일 결과의 기간 보고 |
+
+#### 비회원 방문자 문의와 FAKE 주문 증명 첫 구현 (2026-10-27, 검토 보완 v2 S4)
+
+정한 이유: 2부 7장·D34는 "일반 질문은 바로, 주문 정보는 증명 뒤, 연동 전 FAKE"인데 고객 앱 방문자 화면은 서버에 연결 전이었다. 주문번호·끝 4자리를 본인 확인으로 쓰지 않는 규칙을 지키며 입구를 연다.
+
+| 항목 | 구현 |
+|---|---|
+| 방문자 세션 | `POST /api/customer/visitor-conversations`(회사 번호·제목·내용)이 회사 범위 세션을 만들고 토큰(32바이트 무작위, 저장은 SHA-256)을 한 번 돌려준다. 신원은 `X-Visitor-Token` 머리글뿐(쿠키 없음이라 CSRF 대상 아님), 24시간. 방문자마다 식별 전 고객 행(`external_key = visitor:…`, 이름 "방문자", 자동화 제외)에 상담을 단다(사람 응대만). 같은 토큰으로 새 문의를 더할 수 있고 다른 회사로는 못 연다 |
+| 보기·더 적기 | 자기 상담만(다른 방문자 404, 토큰 없음·만료·폐기 401). 내부 메모는 보이지 않음. 확인 전에는 주문 정보 0 |
+| 주문 확인 도전 | `POST .../{id}/order-check/challenges`(주문번호·끝 4자리). 같은 회사 주문 고객의 가린 연락처 끝 4자리가 맞으면 그 주문, 아니면 주문 없는 도전을 만들고 응답 모양은 같다(존재를 드러내지 않음). 8자리 코드, 5분, 저장은 서버 비밀키 HMAC만, 주문번호도 해시만. 발송은 FAKE_SMS이고 합성 환경 설정(`relayops.visitor.fake-code-visible`)에서만 응답에 FAKE 수신함 코드를 싣는다 |
+| 제한(시작 가설) | 같은 세션·주문번호 60초 안 재요청 429, 세션 또는 주문번호마다 1시간 5회, 5회 오답이면 도전 폐기·세션과 주문번호 15분 잠금(새 세션으로 우회 불가) |
+| 증명 | `POST .../{id}/order-check/verify`. 통과하면 그 주문 하나의 열람 권한 30분(`customer_order_claims`), 세션을 새 토큰으로 바꾸고 옛 토큰 폐기. 주문 없는 도전은 코드가 맞아도 실패. 같은 고객의 다른 주문은 열지 않음 |
+| 화면 | 고객 앱 `/visitor`: 문의 남기기 → 대화 → "제 주문에 대한 문의예요" → 주문번호·끝 4자리 → FAKE 코드 → 확인된 주문 카드(시각까지). 실패해도 입력 유지 |
+| 남은 것 | 실제 쇼핑몰 주문 증명·코드 발송 연동, 공개 정책만으로 일반 질문 자동 답변, 회원 연결(병합 규칙), 방문자 시작 요청 수 제한(IP 등), 직원 화면의 방문자 표시 |
 
 #### 회복 보상 요청·승인 첫 구현 (2026-10-26, 야간 위임 P2 다섯 번째 조각)
 

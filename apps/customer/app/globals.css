@@ -336,3 +336,10 @@ body { background: radial-gradient(45% 40% at 10% 0%, #E3EEFB, transparent 70%),
 .cs-message { margin-top: 12px; font-weight: 600; }
 .cs-error { background: var(--red-soft, #FCE6EE); color: #7A1A3E; box-shadow: none; }
 .cs-fine { clear: both; margin-top: 18px; font-size: 12.5px; color: var(--muted); }
+
+/* 비회원 문의 대화(방문자 화면) */
+.cs-thread { list-style: none; padding: 0; margin: 16px 0 0; display: grid; gap: 10px; }
+.cs-thread .message { margin: 0; max-width: 88%; }
+.cs-thread .message.customer { justify-self: end; text-align: right; }
+.cs-thread .agent .bubble { float: none; }
+.cs-thread .who { display: block; font-size: 12px; color: var(--muted); margin-bottom: 4px; }
