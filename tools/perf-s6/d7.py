@@ -75,9 +75,10 @@ for n in (10, 1000, 10000):
     g1, g2 = f"a{n}-g1", f"a{n}-g2"
     built = build("A", g1, docs("A", n))
     lat = [search("A", g1, f"규정코드 A{(i * 37) % n:05d} 교환 신청 기한")[2] for i in range(50)]
-    hit = search("A", g1, f"규정코드 A{n // 2:05d} 교환 신청 기한")[1]
+    hit = search("A", g1, f"규정코드 A{n // 2:05d}")[1]
     # 다른 회사: B 판에서 A만의 규정코드를 찾으면 근거 0
     cross = search("B", "b-g1", f"규정코드 A{n // 2:05d} 교환 신청 기한")[1]
+    cross_a = search("B", f"a{n}-g1", "교환 신청 기한 배송비 부담")
     noevidence = search("A", g1, "우주 정거장 궤도 수정 절차 연료 계산")[1]
     # 새 판(g2)을 만드는 동안 사용 중 판(g1) 검색 지연
     during, done = [], threading.Event()
@@ -89,8 +90,11 @@ for n in (10, 1000, 10000):
     done.set(); th.join()
     entry = {"documents": n, "build": {"http": built[0], "status": built[1], "count": built[2], "ms": round(built[3])},
              "search_ms": {"p50": round(statistics.median(lat), 1), "p95": round(pct(lat, 95), 1), "max": round(max(lat), 1)},
-             "expected_hit_found": any(e["sourceRef"] == f"synthetic/A/{n // 2}" for e in hit.get("evidence", [])),
-             "other_company_evidence": len(cross.get("evidence", [])),
+             "expected_hit_found": any(e["sourceRef"].startswith(f"synthetic/A/{n // 2}#") for e in hit.get("evidence", [])),
+             "expected_hit_rank": next((i + 1 for i, e in enumerate(hit.get("evidence", [])) if e["sourceRef"].startswith(f"synthetic/A/{n // 2}#")), None),
+             "b_search_evidence_from_a": sum(1 for e in cross.get("evidence", []) if e["sourceRef"].startswith("synthetic/A/")),
+             "b_search_evidence_total": len(cross.get("evidence", [])),
+             "b_asks_a_generation": {"http": cross_a[0], "evidence": len(cross_a[1].get("evidence", []))},
              "no_evidence_query": {"evidence": len(noevidence.get("evidence", [])), "rejected": noevidence.get("rejectedCount")},
              "rebuild_while_serving": {"build_ms": round(built2[3]), "status": built2[1], "searches": len(during),
                                        "search_p95_ms": round(pct(during, 95), 1) if during else None, "search_max_ms": round(max(during), 1) if during else None},
