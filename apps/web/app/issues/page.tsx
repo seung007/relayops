@@ -85,6 +85,7 @@ function IssueDetail({ issue, onChanged }: { issue: IssueSummary; onChanged: () 
         </div>
       )}
       <InlineProblem error={action.error} />
+      {can("ISSUE_DECIDE") && open && <InquiryLinkForm issueId={issue.issueId} onDone={async () => { setVersion((n) => n + 1); await onChanged(); }} />}
       {can("IMPROVEMENT_READ") && <ProposalList key={`p${version}`} issueId={issue.issueId} />}
       <h3 className="sub-head">개선 계보</h3>
       {can("PROPOSAL_WRITE") && issue.status === "CANDIDATE" && <p className="note">개선 제안은 문제를 확정한 뒤에 쓸 수 있어요.</p>}
@@ -96,6 +97,33 @@ function IssueDetail({ issue, onChanged }: { issue: IssueSummary; onChanged: () 
         </div>
       )}
     </section>
+  );
+}
+
+/** 흐름 메시지와 이어진 상담(상담 작업대에서 직원이 확인한 것)만 근거로 이을 수 있다. 서버가 회사·연결 여부·문제 상태를 다시 확인한다. */
+function InquiryLinkForm({ issueId, onDone }: { issueId: number; onDone: () => Promise<void> }) {
+  const [conversation, setConversation] = useState("");
+  const [reason, setReason] = useState("");
+  const [done, setDone] = useState<string | null>(null);
+  const action = useAction();
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    setDone(null);
+    if (await action.run(() => crm.linkIssueInquiry(String(issueId), conversation, reason.trim()))) {
+      setDone(`상담 ${conversation}을 근거로 이었어요`);
+      setConversation("");
+      setReason("");
+      await onDone();
+    }
+  }
+  return (
+    <form className="inline-panel" onSubmit={submit} aria-label="문의 근거 잇기" style={{ marginTop: 10 }}>
+      <label className="field">상담 번호<input inputMode="numeric" required value={conversation} onChange={(e) => setConversation(e.target.value.replace(/[^0-9]/g, ""))} /></label>
+      <label className="field grow">같은 문제라고 본 이유<input required maxLength={300} value={reason} onChange={(e) => setReason(e.target.value)} /></label>
+      <button className="btn small" disabled={action.busy || !conversation || !reason.trim()}>{action.busy ? "잇는 중" : "문의 근거 잇기"}</button>
+      {done && <p className="note" role="status" style={{ flexBasis: "100%" }}>{done}</p>}
+      <InlineProblem error={action.error} />
+    </form>
   );
 }
 
@@ -165,7 +193,34 @@ function ActionRow({ action, onChanged }: { action: ActionView; onChanged: () =>
           </form>
         )}
         <InlineProblem error={change.error} />
+        {can("IMPROVEMENT_ACTION_WRITE") && action.status === "MEASURING" && <OutcomeForm actionId={action.actionId} />}
       </div>
     </article>
+  );
+}
+
+/** 측정 중 과제의 결과 기록(지금 시각 기준 전후 비교). 외부 요인·한계를 함께 남기고, 기록이 있어야 완료로 바꿀 수 있다. */
+function OutcomeForm({ actionId }: { actionId: number }) {
+  const [factors, setFactors] = useState("");
+  const [limits, setLimits] = useState("");
+  const [done, setDone] = useState<string | null>(null);
+  const action = useAction();
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    setDone(null);
+    let synthetic = false;
+    const ok = await action.run(async () => {
+      synthetic = Boolean((await crm.recordActionOutcome(actionId, { asOf: new Date().toISOString(), externalFactors: factors.trim(), limitations: limits.trim() })).syntheticData);
+    });
+    if (ok) setDone(synthetic ? "결과를 기록했어요(합성 자료 결과)" : "결과를 기록했어요");
+  }
+  return (
+    <form className="inline-panel" onSubmit={submit} aria-label="과제 결과 기록">
+      <label className="field grow">외부 요인<input required maxLength={300} value={factors} onChange={(e) => setFactors(e.target.value)} /></label>
+      <label className="field grow">한계<input required maxLength={300} value={limits} onChange={(e) => setLimits(e.target.value)} /></label>
+      <button className="btn small" disabled={action.busy || !factors.trim() || !limits.trim()}>{action.busy ? "기록 중" : "결과 기록"}</button>
+      {done && <p className="note" role="status" style={{ flexBasis: "100%" }}>{done}</p>}
+      <InlineProblem error={action.error} />
+    </form>
   );
 }

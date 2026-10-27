@@ -200,6 +200,12 @@ export const crm = {
   recoveryResults: () => call<RecoveryResults>("GET", "/crm/recovery-results"),
   issues: (status?: "OPEN" | "ALL") => call<{ items: IssueSummary[]; total: number }>("GET", `/crm/issues${status ? `?status=${status}` : ""}`),
   issue: (id: string) => call<IssueSummary>("GET", `/crm/issues/${encodeURIComponent(id)}`),
+  // 흐름 메시지와 직원 확인으로 이어진 상담을 반복 문제 근거로 잇는다(문의를 불만으로 확정하지 않음)
+  linkIssueInquiry: (issueId: string, conversationId: string, reason: string) =>
+    call<IssueSummary>("POST", `/crm/issues/${encodeURIComponent(issueId)}/inquiry-links`, { conversationId, reason }),
+  // 측정 중인 개선 과제의 결과(전후 비교)를 기록한다. 완료는 결과가 있어야 된다
+  recordActionOutcome: (actionId: number, body: { asOf: string; externalFactors: string; limitations: string }) =>
+    call<{ syntheticData?: boolean }>("POST", `/crm/improvement-actions/${actionId}/outcome`, body),
   decideIssue: (id: string, decision: "CONFIRMED" | "REJECTED" | "CLOSED", reason: string) =>
     call<IssueSummary>("POST", `/crm/issues/${encodeURIComponent(id)}/decision`, { decision, reason, decidedAsOf: new Date().toISOString() }),
   startCorrection: (fromDate: string, reason: string, confirmLongRange: boolean) =>
