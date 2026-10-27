@@ -4,7 +4,7 @@ const out = process.argv[2]; // 캡처를 남길 폴더
 const STAFF = 'http://127.0.0.1:13000';
 const CUSTOMER = 'http://127.0.0.1:13001';
 const PASSWORD = 'f0-synthetic-Passw0rd!';
-const ids = { eulEntry: process.argv[3], byeongConversation: process.argv[4], issue: process.argv[5], attempt: process.argv[6] };
+const ids = { eulEntry: process.argv[3], byeongConversation: process.argv[4], issue: process.argv[5], attempt: process.argv[6], gapCustomer: process.argv[7] };
 const log = [];
 const fail = [];
 const check = (ok, what) => { log.push(`${ok ? 'OK ' : 'NG '} ${what}`); if (!ok) fail.push(what); };
@@ -59,10 +59,23 @@ const text = async (page) => (await page.locator('main').innerText()).replace(/\
   log.push('[marketer flow before state] ' + flowBlocked);
   check(flowBlocked.includes('STATE_RUN_NOT_READY'), '오늘 상태 계산 전 재구매 흐름 실행 막힘');
   const adminPage = await open('admin', 'f0-admin@f0.relayops.test');
+  // 1-0. 상태 조회는 발행된 결과만: 계산 전에는 "발행된 결과 없음", 계산 뒤에는 오늘 정기 실행 결과와 기준일·실행 번호
+  async function lookupState(page, customerId, expected) {
+    await page.fill('section input[placeholder="고객 번호"]', customerId);
+    await page.click('button:has-text("고객 보기")');
+    await page.waitForSelector(`text=${expected}`, { timeout: 20000 });
+    return (await page.locator('section:has(input[placeholder="고객 번호"]) article').first().innerText()).replace(/\s+/g, ' ');
+  }
+  const unpublished = await lookupState(adminPage, ids.gapCustomer, '아직 발행된 상태 결과가 없어요');
+  log.push('[admin state before run] ' + unpublished);
+  check(unpublished.includes('시작 전') && !unpublished.includes('생애 단계'), '상태 계산 전 조회: 발행 결과 없음·계산 시작 전, 단계 값 없음');
   await adminPage.click('button:has-text("오늘 상태 계산")');
   await adminPage.waitForSelector('section:has(h2:has-text("하루 실행")) >> text=SUCCEEDED', { timeout: 30000 });
   log.push('[admin state run] ' + (await adminPage.locator('section:has(h2:has-text("하루 실행"))').innerText()).replace(/\s+/g, ' '));
   check(true, '운영 관리자 오늘 상태 계산 성공');
+  const published = await lookupState(adminPage, ids.gapCustomer, '생애 단계');
+  log.push('[admin state after run] ' + published);
+  check(published.includes('(정기)') && published.includes('기준일 ') && published.includes('실행 '), '상태 계산 뒤 조회: 정기 실행 결과·기준일·실행 번호 표시');
   await adminPage.screenshot({ path: `${out}/fu-admin-state-run.png`, fullPage: true });
   await marketer.click('button:has-text("재구매 흐름 평가 실행")');
   await marketer.waitForSelector('section:has(h2:has-text("하루 실행")) >> text=SUCCEEDED', { timeout: 30000 });

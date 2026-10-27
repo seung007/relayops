@@ -7,8 +7,12 @@ OK  잘못된 비밀번호 → 오류 문구
 [marketer flow before state] 오늘 고객 상태 계산이 끝난 뒤에 흐름을 평가할 수 있습니다. (STATE_RUN_NOT_READY)
 OK  오늘 상태 계산 전 재구매 흐름 실행 막힘
 [console admin] Failed to load resource: the server responded with a status of 401 (Unauthorized)
+[admin state before run] 아직 발행된 상태 결과가 없어요 2026-10-27 상태 계산: 시작 전
+OK  상태 계산 전 조회: 발행 결과 없음·계산 시작 전, 단계 값 없음
 [admin state run] 하루 실행 자동 예약은 꺼져 있어요. 같은 날 두 번 누르면 이미 끝난 실행을 보여 줘요. 재구매 흐름은 오늘 고객 상태 계산이 끝난 뒤에 돌아요. 오늘 상태 계산 회복 평가 실행 재구매 흐름 평가 실행 기준일 2026-10-27 · SUCCEEDED · 처리 3명 · 시도 1번째
 OK  운영 관리자 오늘 상태 계산 성공
+[admin state after run] 생애 단계: 신규 한 번 산 고객이고 신규 기간 안이에요 유효 주문 1건, 마지막 구매 2026-09-17 (40일 경과) 개인 주기 60일(상점 주기 사용), 상점 주기 60일(표본 부족 기본값), 이탈 경계 120일 근거 주문 2 기준일 2026-10-27 · 기준 시각 2026-10-27T00:36:32.813916Z · 실행 1(정기) · 계산 lifecycle-2026-10-26.1 · 설정 판 0
+OK  상태 계산 뒤 조회: 정기 실행 결과·기준일·실행 번호 표시
 OK  상태 계산 뒤 재구매 흐름 실행 성공
 OK  같은 날 두 번째 상태 계산은 이미 끝남
 [console agent] Failed to load resource: the server responded with a status of 401 (Unauthorized)

@@ -12,6 +12,7 @@ BEGIN
   -- 고객 갑: 해결 못 하고 끝난 상담 + 낮은 만족도 → 점수 2, 8일 전 진입·대기 기한 지남(하루 실행이 확인 작업을 만든다)
   INSERT INTO customers(organization_id, external_key, name) VALUES (org, 'fu-e2e-gap', '합성 고객 갑') RETURNING id INTO c;
   INSERT INTO orders(organization_id, customer_id, order_number, status, amount, ordered_at) VALUES (org, c, 'FU-GAP-1', 'PAID', 12000, now() - interval '40 days');
+  RAISE NOTICE 'gap_customer=%', c;
   INSERT INTO conversations(organization_id, customer_id, subject, status, resolution_outcome) VALUES (org, c, '합성 상담 갑1', 'CLOSED', 'FAILED') RETURNING id INTO conv1;
   INSERT INTO conversation_status_history(organization_id, conversation_id, from_status, to_status, reason, actor_type, created_at)
     VALUES (org, conv1, 'IN_PROGRESS', 'CLOSED', '합성', 'SYSTEM', now() - interval '9 days');

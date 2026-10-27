@@ -2,7 +2,7 @@
 const { chromium } = require('playwright');
 const fs = require('fs');
 const out = process.argv[2]; // 영상·자막을 남길 폴더
-const [eulEntry, byeongConversation, issue, attempt] = process.argv.slice(3);
+const [eulEntry, byeongConversation, issue, attempt, gapCustomer] = process.argv.slice(3);
 (async () => {
   const browser = await chromium.launch();
   const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, recordVideo: { dir: out, size: { width: 1280, height: 800 } } });
@@ -42,11 +42,23 @@ const [eulEntry, byeongConversation, issue, attempt] = process.argv.slice(3);
   await logout();
 
   await loginAs('f0-admin@f0.relayops.test', '운영 관리자');
+  async function lookupState(expected) {
+    await page.fill('section input[placeholder="고객 번호"]', gapCustomer);
+    await page.click('button:has-text("고객 보기")');
+    await page.waitForSelector(`text=${expected}`);
+    await scroll('section:has(input[placeholder="고객 번호"]) article');
+  }
+  mark('고객 상태 조회 → 오늘 발행된 결과가 아직 없음(조회 때 계산하지 않음)');
+  await lookupState('아직 발행된 상태 결과가 없어요');
+  await pause(3500);
   await scroll('h2:has-text("하루 실행")');
   mark('오늘 회사 전체 고객 상태 계산(정기 발행) → 성공');
   await page.click('button:has-text("오늘 상태 계산")');
   await page.waitForSelector('section:has(h2:has-text("하루 실행")) >> text=SUCCEEDED');
   await pause(3500);
+  mark('다시 조회 → 오늘 정기 실행 결과, 기준일·기준 시각·실행 번호');
+  await lookupState('생애 단계');
+  await pause(4000);
   await logout();
 
   await loginAs('f0-marketer@f0.relayops.test', '마케팅 담당자');
