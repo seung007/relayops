@@ -98,16 +98,19 @@ SELECT id AS admin FROM users WHERE email_normalized = 'f0-admin@f0.relayops.tes
 INSERT INTO crm_product_cycles(organization_id, product_id, version, enabled, cycle_days, reason, set_by)
 SELECT :org, p.id, (SELECT max(version) FROM crm_product_cycles c WHERE c.organization_id = :org AND c.product_id = p.id) + 1, FALSE, 30, 'R2 측정: 새 상품만', :admin
 FROM products p WHERE p.organization_id = :org AND p.sku LIKE 'S6-%' AND EXISTS (SELECT 1 FROM crm_product_cycles c WHERE c.organization_id = :org AND c.product_id = p.id);
-INSERT INTO products(organization_id, sku, name, category) VALUES (:org, 'S6-R2', 'R2 합성 소모품', 'HOME_APPLIANCE');
+INSERT INTO products(organization_id, sku, name, category) SELECT :org, 'S6-R2', 'R2 합성 소모품', 'HOME_APPLIANCE'
+WHERE NOT EXISTS (SELECT 1 FROM products WHERE organization_id = :org AND sku = 'S6-R2');
 SELECT id AS product FROM products WHERE organization_id = :org AND sku = 'S6-R2' \gset
-INSERT INTO crm_product_cycles(organization_id, product_id, version, enabled, cycle_days, reason, set_by) VALUES (:org, :product, 1, TRUE, 30, 'R2 측정', :admin);
--- 기준 구매: 1단계 27일 전 12:00 KST(주기 30일 - 3일)
-WITH o AS (
-  INSERT INTO orders(organization_id, customer_id, order_number, status, amount, ordered_at)
-  SELECT :org, id, 's6r2-' || rn, 'PAID', 9000, (:'step1'::timestamptz - interval '27 days' + interval '2 hours')
-  FROM s6_customers RETURNING id, customer_id)
-INSERT INTO order_items(organization_id, order_id, product_name, quantity, unit_price, product_id)
-SELECT :org, o.id, 'R2 합성 소모품', 1, 9000, :product FROM o;
+INSERT INTO crm_product_cycles(organization_id, product_id, version, enabled, cycle_days, reason, set_by) SELECT :org, :product, 1, TRUE, 30, 'R2 측정', :admin
+WHERE NOT EXISTS (SELECT 1 FROM crm_product_cycles WHERE organization_id = :org AND product_id = :product);
+-- 기준 구매: 1단계 27일 전 12:00 KST(주기 30일 - 3일). 원천 사건 순번 행을 한 거래에서 오래 붙잡지 않게 1,000명씩 따로 커밋한다
+-- (한 거래에 주문을 많이 넣으면 순번 갱신이 거래 크기의 제곱으로 느려지는 알려진 문제, 설계서 6부 1장 D1)
+SELECT format($f$WITH o AS (INSERT INTO orders(organization_id, customer_id, order_number, status, amount, ordered_at)
+  SELECT %s, id, 's6r2-' || rn, 'PAID', 9000, %L::timestamptz - interval '27 days' + interval '2 hours'
+  FROM s6_customers WHERE rn > %s AND rn <= %s AND NOT EXISTS (SELECT 1 FROM orders x WHERE x.order_number = 's6r2-' || rn) RETURNING id)
+  INSERT INTO order_items(organization_id, order_id, product_name, quantity, unit_price, product_id) SELECT %s, o.id, 'R2 합성 소모품', 1, 9000, %s FROM o$f$,
+  :org, :'step1', g, g + 1000, :org, :product)
+FROM generate_series(0, (SELECT max(rn) FROM s6_customers), 1000) g \gexec
 -- 동의: 92% 동의, 3% 철회, 나머지 기록 없음. FAKE 응답: 1% 429(1회), 1% 명확한 미접수(1회), 0.3% 계속 실패, 0.5% 접수 뒤 유실(1회),
 -- 0.5% 무응답(접수 안 함, 1회), 0.2% 거절. 나머지 정상 접수
 INSERT INTO crm_consent_events(organization_id, customer_id, channel, purpose, status, source, source_event_id, source_occurred_at, evidence_ref, is_fake)
