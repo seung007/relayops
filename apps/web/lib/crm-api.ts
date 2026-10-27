@@ -1,7 +1,23 @@
 // 세션 신원으로 여는 업무 주소(설계서 부록 B-8 "고객 상태 조회 첫 구현"부터 "회복 진입·확인 작업 첫 구현"까지)의 클라이언트.
 // 기존 콘솔(lib/api.ts)은 머리글 방식이라 섞지 않는다. 서버가 f0 + crm 설정일 때만 동작하고, 권한 판단은 모두 Java가 한다.
 
-export type ApiError = { code: string; message: string; requestId?: string };
+// status: HTTP 상태(서버에 닿지 못하면 0). kind는 화면이 서버 꺼짐·권한 없음·연결 전·아직 없음을 구분하려고 붙인다.
+export type ApiError = { code: string; message: string; requestId?: string; status?: number };
+export type FailureKind = "SERVER_DOWN" | "SIGNED_OUT" | "FORBIDDEN" | "NOT_CONNECTED" | "NOT_FOUND" | "CONFLICT" | "INVALID" | "ABORTED" | "OTHER";
+
+export function failureKind(error: unknown): FailureKind {
+  const known = error as ApiError | undefined;
+  if (!known || typeof known !== "object") return "OTHER";
+  if (known.code === "ABORTED") return "ABORTED";
+  if (known.code === "SERVER_UNREACHABLE" || known.code === "CSRF_UNAVAILABLE" && (known.status ?? 0) >= 500 || known.status === 0 || known.status === 502 || known.status === 503 || known.status === 504) return "SERVER_DOWN";
+  if (known.status === 401) return "SIGNED_OUT";
+  if (known.code === "FEATURE_NOT_ENABLED") return "NOT_CONNECTED";
+  if (known.status === 403) return "FORBIDDEN";
+  if (known.status === 404) return "NOT_FOUND";
+  if (known.status === 409) return "CONFLICT";
+  if (known.status === 400 || known.status === 422) return "INVALID";
+  return "OTHER";
+}
 
 export type Organization = { id: string; name: string; role: string };
 export type Me = { user: { id: string; displayName: string; email: string }; organization: Organization | null; role: string | null; capabilities: string[] };
@@ -81,24 +97,47 @@ export type Lineage = {
 };
 
 let csrfToken: string | null = null;
+// 회사를 바꾸거나 로그아웃하면 진행 중인 요청을 모두 끊는다. 이전 회사의 응답이 새 화면에 섞이지 않게 한다.
+let inflight = new AbortController();
+
+export function abortAll(): void {
+  inflight.abort();
+  inflight = new AbortController();
+}
 
 async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
   const headers: Record<string, string> = { "Content-Type": "application/json" };
+  const signal = inflight.signal;
   if (method !== "GET") {
     if (!csrfToken) await refreshCsrf();
     headers["X-CSRF-TOKEN"] = csrfToken ?? "";
   }
-  const response = await fetch(`/backend/console${path}`, {
-    method, headers, credentials: "same-origin", cache: "no-store", body: body === undefined ? undefined : JSON.stringify(body),
-  });
+  let response: Response;
+  try {
+    response = await fetch(`/backend/console${path}`, {
+      method, headers, credentials: "same-origin", cache: "no-store", signal, body: body === undefined ? undefined : JSON.stringify(body),
+    });
+  } catch {
+    if (signal.aborted) throw { code: "ABORTED", message: "다른 회사로 바꾸어 이전 요청을 멈췄어요.", status: 0 } as ApiError;
+    throw { code: "SERVER_UNREACHABLE", message: "서버에 닿지 못했어요.", status: 0 } as ApiError;
+  }
   if (response.status === 204) return undefined as T;
-  const json = await response.json().catch(() => ({ code: "UNREADABLE", message: "응답을 읽지 못했습니다." }));
-  if (!response.ok) throw json as ApiError;
+  // 서버가 꺼져 있으면 Next 중계가 JSON이 아닌 500을 돌려준다. 이 경우를 서버 꺼짐으로 본다.
+  const json = await response.json().catch(() => (response.status >= 500
+    ? { code: "SERVER_UNREACHABLE", message: "서버에 연결하지 못했어요." } : { code: "UNREADABLE", message: "응답을 읽지 못했어요." }));
+  if (signal.aborted) throw { code: "ABORTED", message: "다른 회사로 바꾸어 이전 응답을 버렸어요.", status: 0 } as ApiError;
+  if (!response.ok) throw { ...(json as ApiError), status: response.status } as ApiError;
   return json as T;
 }
 
 export async function refreshCsrf(): Promise<void> {
-  const response = await fetch("/backend/console/auth/csrf", { credentials: "same-origin", cache: "no-store" });
+  let response: Response;
+  try {
+    response = await fetch("/backend/console/auth/csrf", { credentials: "same-origin", cache: "no-store" });
+  } catch {
+    throw { code: "SERVER_UNREACHABLE", message: "서버에 닿지 못했어요.", status: 0 } as ApiError;
+  }
+  if (!response.ok) throw { code: "CSRF_UNAVAILABLE", message: "보안 토큰을 받지 못했어요.", status: response.status } as ApiError;
   csrfToken = (await response.json()).token;
 }
 
@@ -116,15 +155,19 @@ export const crm = {
   },
   me: () => call<Me>("GET", "/me"),
   async logout(): Promise<void> {
-    await call<void>("POST", "/auth/logout");
-    csrfToken = null;
+    try {
+      await call<void>("POST", "/auth/logout");
+    } finally {
+      csrfToken = null;
+    }
   },
   state: (customerId: string, basisDate?: string) =>
     call<CustomerState>("GET", `/customers/${encodeURIComponent(customerId)}/state${basisDate ? `?basisDate=${basisDate}` : ""}`),
   risk: (customerId: string) => call<CustomerRisk>("GET", `/customers/${encodeURIComponent(customerId)}/risk`),
   timeline: (customerId: string, cursor?: string | null) =>
     call<Timeline>("GET", `/customers/${encodeURIComponent(customerId)}/timeline?limit=20${cursor ? `&cursor=${cursor}` : ""}`),
-  tasks: (scope: "queue" | "mine" | "all") => call<{ items: Task[] }>("GET", `/tasks?scope=${scope}`),
+  tasks: (scope: "queue" | "mine" | "all", status?: "OPEN" | "IN_PROGRESS" | "DONE" | "CANCELLED") =>
+    call<{ items: Task[] }>("GET", `/tasks?scope=${scope}${status ? `&status=${status}` : ""}`),
   claim: (task: Task) => call<Task>("POST", `/tasks/${task.id}/claim`, { expectedVersion: task.rowVersion }),
   complete: (task: Task, resolutionCode: string, note: string) =>
     call<Task>("POST", `/tasks/${task.id}/complete`, { expectedVersion: task.rowVersion, resolutionCode, note }),
@@ -142,6 +185,49 @@ export const crm = {
   runRecoveryEvaluation: () => call<RunResult>("POST", "/crm/recovery-evaluation-runs", {}),
   runFlowEvaluation: () => call<RunResult>("POST", "/crm/flow-evaluation-runs", {}),
   runStateCalculation: () => call<RunResult>("POST", "/crm/state-runs", {}),
+  assign: (task: Task, assigneeUserId: string) => call<Task>("POST", `/tasks/${task.id}/assign`, { expectedVersion: task.rowVersion, assigneeUserId }),
+  cancel: (task: Task, reason: string) => call<Task>("POST", `/tasks/${task.id}/cancel`, { expectedVersion: task.rowVersion, reason }),
+  flowResults: () => call<FlowResults>("GET", "/flows/CONSUMABLE_REORDER_V1/results"),
+  toggleFlow: (enable: boolean, reason: string) => call<FlowSwitch>("POST", `/flows/CONSUMABLE_REORDER_V1/${enable ? "enable" : "disable"}`, { reason }),
+  setProductCycle: (productId: string, body: { cycleDays: number; enabled: boolean; expectedVersion: number; reason: string }) =>
+    call<{ productId: string; version: number; cycleDays: number; enabled: boolean }>("PUT", `/products/${encodeURIComponent(productId)}/cycle`, body),
+  evaluateFlow: (customerId: string) => call<FlowEvaluation>("POST", "/crm/flow-evaluations", { customerId }),
+  recoveryResults: () => call<RecoveryResults>("GET", "/crm/recovery-results"),
+  issues: (status?: "OPEN" | "ALL") => call<{ items: IssueSummary[]; total: number }>("GET", `/crm/issues${status ? `?status=${status}` : ""}`),
+  issue: (id: string) => call<IssueSummary>("GET", `/crm/issues/${encodeURIComponent(id)}`),
+  decideIssue: (id: string, decision: "CONFIRMED" | "REJECTED" | "CLOSED", reason: string) =>
+    call<IssueSummary>("POST", `/crm/issues/${encodeURIComponent(id)}/decision`, { decision, reason, decidedAsOf: new Date().toISOString() }),
+  startCorrection: (fromDate: string, reason: string, confirmLongRange: boolean) =>
+    call<CorrectionBatch>("POST", "/crm/state-corrections", { fromDate, reason, confirmLongRange }),
+  resumeCorrection: (id: string) => call<CorrectionBatch>("POST", `/crm/state-corrections/${encodeURIComponent(id)}/resume`),
+  propose: (issueId: number, body: { problem: string; scope: string; rootCauseHypothesis: string; proposedAction: string; ltvDrivers: string[];
+    businessImpactHypothesis: string; metricCode: string }) => call<unknown>("POST", `/crm/issues/${issueId}/proposals`, body),
+  requestProposalApproval: (proposalId: number) => call<unknown>("POST", `/crm/proposals/${proposalId}/approval-requests`),
+  decideProposal: (proposalId: number, body: ProposalDecision) =>
+    call<unknown>("POST", `/crm/proposals/${proposalId}/decision`, { ...body, asOf: new Date().toISOString() }),
+};
+
+export type CorrectionBatch = { id: string; fromDate: string; toDate: string; revision: number; status: string; datesDone: number; failedDate: string | null };
+export type FlowGroup = { assigned: number; closed: number; observing: number; target: number; other_purchase: number; consent_stopped: number; targetRate: number | null };
+export type Comparison = { status: "INSUFFICIENT_SAMPLE" | "DIFFERENCE" | "NO_CLEAR_DIFFERENCE"; minimumClosedPerGroup?: number;
+  difference?: number; ci95Low?: number; ci95High?: number };
+export type FlowResults = {
+  flowKey: string; dataKind: "FAKE"; metric: string; groups: Record<"TREATMENT" | "CONTROL", FlowGroup>; comparison: Comparison;
+  inquiryRates: Array<{ step: number; acceptedCustomers: number; inquiredCustomers: number; linkedConversations: number; inquiryRate: number | null }>;
+  asOfAt: string;
+};
+export type FlowSwitch = { flow_key: string; enabled: boolean; activated_at: string | null; control_percent: number; emergency_paused: boolean; row_version: number };
+export type FlowEvaluation = { flowStatus: string; enrolledIds: string[]; missed: unknown; skippedReasons: Record<string, string> | string[] | null };
+export type RecoveryResults = {
+  name: string; dataKind: "FAKE"; window: string; groups: Record<"TREATMENT" | "CONTROL", Record<string, number>>; confirmationRateDifference: Comparison; asOfAt: string;
+};
+export type IssueSummary = {
+  issueId: number; title: string; status: "CANDIDATE" | "CONFIRMED" | "REJECTED" | "CLOSED"; subjectType: string; attribute: string;
+  sourceCount: number; customerCount: number; validEvidenceCount: number; hasNoEvidence: boolean; maxSeverity: string | null;
+};
+export type ProposalDecision = {
+  decision: "APPROVED" | "REJECTED"; reason: string; ownerId?: string; primaryTarget?: string; secondaryTargets?: string[]; metricCode?: string;
+  periodDays?: number; measureFrom?: string;
 };
 
 // 화면 문구. 코드 값을 그대로 보이지 않는다.

@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import "./globals.css";
+import { CsTop } from "@/lib/top";
 
 export const metadata: Metadata = {
   title: "RelayOps 고객 문의",
@@ -9,7 +10,7 @@ export const metadata: Metadata = {
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
     <html lang="ko">
-      <body>{children}</body>
+      <body><CsTop />{children}</body>
     </html>
   );
 }

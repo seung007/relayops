@@ -52,7 +52,7 @@ function CustomerView({ customerId, onError }: { customerId: number; onError: (e
       <div className="customer-cases"><h2>내 문의</h2>{(data?.conversations ?? []).map(item => <button key={String(item.id)} className={selected === item.id ? "active" : ""} onClick={() => { setSelected(Number(item.id)); setMobilePane("detail"); }}><div><strong>{String(item.subject)}</strong><span>{time(String(item.updated_at))}</span></div><StatusPill status={String(item.status)} /></button>)}</div>
     </aside>
     <main className={`customer-detail ${mobilePane !== "detail" ? "mobile-hidden" : ""}`}>
-      {!detail ? <div className="empty"><MessageSquareText /><strong>문의 내용을 선택하세요</strong></div> : <>
+      {!detail ? <div className="empty"><MessageSquareText /><strong>문의를 고르면 진행 상태가 보여요</strong></div> : <>
         <header className="customer-head"><div><span>문의 #{detail.conversation.id}</span><h1>{detail.conversation.subject}</h1></div><StatusPill status={detail.conversation.status} /></header>
         <div className="customer-progress"><span className="done"><Check />접수</span><i /><span className={detail.conversation.status !== "IN_PROGRESS" ? "done" : "current"}><Bot />처리</span><i /><span className={["RESOLVED", "CLOSED"].includes(detail.conversation.status) ? "done" : ""}><ShieldCheck />해결 확인</span></div>
         <div className="customer-messages">{detail.messages.map(m => <CustomerMessageBubble key={m.id} message={m} />)}</div>
@@ -74,7 +74,7 @@ export function CustomerApp({ customerIds }: { customerIds: number[] }) {
       <label>시험 고객 <select aria-label="시험 고객" value={customerId} onChange={e => { setCustomer(Number(e.target.value)); setCustomerId(Number(e.target.value)); }}>
         {customerIds.map(id => <option key={id} value={id}>고객 #{id}</option>)}
       </select></label>
-      <span>데모용 선택. 공개 배포에서는 인증으로 대체</span>
+      <span>시연용 선택이에요. 실제 서비스에서는 로그인이나 확인 링크로 바뀌어요.</span>
     </div>
     <ErrorBar error={error} clear={() => setError("")} />
     {/* 고객을 바꾸면 선택한 문의·입력값이 남지 않게 화면을 새로 만든다 */}

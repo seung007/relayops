@@ -83,27 +83,27 @@ export default function RecoveryPage() {
   }
 
   return (
-    <main className="mx-auto max-w-md space-y-4 p-6 text-slate-900">
-      <h1 className="text-lg font-semibold">문의하신 내용이 해결됐나요?</h1>
-      {phase === "loading" && <p className="text-slate-600">불러오는 중…</p>}
-      {phase === "error" && <p role="alert" className="rounded border border-red-300 bg-red-50 p-3 text-red-800">{message}</p>}
-      {view && phase !== "error" && (
-        <section className="space-y-3 rounded border p-4">
-          <p>최근 문의 {view.conversationCount}건({view.conversationDates.join(", ")})에 대해 여쭤봐요.</p>
-          {phase === "ready" && (
-            <div className="flex gap-2">
-              <button className="rounded bg-slate-900 px-4 py-2 text-white disabled:opacity-50" disabled={sending} onClick={() => answer("RESOLVED")}>
-                해결됐어요
-              </button>
-              <button className="rounded border px-4 py-2 disabled:opacity-50" disabled={sending} onClick={() => answer("NOT_RESOLVED")}>
-                아직이에요
-              </button>
-            </div>
-          )}
-          {message && <p role="status" className="text-slate-700">{message}</p>}
-          {phase === "done" && !message && <p className="text-slate-700">이미 확인해 주셨어요.</p>}
-        </section>
-      )}
+    <main className="cs-page">
+      <section className="cs-card recovery-card" aria-busy={phase === "loading"}>
+        <img className="cs-mascot" src="/brand/fam_customer.webp" alt="" />
+        <h1>문의하신 내용이 해결됐나요?</h1>
+        {phase === "loading" && <p role="status">불러오는 중이에요…</p>}
+        {phase === "error" && <div className="cs-pending cs-error" role="alert"><b>열 수 없어요</b>{message}</div>}
+        {view && phase !== "error" && (
+          <>
+            <p>최근 문의 {view.conversationCount}건({view.conversationDates.join(", ")})에 대해 여쭤봐요.</p>
+            {phase === "ready" && (
+              <div className="cs-actions">
+                <button className="cs-btn" disabled={sending} onClick={() => answer("RESOLVED")}>해결됐어요</button>
+                <button className="cs-btn ghost" disabled={sending} onClick={() => answer("NOT_RESOLVED")}>아직이에요</button>
+              </div>
+            )}
+            {message && <p role="status" className="cs-message">{message}</p>}
+            {phase === "done" && !message && <p className="cs-message">이미 확인해 주셨어요.</p>}
+          </>
+        )}
+        <p className="cs-fine">이 화면을 열어 보는 것만으로는 아무것도 기록되지 않아요. 버튼을 눌러야 응답이 남아요.</p>
+      </section>
     </main>
   );
 }

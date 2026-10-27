@@ -9,11 +9,17 @@ export type RecoveryView = {
 export type RecoveryError = { status: number; code: string; message: string; details?: RecoveryView };
 
 async function call<T>(path: string, token: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(`/backend/customer/recoveries/${path}`, {
-    cache: "no-store", referrerPolicy: "no-referrer", ...init,
-    headers: { "Content-Type": "application/json", "X-Customer-Token": token },
-  });
-  const body = await response.json().catch(() => ({ code: "UNREADABLE", message: "응답을 읽지 못했어요." }));
+  let response: Response;
+  try {
+    response = await fetch(`/backend/customer/recoveries/${path}`, {
+      cache: "no-store", referrerPolicy: "no-referrer", ...init,
+      headers: { "Content-Type": "application/json", "X-Customer-Token": token },
+    });
+  } catch {
+    throw { status: 0, code: "SERVER_UNREACHABLE", message: "서버에 연결하지 못했어요. 잠시 뒤 다시 눌러 주세요." } as RecoveryError;
+  }
+  const body = await response.json().catch(() => (response.status >= 500
+    ? { code: "SERVER_UNREACHABLE", message: "서버에 연결하지 못했어요. 잠시 뒤 다시 눌러 주세요." } : { code: "UNREADABLE", message: "응답을 읽지 못했어요." }));
   if (!response.ok) throw { status: response.status, ...body } as RecoveryError;
   return body as T;
 }

@@ -7,9 +7,17 @@ export function setCustomer(id: number) { customerId = id; }
 const headers = () => ({ "Content-Type": "application/json", "X-Organization-Id": "1", "X-Customer-Id": String(customerId) });
 
 async function request<T>(url: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(`/backend/customer${url}`, { cache: "no-store", ...init, headers: headers() });
+  let response: Response;
+  try {
+    response = await fetch(`/backend/customer${url}`, { cache: "no-store", ...init, headers: headers() });
+  } catch {
+    throw new Error("서버에 연결하지 못했어요. 적어 주신 내용은 그대로 있어요. 잠시 뒤 다시 시도해 주세요.");
+  }
   if (!response.ok) {
-    const error = await response.json().catch(() => ({ message: "요청을 처리하지 못했습니다." }));
+    const error = await response.json().catch(() => (response.status >= 500 ? { code: "SERVER_UNREACHABLE" } : { message: "요청을 처리하지 못했습니다." }));
+    // 서버가 이 기능을 열지 않은 설정이면(로그인 검증 설정) 내부 문구 대신 연결 전이라고 알린다
+    if (error.code === "FEATURE_NOT_ENABLED") throw new Error("문의 화면은 아직 새 확인 방식에 연결 전이에요. 받은 메시지의 확인 링크는 그대로 쓸 수 있어요.");
+    if (error.code === "SERVER_UNREACHABLE" || (response.status >= 502 && response.status <= 504)) throw new Error("서버에 연결하지 못했어요. 적어 주신 내용은 그대로 있어요. 잠시 뒤 다시 시도해 주세요.");
     throw new Error(error.message ?? error.code ?? "요청을 처리하지 못했습니다.");
   }
   return response.json() as Promise<T>;
