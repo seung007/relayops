@@ -176,3 +176,4 @@
 - 2026-10-27T07:42:30.255Z · changed · `.github/workflows/deploy.yml`
 - 2026-10-27T07:43:17.908Z · changed · `deploy/deploy.sh`
 - 2026-10-27T07:45:45.325Z · changed · `docs/design/RelayOps_설계서.md`
+- 2026-10-27T10:58:45.953Z · changed · `tools/perf-s6/d8.sh`
