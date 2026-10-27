@@ -1058,6 +1058,7 @@ CS 팀 대기열은 원문 없는 요약만 보여요. 가져가기는 같은 �
 | 흐름 정의·판·상품 주기 | `flow_definitions`, `flow_versions`, `product_cycle_versions` | 새로 | 흐름 종류 칸, 발행 뒤 못 고침 | 3부 6장 흐름 진입 종류별 제약 |
 | 흐름 진입·회복 상세 | `flow_enrollments`, `recovery_enrollment_details` | 새로 | 종류별 필수값 + "비어 있으면 안 됨"(3부 7장 데이터 제약 보완) | 3부 6장 흐름 진입 종류별 제약 |
 | 발송 관문·발송·시도·외부 결과 | `customer_send_gates`, `message_sends`, `message_send_attempts`, `message_receipts` | 새로 | 같은 요청 표시는 하나만 | 부록 B-7 흐름·발송·측정 |
+| FAKE 대행사 시험 계약(지금 구현) | `crm_message_attempts`에 `provider_request_id`·`delivered_at`·`last_response`(V53), FAKE 대행사 기록 `crm_fake_channel_requests`(호출마다)·`crm_fake_channel_accepts`(키별 접수 하나)·`crm_fake_channel_results`(결과 번호마다 하나)·`crm_fake_channel_behaviors`(시험 응답 지정) | 새로(V53) | 키별 접수 하나, 같은 결과 번호 중복 저장 안 함, 호출 기록은 부른 쪽 트랜잭션과 따로 커밋 | 부록 B-8 "흐름 메시지 FAKE 시험 계약·재시도 첫 구현" |
 | 사람 작업 | `human_tasks` | 새로 | 같은 원천 작업 중복 금지, 동시 수정 확인 | 부록 B-7 흐름·발송·측정 |
 | 결과 판정 판·하루 집계 | `enrollment_outcome_revisions`(구현 이름 `crm_enrollment_outcome_revisions`, V49), `crm_daily_metrics`(아직 없음) | 새로 | 이전 판정 보존(추가만) | 부록 B-7 흐름·발송·측정, 부록 B-8 "흐름 결과 판정 판과 기간 보고 첫 구현" |
 | 상품 주기 조정 제안 | `crm_product_cycle_proposals` | 새로(V48) | 상품마다 열린 제안 하나, 계산 근거 고정, 승인 때 주기 판이 그대로일 때만 새 판 | 2부 5장 "일수 조정", 부록 B-8 "상품 주기 조정 제안 첫 구현" |
@@ -2240,9 +2241,23 @@ teams·team_members(용량·응대 상태·마지막 배정), saved_views(검증
 | 중복 방지 | `UNIQUE(회사, 흐름 키, 고객, 상품, 기준 품목)`. 주기 판이 바뀌어도 재진입하지 않음 |
 | 배정 | 진입 때 고정. `sha256(회사:흐름:고객:상품:기준 품목)` 앞 8바이트 mod 100 < 대조군 비율이면 대조군. 이후 발송 실패·철회·중단도 분모에 남음 |
 | 단계 발송 | 발송군만. 각 단계 키 `flow:{진입}:{단계}:FAKE_EMAIL`, 유효 기한 = 원래 예정 + 48시간. 검사: 긴급 중지(보류) → 같은 상품 재구매(진입 STOPPED/PURCHASE) → 동의 철회·불명(STOPPED/CONSENT) → 주의 표시(STOPPED/CAUTION) → 고객 광고 상한(모든 판촉 흐름 합쳐 최근 168시간 ACCEPTED·UNKNOWN 2건, 넘으면 그 단계 SKIPPED `AD_CAP`) → 시간 창 → FAKE 결과. 사과형 문구: 발송 업무일 d의 `[d−29일, d+1일)` 안 관계 위험 확정 근거 또는 IN_PROGRESS·SNOOZED 상담이 있으면 `CONSUMABLE_REORDER_APOLOGY_V1`, 아니면 `CONSUMABLE_REORDER_V1` |
-| 진입 종료 | 두 단계가 ACCEPTED·SKIPPED·EXPIRED 등 끝난 상태면 COMPLETED, 중단이면 STOPPED. UNKNOWN은 대사 대상으로 남김 |
+| 진입 종료 | 두 단계가 ACCEPTED·SKIPPED·EXPIRED·FAILED(재시도를 다 쓴 실패·명확한 거절, 2026-10-28부터) 등 끝난 상태면 COMPLETED, 중단이면 STOPPED. UNKNOWN은 대사 대상으로 남김 |
 | 측정 | `GET /api/console/flows/CONSUMABLE_REORDER_V1/results`(MARKETER·OWNER·ADMIN). 군마다 배정 고객 수, 창이 닫힌 고객 수, 창 `[진입 시각, 측정 종료)` 안 같은 상품 유효 재구매 고객 수·비율, 다른 상품 구매 고객 수, 관측 중 수. 두 군 비율 차이와 Newcombe(Wilson) 95% 구간, 군마다 닫힌 고객 30명 미만이면 `INSUFFICIENT_SAMPLE`. FAKE 결과임을 응답에 표시 |
 | 실행 시점 | `POST /api/console/crm/flow-evaluations` `{customerId}`(ADMIN·MARKETER). 회사 전체 하루 실행은 아래 "흐름 평가 하루 실행 첫 구현" |
+
+#### 흐름 메시지 FAKE 시험 계약·재시도 첫 구현 (2026-10-28, 무료 배포 최종 보강 R2)
+
+정한 이유: 이전 D6은 흐름을 켠 날 이미 지난 대상을 보내지 않는 규칙 때문에 발송 0이었고, 실패한 FAKE 발송을 평가 때마다 지연 없이 다시 보냈으며, 429·Retry-After·결과 미상 대사가 없었다. B-9 "메시지 상태와 외부 호출"의 재시도·결과 미상 규칙과 FAKE 시험 계약을 지금 발송 경로에 붙인다. 발송 시각·기한·동의·대조군·상한·구매/반품 중단 규칙은 바꾸지 않는다. 실제 대행사·메시지 브로커·범용 발송 플랫폼은 만들지 않는다.
+
+| 항목 | 첫 구현 |
+|---|---|
+| FAKE 대행사 | `FakeMessageChannel` 하나가 유일한 발송 길. 같은 키로 다시 부르면 같은 접수 번호(키별 1접수), 같은 키 조회, 지연, 명확한 미접수(재시도 대상)·명확한 거절, 429(Retry-After), 접수 안 한 무응답, 접수 뒤 응답 유실, 결과 번호 중복 수신 무시. 호출은 모두 `crm_fake_channel_requests`에 남고 부른 쪽 트랜잭션과 따로 커밋(바깥 대행사처럼 부른 쪽이 되돌려도 접수 사실이 남음). 시험 응답은 고객별 `crm_fake_channel_behaviors`, 기존 `crm_fake_channel_outcomes`의 UNKNOWN은 접수 뒤 응답 유실·FAILED는 명확한 미접수로 읽음 |
+| 재시도 | 명확한 미접수·429만. 최대 3회, 1분·5분·15분에 ±20% 분산(키·차례로 정한 값이라 다시 계산해도 같음), Retry-After가 더 길면 그 값. 대기 중에는 `SCHEDULED`(예약 시각 = 재시도 시각)이고 시각 전에는 보내지 않음. 보낼 때마다 동의·같은 상품 구매·주의 표시·긴급 멈춤·단계 유효 기한·발송 창·광고 상한을 다시 검사. 3회를 다 쓰면 `FAILED`(RETRY_EXHAUSTED), 명확한 거절은 바로 `FAILED`(PROVIDER_REJECTED). 끝난 실패는 다시 보내지 않고 진입 종료 판단에서 끝난 상태로 셈 |
+| 결과 미상 | 무응답·응답 유실·제한 시간 넘김은 `UNKNOWN`. 다시 보내지 않고 같은 키 조회로만 확정: 접수 있으면 `ACCEPTED`(같은 접수 번호), 접수 없음이 확인되면 명확한 미접수로 보고 재시도 규칙. 진입은 확정될 때까지 열어 둠 |
+| 발송 스캔 | `relayops.crm.flow-dispatch.scan-enabled=true`일 때만 1초마다 회사별로 예약 시각이 된 메시지 최대 100건(진입 번호로 일꾼 나눔, 같은 고객은 고객 게이트 잠금), 결과 미상 대사는 5분마다. 긴급 멈춤 회사는 건너뜀. 기본은 꺼짐(켜기는 운영 결정) |
+| 회사 발송 한도 | 분당 60건(`relayops.crm.flow-dispatch.per-company-per-minute`). 한도에 닿으면 보내지 않고 예약으로 두어 스캔이 다음에 보냄. 하루 평가 안 발송도 같은 한도를 따름 |
+| 업무 시계 | 하루 실행·흐름 판단·흐름 켠 시각은 `BusinessClock`. 운영은 실제 시각. 격리된 합성 설정(crm-synthetic)에서만 기동 설정 `relayops.crm.synthetic.business-clock-offset`으로 실제 시각과 일정 차이를 둠(바꾸는 주소 없음, 다른 설정에서 주면 기동 실패) |
+| 시험 | `FlowDispatchRetryTest` 13건(업무 시각을 인자로 넘김, 실제 대기 없음): 정상·키별 1접수·중복 결과, 대조군·미동의·철회 호출 0, 예약과 발송 사이 구매, 1분 분산 재시도와 그 전 미발송, 1·5·15분 범위와 3회 뒤 실패, 429 긴 Retry-After 따름·짧으면 무시, 재시도 전 구매·철회, 기한 넘는 재시도 만료, 응답 유실·무응답·제한 시간 넘김의 조회 확정, 명확한 거절·작은 지연, 분당 한도, 동시 스캔·평가 1회 발송, 호출 수 = FAKE 기록 수. 재시도 대기 검사를 뺀 판·결과 미상을 다시 보내는 판에서 각각 실패 |
 
 #### CRM 합성 통합 검증 설정 (2026-10-27, 야간 후속 지시 ①)
 
