@@ -4,6 +4,7 @@ import com.relayops.api.CancellationController;
 import com.relayops.api.ConsoleConversationController;
 import com.relayops.ax.AgentAssistService;
 import com.relayops.commerce.CancellationService;
+import com.relayops.conversation.ConversationRepository;
 import com.relayops.conversation.ConversationService;
 import com.relayops.conversation.ConversationSummary;
 import com.relayops.crm.state.CrmProfile;
@@ -100,8 +101,16 @@ class SessionConversationController {
         this.db = db;
     }
 
+    static final int DEFAULT_SIZE = 20;
+    static final int MAX_SIZE = 100;
+
+    /**
+     * 상담 목록 한 쪽(R1). size 기본 20·최대 100, cursor는 앞 쪽 응답의 page.nextCursor. 큐별 수는 첫 쪽에만 담는다.
+     * 순서·큐 판정은 옛 전체 목록과 같고, 같은 순서 값끼리는 id로 가른다.
+     */
     @GetMapping("/conversations")
     ResponseEntity<?> list(@RequestParam(name = "queue", defaultValue = "ALL") String queue, @RequestParam(name = "type", required = false) String type,
+                           @RequestParam(name = "size", required = false) String size, @RequestParam(name = "cursor", required = false) String cursor,
                            HttpServletRequest request) {
         SessionGate.Staff staff = gate.require(request, READ);
         if (staff.denied() != null) return staff.denied();
@@ -113,22 +122,43 @@ class SessionConversationController {
         } catch (IllegalArgumentException e) {
             return SessionGate.error(request, HttpStatus.BAD_REQUEST, "INVALID_REQUEST", "queue·type 값이 맞지 않습니다.");
         }
-        ConversationService.ConsoleBootstrap boot = conversations.consoleBootstrap(staff.organizationId(), staff.userId(), key, inquiry);
+        int pageSize;
+        try {
+            pageSize = size == null ? DEFAULT_SIZE : Integer.parseInt(size);
+        } catch (NumberFormatException e) {
+            pageSize = -1;
+        }
+        if (pageSize < 1 || pageSize > MAX_SIZE) {
+            return SessionGate.error(request, HttpStatus.BAD_REQUEST, "INVALID_REQUEST", "size는 1~" + MAX_SIZE + " 사이 숫자여야 합니다.");
+        }
+        ConversationRepository.PageKey after = null;
+        if (cursor != null) {
+            try {
+                after = ConversationCursor.decode(cursor, key, inquiry);
+            } catch (RuntimeException e) {
+                return SessionGate.error(request, HttpStatus.BAD_REQUEST, "INVALID_REQUEST", "cursor 값이 맞지 않습니다. 첫 쪽부터 다시 불러 주세요.");
+            }
+        }
+        boolean agent = staff.is("AGENT");
+        // 담당자: 자기 담당 상담만, 미배정 상담은 수만(원문·고객 없이). 큐별 수는 회사 전체 기준이라 담당자에게는 보내지 않는다(이전과 같음)
+        ConversationService.ConsolePage page = conversations.consolePage(staff.organizationId(), staff.userId(), key, inquiry,
+                agent ? staff.userId() : null, pageSize, after, after == null && !agent);
         Map<String, Object> view = new LinkedHashMap<>();
         view.put("role", staff.role());
-        view.put("members", boot.members());
-        if (staff.is("AGENT")) {
-            // 담당자: 자기 담당 상담만, 미배정 상담은 수만(원문·고객 없이)
-            List<ConversationSummary> mine = boot.conversations().stream()
-                    .filter(c -> c.assignedUserId() != null && c.assignedUserId() == staff.userId()).toList();
-            view.put("conversations", mine);
+        view.put("members", page.members());
+        view.put("conversations", page.conversations());
+        if (agent) {
             view.put("unassignedOpenCount", db.queryForObject("""
                     SELECT count(*) FROM conversations WHERE organization_id = ? AND assigned_user_id IS NULL AND status <> 'CLOSED'""",
                     Long.class, staff.organizationId()));
-        } else {
-            view.put("conversations", boot.conversations());
-            view.put("queueCounts", boot.queueCounts());
+        } else if (page.queueCounts() != null) {
+            view.put("queueCounts", page.queueCounts());
         }
+        Map<String, Object> paging = new LinkedHashMap<>();
+        paging.put("size", pageSize);
+        paging.put("hasNext", page.next() != null);
+        paging.put("nextCursor", page.next() == null ? null : ConversationCursor.encode(key, inquiry, page.next()));
+        view.put("page", paging);
         return ResponseEntity.ok(view);
     }
 

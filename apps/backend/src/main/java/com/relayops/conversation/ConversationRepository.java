@@ -395,8 +395,8 @@ public class ConversationRepository {
                 .update();
     }
 
-    public List<ConversationSummary> summaries(long organizationId, long userId) {
-        return jdbc.sql("""
+    /** 상담 목록 한 줄의 표시 값. 기한·승인·실행 실패·읽음 표시를 행마다 붙인다. 뒤에 WHERE·ORDER를 붙여 쓴다. */
+    private static final String SUMMARY_SELECT = """
                         SELECT c.id, c.customer_id, cu.name AS customer_name, c.subject, c.status,
                                c.priority, c.assigned_user_id, u.display_name AS assignee_name,
                                c.next_actor, c.next_response_due_at, c.handoff_reason,
@@ -474,13 +474,9 @@ public class ConversationRepository {
                             WHERE t.organization_id = c.organization_id AND t.conversation_id = c.id AND a.status <> 'REJECTED'
                             ORDER BY cc.id DESC LIMIT 1
                         ) refund ON TRUE
-                        WHERE c.organization_id = :organizationId
-                        ORDER BY CASE c.priority WHEN 'HIGH' THEN 0 WHEN 'NORMAL' THEN 1 ELSE 2 END,
-                                 c.next_response_due_at NULLS LAST, c.updated_at DESC
-                        """)
-                .param("organizationId", organizationId)
-                .param("userId", userId)
-                .query((rs, rowNum) -> new ConversationSummary(
+                        """;
+
+    private static final org.springframework.jdbc.core.RowMapper<ConversationSummary> SUMMARY_ROW = (rs, rowNum) -> new ConversationSummary(
                         rs.getLong("id"), rs.getLong("customer_id"), rs.getString("customer_name"),
                         rs.getString("subject"), ConversationStatus.valueOf(rs.getString("status")),
                         rs.getString("priority"), rs.getObject("assigned_user_id", Long.class),
@@ -494,8 +490,184 @@ public class ConversationRepository {
                         rs.getObject("refund_due_on", java.time.LocalDate.class), rs.getBoolean("refund_overdue"),
                         rs.getBoolean("execution_failed"),
                         rs.getTimestamp("created_at").toInstant(), rs.getTimestamp("updated_at").toInstant()
-                ))
+                );
+
+    public List<ConversationSummary> summaries(long organizationId, long userId) {
+        return jdbc.sql(SUMMARY_SELECT + """
+                        WHERE c.organization_id = :organizationId
+                        ORDER BY CASE c.priority WHEN 'HIGH' THEN 0 WHEN 'NORMAL' THEN 1 ELSE 2 END,
+                                 c.next_response_due_at NULLS LAST, c.updated_at DESC
+                        """)
+                .param("organizationId", organizationId)
+                .param("userId", userId)
+                .query(SUMMARY_ROW)
                 .list();
+    }
+
+    /** 상담 목록 한 쪽의 순서 열쇠(값만 담는다). 기본 순서 = 우선순위 → 응답 기한(없으면 뒤) → 최근 변경 → id. 행동 큐는 기한 넘김을 앞에, 승인 큐는 요청 순서를 그 앞에 둔다. */
+    public record PageKey(int overdueLast, int noApproval, Instant approvalAt, int priority, int noDue, Instant dueAt,
+                          Instant updatedAt, long id) {
+    }
+
+    /**
+     * 상담 목록 한 쪽(R1). 회사·담당 범위·문의 유형·큐 조건을 SQL에서 먼저 걸고, 열쇠 뒤의 행만 limit건 고른다.
+     * 표시 값은 고른 id에만 {@link #summaries}와 같은 SELECT로 붙인다.
+     * @param assignee 담당자 범위(상담사는 자기 담당만). null이면 회사 전체
+     * @param intent 최신 분석 의도. null이면 거르지 않음
+     */
+    public List<PageKey> pageKeys(long organizationId, long userId, Long assignee, ConversationService.QueueKey queue, String intent,
+                                  PageKey after, int limit) {
+        boolean action = queue != ConversationService.QueueKey.ALL && queue != ConversationService.QueueKey.UNREAD
+                && queue != ConversationService.QueueKey.CLOSED;
+        boolean approval = queue == ConversationService.QueueKey.EXECUTION_CONFIRMATION || queue == ConversationService.QueueKey.EXCEPTION_APPROVAL;
+        String predicate = switch (queue) {
+            case ALL -> "";
+            case UNREAD -> """
+                    AND EXISTS (SELECT 1 FROM messages m WHERE m.organization_id = c.organization_id AND m.conversation_id = c.id
+                                  AND m.id > COALESCE(cr.last_read_message_id, 0))""";
+            case AI_PROCESSING -> """
+                    AND EXISTS (SELECT 1 FROM ax_analysis_runs ar WHERE ar.organization_id = c.organization_id
+                                  AND ar.conversation_id = c.id AND ar.decided_at IS NULL)""";
+            case HUMAN_RESPONSE_REQUIRED -> """
+                    AND c.status = 'IN_PROGRESS' AND (
+                        (c.handoff_reason IS NOT NULL AND c.handoff_reason <> 'TOOL_FAILURE') OR
+                        -- "마지막 고객 메시지 > 마지막 공개 답변"과 같은 판정을 한 번에 찾는다(고객·공개 답변 중 가장 최근 것이 고객 것)
+                        (SELECT m.sender_type FROM messages m WHERE m.organization_id = c.organization_id AND m.conversation_id = c.id
+                           AND m.deleted_at IS NULL AND (m.sender_type = 'CUSTOMER' OR (m.sender_type = 'AGENT' AND m.is_internal = FALSE))
+                         ORDER BY m.id DESC LIMIT 1) = 'CUSTOMER')""";
+            case EXECUTION_CONFIRMATION -> "AND pend.authority = 'AGENT'";
+            case EXCEPTION_APPROVAL -> "AND pend.authority = 'MANAGER'";
+            case EXECUTION_FAILED -> """
+                    AND EXISTS (SELECT 1 FROM task_runs t WHERE t.organization_id = c.organization_id
+                                  AND t.conversation_id = c.id AND t.status = 'FAILED')""";
+            case RESOLUTION_CONFIRMATION -> "AND c.status = 'RESOLVED'";
+            case CLOSED -> "AND c.status = 'CLOSED'";
+        };
+        String overdue = action ? """
+                CASE WHEN (c.status = 'IN_PROGRESS' AND c.next_response_due_at < CURRENT_TIMESTAMP)
+                          OR COALESCE(refund.refund_overdue, FALSE) THEN 0 ELSE 1 END""" : "0";
+        String refundJoin = !action ? "" : """
+                LEFT JOIN LATERAL (
+                    SELECT\s""" + CancellationService.refundOverdueSql("cc", "t", "a", "s") + """
+                           AS refund_overdue
+                    FROM cancellation_claims cc
+                    JOIN task_runs t ON t.id = cc.task_id AND t.organization_id = cc.organization_id
+                    JOIN approvals a ON a.claim_id = cc.id
+                    JOIN organization_settings s ON s.organization_id = cc.organization_id
+                    WHERE t.organization_id = c.organization_id AND t.conversation_id = c.id AND a.status <> 'REJECTED'
+                    ORDER BY cc.id DESC LIMIT 1
+                ) refund ON TRUE""";
+        String pendJoin = !approval ? "" : """
+                JOIN LATERAL (
+                    SELECT min(a.requested_at) AS requested_at, (array_agg(a.required_authority ORDER BY a.id DESC))[1] AS authority
+                    FROM approvals a
+                    WHERE a.organization_id = c.organization_id AND a.conversation_id = c.id AND a.status = 'PENDING'
+                ) pend ON TRUE""";
+        String keyset = after == null ? "" : """
+                WHERE (k.o, k.an, k.at, k.p, k.dn, k.d) > (:o, :an, :at, :p, :dn, :d)
+                   OR ((k.o, k.an, k.at, k.p, k.dn, k.d) = (:o, :an, :at, :p, :dn, :d) AND (k.u, k.id) < (:u, :id))""";
+        var spec = jdbc.sql("""
+                        SELECT k.* FROM (
+                            SELECT c.id, %s AS o,
+                                   %s AS an, %s AS at,
+                                   CASE c.priority WHEN 'HIGH' THEN 0 WHEN 'NORMAL' THEN 1 ELSE 2 END AS p,
+                                   (c.next_response_due_at IS NULL)::int AS dn,
+                                   COALESCE(c.next_response_due_at, 'epoch'::timestamptz) AS d,
+                                   c.updated_at AS u
+                            FROM conversations c
+                            LEFT JOIN conversation_reads cr ON cr.organization_id = c.organization_id
+                                AND cr.conversation_id = c.id AND cr.user_id = :userId
+                            %s
+                            %s
+                            WHERE c.organization_id = :organizationId %s %s
+                              %s
+                        ) k
+                        %s
+                        ORDER BY k.o, k.an, k.at, k.p, k.dn, k.d, k.u DESC, k.id DESC
+                        LIMIT :limit
+                        """.formatted(overdue,
+                        approval ? "(pend.requested_at IS NULL)::int" : "0",
+                        approval ? "COALESCE(pend.requested_at, 'epoch'::timestamptz)" : "'epoch'::timestamptz",
+                        refundJoin, pendJoin,
+                        assignee == null ? "" : "AND c.assigned_user_id = :assignee",
+                        intent == null ? "" : """
+                                AND (SELECT ar.intent FROM ax_analysis_runs ar WHERE ar.organization_id = c.organization_id
+                                       AND ar.conversation_id = c.id ORDER BY ar.id DESC LIMIT 1) = :intent""",
+                        predicate, keyset))
+                .param("organizationId", organizationId)
+                .param("userId", userId)
+                .param("limit", limit);
+        if (assignee != null) spec = spec.param("assignee", assignee);
+        if (intent != null) spec = spec.param("intent", intent);
+        if (after != null) {
+            spec = spec.param("o", after.overdueLast()).param("an", after.noApproval()).param("at", Timestamp.from(after.approvalAt()))
+                    .param("p", after.priority()).param("dn", after.noDue()).param("d", Timestamp.from(after.dueAt()))
+                    .param("u", Timestamp.from(after.updatedAt())).param("id", after.id());
+        }
+        return spec.query((rs, rowNum) -> new PageKey(rs.getInt("o"), rs.getInt("an"), rs.getTimestamp("at").toInstant(),
+                rs.getInt("p"), rs.getInt("dn"), rs.getTimestamp("d").toInstant(), rs.getTimestamp("u").toInstant(), rs.getLong("id"))).list();
+    }
+
+    /** 고른 id들의 표시 값. 순서는 부른 쪽이 맞춘다. */
+    public List<ConversationSummary> summariesOf(long organizationId, long userId, List<Long> ids) {
+        if (ids.isEmpty()) return List.of();
+        return jdbc.sql(SUMMARY_SELECT + """
+                        WHERE c.organization_id = :organizationId AND c.id IN (:ids)
+                        """)
+                .param("organizationId", organizationId)
+                .param("userId", userId)
+                .param("ids", ids)
+                .query(SUMMARY_ROW)
+                .list();
+    }
+
+    /**
+     * 큐별 상담 수(첫 쪽에만 보냄). 행마다 메시지를 다시 찾지 않고 회사 메시지를 상담별로 한 번 묶어 센다(R1, 10만 명 합성 자료에서 11.2초 → 0.3초대).
+     * 판정은 {@link #summaries}의 표시 값과 같다.
+     */
+    public Map<String, Long> queueCounts(long organizationId, long userId, String intent) {
+        String sql = """
+                WITH lm AS (
+                    SELECT conversation_id, max(id) AS last_id,
+                           max(id) FILTER (WHERE sender_type = 'CUSTOMER' AND deleted_at IS NULL) AS last_customer,
+                           max(id) FILTER (WHERE sender_type = 'AGENT' AND is_internal = FALSE AND deleted_at IS NULL) AS last_public
+                    FROM messages WHERE organization_id = :organizationId GROUP BY conversation_id),
+                pend AS (
+                    SELECT conversation_id, (array_agg(required_authority ORDER BY id DESC))[1] AS authority
+                    FROM approvals WHERE organization_id = :organizationId AND status = 'PENDING' GROUP BY conversation_id),
+                aip AS (SELECT DISTINCT conversation_id FROM ax_analysis_runs WHERE organization_id = :organizationId AND decided_at IS NULL),
+                tf AS (SELECT DISTINCT conversation_id FROM task_runs WHERE organization_id = :organizationId AND status = 'FAILED'),
+                la AS (SELECT DISTINCT ON (conversation_id) conversation_id, intent FROM ax_analysis_runs
+                       WHERE organization_id = :organizationId AND %s ORDER BY conversation_id, id DESC)
+                SELECT count(*) AS all_count,
+                       count(*) FILTER (WHERE COALESCE(lm.last_id, 0) > COALESCE(cr.last_read_message_id, 0)) AS unread,
+                       count(*) FILTER (WHERE aip.conversation_id IS NOT NULL) AS ai_processing,
+                       count(*) FILTER (WHERE c.status = 'IN_PROGRESS' AND (
+                           (c.handoff_reason IS NOT NULL AND c.handoff_reason <> 'TOOL_FAILURE') OR
+                           COALESCE(lm.last_customer, 0) > COALESCE(lm.last_public, 0))) AS human_response_required,
+                       count(*) FILTER (WHERE pend.authority = 'AGENT') AS execution_confirmation,
+                       count(*) FILTER (WHERE pend.authority = 'MANAGER') AS exception_approval,
+                       count(*) FILTER (WHERE tf.conversation_id IS NOT NULL) AS execution_failed,
+                       count(*) FILTER (WHERE c.status = 'RESOLVED') AS resolution_confirmation,
+                       count(*) FILTER (WHERE c.status = 'CLOSED') AS closed
+                FROM conversations c
+                LEFT JOIN lm ON lm.conversation_id = c.id
+                LEFT JOIN conversation_reads cr ON cr.organization_id = c.organization_id AND cr.conversation_id = c.id AND cr.user_id = :userId
+                LEFT JOIN pend ON pend.conversation_id = c.id
+                LEFT JOIN aip ON aip.conversation_id = c.id
+                LEFT JOIN tf ON tf.conversation_id = c.id
+                LEFT JOIN la ON la.conversation_id = c.id
+                WHERE c.organization_id = :organizationId %s
+                """.formatted(intent == null ? "FALSE" : "TRUE", intent == null ? "" : "AND la.intent = :intent");
+        var spec = jdbc.sql(sql).param("organizationId", organizationId).param("userId", userId);
+        if (intent != null) spec = spec.param("intent", intent);
+        Map<String, Object> row = spec.query().singleRow();
+        Map<String, Long> counts = new java.util.LinkedHashMap<>();
+        counts.put("ALL", ((Number) row.get("all_count")).longValue());
+        for (ConversationService.QueueKey queue : ConversationService.QueueKey.values()) {
+            if (queue != ConversationService.QueueKey.ALL) counts.put(queue.name(), ((Number) row.get(queue.name().toLowerCase())).longValue());
+        }
+        return counts;
     }
 
     public List<Map<String, Object>> members(long organizationId) {

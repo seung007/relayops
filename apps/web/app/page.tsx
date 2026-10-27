@@ -111,7 +111,13 @@ function FlowSummary() {
 }
 
 function MyConversations() {
-  const list = useLoad(() => crm.conversations(), []);
+  // 목록은 쪽으로만 온다. 응답 필요·실행 확인·예외 승인·실행 실패 큐의 앞 쪽(각 큐는 기한 넘김이 먼저)을 모아 기한 순으로 다섯 건만 보인다
+  const list = useLoad(async () => {
+    const pages = await Promise.all(["HUMAN_RESPONSE_REQUIRED", "EXECUTION_CONFIRMATION", "EXCEPTION_APPROVAL", "EXECUTION_FAILED"]
+      .map((queue) => crm.conversations({ queue, size: 20 })));
+    const byId = new Map(pages.flatMap((page) => page.conversations).map((c) => [c.id, c]));
+    return { conversations: [...byId.values()] };
+  }, []);
   const urgent = (list.data?.conversations ?? []).filter((c) => c.status !== "CLOSED" && (c.responseRequired || c.approvalPending || c.executionFailed))
     .sort((a, b) => +new Date(a.nextResponseDueAt ?? a.updatedAt) - +new Date(b.nextResponseDueAt ?? b.updatedAt)).slice(0, 5);
   return (

@@ -81,6 +81,48 @@ public class ConversationService {
         );
     }
 
+    /**
+     * 상담 목록 한 쪽(R1, 세션 주소). 큐·문의 유형·담당 범위를 SQL에서 걸고 size+1건을 읽어 다음 쪽이 있는지 안다.
+     * 큐별 수는 첫 쪽(after == null)에서만 센다. 순서는 {@link #consoleBootstrap}과 같고 마지막 자리는 id로 가른다.
+     * @param assignee 상담사는 자기 담당만(그 밖의 역할은 null)
+     */
+    @Transactional(readOnly = true)
+    public ConsolePage consolePage(long organizationId, long actorId, QueueKey queue, InquiryType type, Long assignee,
+                                   int size, ConversationRepository.PageKey after, boolean withCounts) {
+        Actor actor = requireUser(organizationId, actorId);
+        List<Map<String, Object>> members = conversations.members(organizationId);
+        if (actor.role() == Actor.Role.PLANNER) {
+            return new ConsolePage(members, List.of(), withCounts ? emptyCounts() : null, null);
+        }
+        String intent = type == null ? null : intentOf(type);
+        List<ConversationRepository.PageKey> keys = conversations.pageKeys(organizationId, actorId, assignee, queue, intent, after, size + 1);
+        boolean hasNext = keys.size() > size;
+        List<ConversationRepository.PageKey> page = hasNext ? keys.subList(0, size) : keys;
+        Map<Long, ConversationSummary> byId = new java.util.HashMap<>();
+        for (ConversationSummary item : conversations.summariesOf(organizationId, actorId,
+                page.stream().map(ConversationRepository.PageKey::id).toList())) {
+            byId.put(item.id(), item);
+        }
+        List<ConversationSummary> items = page.stream().map(k -> byId.get(k.id())).filter(java.util.Objects::nonNull).toList();
+        return new ConsolePage(members, items, withCounts ? conversations.queueCounts(organizationId, actorId, intent) : null,
+                hasNext ? page.get(page.size() - 1) : null);
+    }
+
+    private static Map<String, Long> emptyCounts() {
+        Map<String, Long> counts = new LinkedHashMap<>();
+        for (QueueKey queue : QueueKey.values()) counts.put(queue.name(), 0L);
+        return counts;
+    }
+
+    private static String intentOf(InquiryType type) {
+        return switch (type) {
+            case SHIPPING -> "SHIPPING_STATUS";
+            case POLICY -> "POLICY_QUESTION";
+            case CANCELLATION -> "ORDER_CANCELLATION";
+            case UNCLASSIFIED -> "OTHER";
+        };
+    }
+
     @Transactional(readOnly = true)
     public Map<String, Long> queues(long organizationId, long actorId) {
         requireCaseReader(requireUser(organizationId, actorId));
@@ -504,6 +546,11 @@ public class ConversationService {
     public record ConsoleBootstrap(Map<String, Object> currentUser, List<Map<String, Object>> members,
                                    List<ConversationSummary> conversations, Map<String, Long> queueCounts,
                                    String role) {
+    }
+
+    /** @param next 다음 쪽 열쇠(없으면 null) */
+    public record ConsolePage(List<Map<String, Object>> members, List<ConversationSummary> conversations,
+                              Map<String, Long> queueCounts, ConversationRepository.PageKey next) {
     }
 
     public record CustomerBootstrap(Map<String, Object> customer, List<Map<String, Object>> conversations) {

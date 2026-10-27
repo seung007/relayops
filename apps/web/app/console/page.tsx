@@ -12,18 +12,20 @@ import { roleLabel, useSession } from "@/lib/session";
 import { formatDateTime, PageHead } from "@/lib/shell";
 import { Empty, Forbidden, InlineProblem, Loading, Problem } from "@/lib/states";
 import { useAction, useLoad } from "@/lib/use-load";
+import { useConversationPages } from "@/lib/use-pages";
 
 const statusLabel: Record<string, string> = { IN_PROGRESS: "진행 중", SNOOZED: "고객 대기", RESOLVED: "해결됨", CLOSED: "종료" };
 const statusPill: Record<string, string> = { IN_PROGRESS: "sky", SNOOZED: "butter", RESOLVED: "mint", CLOSED: "" };
 const outcomeLabel: Record<string, string> = { CONFIRMED_RESOLVED: "고객 해결 확인", ASSUMED_RESOLVED: "해결로 봄(응답 없음)", FAILED: "해결 못 함" };
 
 export default function ConsolePage() {
-  const { can } = useSession();
+  const { can, generation } = useSession();
   const [picked, setPicked] = useState<string | null>(null);
   const [version, setVersion] = useState(0);
-  const list = useLoad(can("CONVERSATION_READ") ? () => crm.conversations() : null, [version]);
+  const list = useConversationPages(can("CONVERSATION_READ"), "ALL", undefined, `${generation}:${version}`);
   if (!can("CONVERSATION_READ") && !can("CONVERSATION_TYPE_READ")) return <div className="page"><PageHead crumb="상담" title="상담" /><Forbidden /></div>;
-  const items = list.data?.conversations ?? [];
+  const items = list.items;
+  const total = list.first?.queueCounts?.ALL;
 
   return (
     <div className="page">
@@ -31,13 +33,22 @@ export default function ConsolePage() {
       <div className="grid-2 console-split">
         <section className="card rise">
           <div className="card-head"><h2>상담 목록</h2>
-            {list.data?.unassignedOpenCount !== undefined && <span className="sub">팀 미배정 {list.data.unassignedOpenCount}건</span>}
+            {list.first?.unassignedOpenCount !== undefined && <span className="sub">팀 미배정 {list.first.unassignedOpenCount}건</span>}
+            {total !== undefined && <span className="sub num">{items.length} / {total}건</span>}
           </div>
-          {!can("CONVERSATION_READ") ? <Forbidden /> : list.loading && !list.data ? <Loading lines={4} /> : list.error && !list.data
+          {!can("CONVERSATION_READ") ? <Forbidden /> : list.loading && !list.first ? <Loading lines={4} /> : list.error && !list.first
             ? <Problem error={list.error} retry={list.reload} /> : !items.length ? <Empty title="볼 수 있는 상담이 없어요" mascot={false} /> : (
-              <div className="rows">
-                {items.map((item) => <ConversationRow key={item.id} item={item} picked={picked === String(item.id)} onPick={() => setPicked(String(item.id))} />)}
-              </div>
+              <>
+                <div className="rows">
+                  {items.map((item) => <ConversationRow key={item.id} item={item} picked={picked === String(item.id)} onPick={() => setPicked(String(item.id))} />)}
+                </div>
+                <div className="more-row" aria-live="polite">
+                  {list.hasNext
+                    ? <button className="btn small" onClick={() => void list.more()} disabled={list.loadingMore}>{list.loadingMore ? "불러오는 중" : "더 보기"}</button>
+                    : <span className="muted">목록 끝이에요</span>}
+                  <InlineProblem error={list.moreError} />
+                </div>
+              </>
             )}
         </section>
         <aside className="stack">

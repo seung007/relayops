@@ -28,6 +28,8 @@ PID=$(fuser 18082/tcp 2>/dev/null | awk '{print $1}')
 echo "backend_pid=$PID" >> "$OUT/env.txt"
 t0=$(date +%s.%N)
 $PSQL -v customers=$N -v seed=0.42 -v chunk=${CHUNK:-1000} ${ANCHOR:+-v anchor="$ANCHOR"} < $HERE/seed.sql > "$OUT/seed.txt" 2>&1
+# MESSAGES=1: 상담 목록 부하(R1)에 쓰는 합성 메시지를 함께 넣는다
+[ -n "${MESSAGES:-}" ] && $PSQL < $HERE/seed_messages.sql >> "$OUT/seed.txt" 2>&1
 t1=$(date +%s.%N); echo "seed_seconds=$(echo "$t1 - $t0" | bc)" >> "$OUT/env.txt"
 $PSQL -Atc "select 'rows customers='||(select count(*) from customers where external_key like 's6-%')||' orders='||(select count(*) from orders where order_number like 's6-%')||' items='||(select count(*) from order_items where product_name='S6 품목')||' conversations='||(select count(*) from conversations where subject='S6 합성 상담')||' source_events='||(select count(*) from crm_source_events)||' db_size='||pg_size_pretty(pg_database_size('relayops'))" >> "$OUT/env.txt"
 $PSQL -c "VACUUM ANALYZE" >/dev/null

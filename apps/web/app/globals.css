@@ -657,6 +657,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 .tbl td .state { margin: 10px 0; }
 .muted { color: var(--muted); }
 .more-link { font-size: 12.5px; color: var(--clay); font-weight: 600; }
+.more-row { display: flex; align-items: center; justify-content: center; gap: 10px; margin-top: 12px; font-size: 12.5px; }
 .rule-list { list-style: none; display: grid; gap: 10px; margin-top: 10px; font-size: 13.5px; line-height: 1.55; }
 .rule-list .pill { margin-right: 6px; }
 .approval-item { border-radius: 12px; box-shadow: 0 0 0 1px var(--rule); background: var(--paper); overflow: hidden; }

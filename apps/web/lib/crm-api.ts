@@ -205,7 +205,13 @@ export const crm = {
   startCorrection: (fromDate: string, reason: string, confirmLongRange: boolean) =>
     call<CorrectionBatch>("POST", "/crm/state-corrections", { fromDate, reason, confirmLongRange }),
   resumeCorrection: (id: string) => call<CorrectionBatch>("POST", `/crm/state-corrections/${encodeURIComponent(id)}/resume`),
-  conversations: (queue = "ALL") => call<ConversationList>("GET", `/crm/conversations?queue=${queue}`),
+  // 상담 목록 한 쪽(기본 20건·최대 100건). cursor는 앞 쪽 응답의 page.nextCursor. 큐별 수는 첫 쪽에만 온다
+  conversations: (page: ConversationPageQuery = {}) => {
+    const query = new URLSearchParams({ queue: page.queue ?? "ALL", size: String(page.size ?? 20) });
+    if (page.type) query.set("type", page.type);
+    if (page.cursor) query.set("cursor", page.cursor);
+    return call<ConversationList>("GET", `/crm/conversations?${query.toString()}`);
+  },
   conversation: (id: string) => call<ConversationDetail>("GET", `/crm/conversations/${encodeURIComponent(id)}`),
   reply: (id: string, body: string, internal: boolean) => call<unknown>("POST", `/crm/conversations/${encodeURIComponent(id)}/messages`, { body, internal }),
   transition: (id: string, body: { status: CaseStatus; reason: string; resolutionOutcome?: string; waitReason?: string; snoozeUntil?: string }) =>
@@ -253,8 +259,9 @@ export const crm = {
     call<unknown>("POST", `/crm/proposals/${proposalId}/decision`, { ...body, asOf: new Date().toISOString() }),
 };
 
+export type ConversationPageQuery = { queue?: string; type?: string; size?: number; cursor?: string };
 export type ConversationList = { role: string; members: Array<Record<string, unknown>>; conversations: ConversationSummaryView[];
-  queueCounts?: Record<string, number>; unassignedOpenCount?: number };
+  queueCounts?: Record<string, number>; unassignedOpenCount?: number; page: { size: number; hasNext: boolean; nextCursor?: string | null } };
 export type RecoveryEntry = {
   id: string; customerId: string; episodeStart: string; enteredAt: string; observationEndsAt: string; experimentGroup?: string; basisRevision: number;
   basisConversationIds: string[]; autoStepStatus: string; messageStatus: string; controlGateStatus: string | null; firstConfirmedAt: string | null;
