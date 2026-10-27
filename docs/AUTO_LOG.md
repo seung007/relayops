@@ -163,3 +163,7 @@
 - 2026-10-27T06:56:05.539Z · changed · `apps/backend/src/test/java/com/relayops/crm/flow/AbExperimentFlowTest.java`
 - 2026-10-27T06:58:34.802Z · changed · `apps/backend/src/test/java/com/relayops/security/AbExperimentApiTest.java`
 - 2026-10-27T06:59:51.872Z · changed · `apps/web/lib/experiments.tsx`
+- 2026-10-27T07:03:59.688Z · changed · `apps/backend/src/main/resources/db/migration/V48__product_cycle_proposals.sql`
+- 2026-10-27T07:04:48.899Z · changed · `apps/backend/src/main/java/com/relayops/crm/flow/CycleProposals.java`
+- 2026-10-27T07:05:24.929Z · changed · `apps/backend/src/main/java/com/relayops/crm/flow/CycleProposalController.java`
+- 2026-10-27T07:06:09.547Z · changed · `apps/backend/src/test/java/com/relayops/crm/flow/CycleProposalsTest.java`

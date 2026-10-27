@@ -92,6 +92,10 @@ V46은 열 추가, 근거 판 이력 표 생성과 기존 진입의 판 1 행 �
 
 V47은 새 표 4개(`ab_experiments`·`ab_variants`·`ab_decisions`·`crm_flow_message_versions`)와 흐름 진입의 빈 칸 5개(문구·문구 판·실험·변형·표본 여부)만 더한다. 기존 행은 바꾸지 않으며, 문구 칸이 빈 기존 진입은 처음 문구로 보낸다. 쓰기를 멈추지 않고 적용해도 된다. V47 뒤 V46 시점 앱으로 되돌려도 새 칸은 비어 있거나 기본값이라 진입·발송이 실패하지 않는다(다만 진행 중 실험의 변형 문구는 처음 문구로 나감). 대조: `SELECT count(*) FROM crm_flow_enrollments WHERE ab_sample AND experiment_group <> 'TREATMENT'`가 0.
 
+### V48 (상품 주기 조정 제안)
+
+V48은 새 표 `crm_product_cycle_proposals` 하나만 더한다. 기존 표는 바꾸지 않으므로 쓰기를 멈추지 않고 적용해도 되고, V47 시점 앱으로 되돌려도 제안 표를 읽지 않을 뿐 실패하지 않는다. 대조: `SELECT count(*) FROM crm_product_cycle_proposals WHERE status = 'APPROVED' AND approved_version IS NULL`이 0.
+
 ## 6. 되돌리기
 
 ```bash

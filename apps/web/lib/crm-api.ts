@@ -222,6 +222,10 @@ export const crm = {
   requestRecoveryConfirmation: (id: string) => call<{ entryId: string; basisRevision: number; messageStatus: string }>("POST",
     `/crm/recovery-entries/${encodeURIComponent(id)}/confirmation-requests`),
   flowState: () => call<FlowState>("GET", "/flows/CONSUMABLE_REORDER_V1"),
+  cycleProposals: (status?: string) => call<{ items: CycleProposal[] }>("GET", `/cycle-proposals${status ? `?status=${status}` : ""}`),
+  computeCycleProposal: (productId: string) => call<CycleProposalOutcome>("POST", `/products/${productId}/cycle-proposals`, {}),
+  decideCycleProposal: (id: string, decision: "APPROVE" | "REJECT", reason: string) =>
+    call<{ proposalId: string; status: string; cycleVersion: number | null }>("POST", `/cycle-proposals/${id}/decision`, { decision, reason }),
   experiments: () => call<ExperimentList>("GET", "/experiments"),
   experiment: (id: string) => call<Experiment>("GET", `/experiments/${id}`),
   startExperiment: (variantBTemplate: string, reason: string, recruitDays?: number) =>
@@ -346,3 +350,16 @@ export type ExperimentList = {
   items: { id: string; status: "RUNNING" | "DECIDED"; startedAt: string; recruitUntil: string; decisionKind: string | null; winner: string | null }[];
   templates: Record<string, string>; currentDefault: { version: number; templateKey: string };
 };
+
+/** 상품 주기 조정 제안(설계서 2부 5장 "일수 조정"). 근거 칸은 계산 때 고정한 값. */
+export type CycleProposalEvidence = {
+  calcVersion: string; basisDate: string; windowFrom: string; windowUntil: string; timeZone: string; currentVersion: number; currentDays: number;
+  historyFrom: string | null; lastCommerceSyncAt: string | null; customersWithInterval?: number; intervals?: number;
+  excludedCanceledOrRefundedLines?: number; intervalsEndingInFlowWindow?: number; targetDays?: number; proposedDays?: number;
+};
+export type CycleProposal = {
+  id: string; productId: string; productName: string; basisDate: string; calcVersion: string; baseVersion: number; currentDays: number; targetDays: number;
+  proposedDays: number; evidence: CycleProposalEvidence; status: "PROPOSED" | "APPROVED" | "REJECTED" | "STALE"; proposedAt: string;
+  decidedAt: string | null; decisionReason: string | null; approvedVersion: number | null;
+};
+export type CycleProposalOutcome = { status: string; proposalId: string | null; evidence: CycleProposalEvidence };

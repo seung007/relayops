@@ -84,6 +84,7 @@
 - 2026-10-27 S2(`feature/session-crm-api`, base S1): 세션 업무 주소(상담·고객·담당 후보·회복 진입·흐름 상태·상품·제안/과제·고객 의견·지표)와 타임라인 회복 투영. 사용자 확인 필요: 담당자 상담 열람 범위(설계서 근거 고객 vs 팀 전체 열람 동의). 검증: 백엔드 전체 527건(허용 기능 목록 기대값 갱신 뒤 해당 묶음 재실행 통과).
 - 2026-10-27 S3(`feature/ui-session-workflows`, base S2): 세션 주소를 화면에 연결(상담 작업대·고객 찾기/기본 정보·회복 진입·흐름 상태·상품·제안/과제·고객 의견·지표·위험 근거 확인/취소). 검증: Playwright 6개 직책 138개 확인 통과. 다음: S4 측정·보고(A/B, 주기 변경 승인, 기간 보고, 비회원 문의).
 - 2026-10-27 S4 문구 A/B(`feature/ab-experiments`, base S3, V47): 시작·배정·고정 문구·하루 판정·새 기본 문구 판·화면. 다음: 상품 주기 조정 제안→승인, 기간 보고, 비회원 주문 증명.
+- 2026-10-27 S4 상품 주기 조정 제안(`feature/cycle-proposals`, base A/B, V48): 90일 간격 계산·제안·마케팅 담당자 승인·새 판·화면. 사용자 확인 필요: 동기화 확인을 "오늘 시작 뒤 끝난 상거래 수집 기록"으로 본 해석.
 - 2026-10-27 옛 콘솔 API 결함(`fix/legacy-console-defects`): 개선 과제 완료 포함 목록 500 수정, 고객 가치 읽기를 대표·운영 관리자·마케팅 담당자로 좁힘(D31).
 - Python 실행: `cd apps/ai && uv sync --group dev && uv run pytest`. 모델 다시 학습: `uv run python -m app.cstype.train --out models/cstype --code-version <sha>`.
 
