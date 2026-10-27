@@ -47,8 +47,9 @@ class CustomerStateController {
     private static final ObjectMapper JSON = new ObjectMapper();
 
     @JsonInclude(JsonInclude.Include.ALWAYS)
+    /** inputKind: EVENT_SEQ(원천 사건 번호 경계, inputEventSeq) 또는 ORDER_ID(V45 이전 결과, inputWatermark가 주문 ID 참고값). */
     record Versions(String calcVersion, String settingsVersion, Integer storeCycleRevision, String inputWatermark, String stateRunId, String purpose,
-                    int revision) {}
+                    int revision, String inputKind, String inputEventSeq) {}
 
     @JsonInclude(JsonInclude.Include.ALWAYS)
     record Publication(String status, String requestedRunStatus, Instant publishedAt, String resultHash, String evidenceStatus) {}
@@ -117,7 +118,8 @@ class CustomerStateController {
         boolean inRun = read.status() != PublishedCustomerStates.Status.NOT_IN_RUN;
         Versions versions = new Versions(text(explanation, "calcVersion"), Long.toString(run.settingsVersion()),
                 explanation.hasNonNull("storeCycleRevision") ? explanation.get("storeCycleRevision").asInt() : null, Long.toString(run.inputWatermark()),
-                Long.toString(run.stateRunId()), run.purpose(), run.revision());
+                Long.toString(run.stateRunId()), run.purpose(), run.revision(), run.inputEventSeq() == null ? "ORDER_ID" : "EVENT_SEQ",
+                run.inputEventSeq() == null ? null : Long.toString(run.inputEventSeq()));
         return new StateResponse(Long.toString(customerId), read.requestedBasisDate(), run.basisDate(), inRun ? run.stage() : null,
                 inRun ? run.reasonCode() : null, inRun ? run.cycleSource() : null, run.asOfAt(),
                 explanation.hasNonNull("allowedFacts") ? explanation.get("allowedFacts") : null,

@@ -126,6 +126,9 @@ class CustomerStateApiTest {
         assertThat(body.get("basisDate").asText()).isEqualTo(today.toString());
         assertThat(body.get("versions").get("purpose").asText()).isEqualTo("SCHEDULED");
         assertThat(body.get("versions").get("revision").asInt()).isZero();
+        assertThat(body.get("versions").get("inputKind").asText()).as("새 실행은 원천 사건 번호 경계").isEqualTo("EVENT_SEQ");
+        assertThat(body.get("versions").get("inputEventSeq").asLong()).isEqualTo(db.queryForObject(
+                "SELECT input_event_seq FROM customer_state_runs WHERE id = ?", Long.class, Long.parseLong(body.get("versions").get("stateRunId").asText())));
         assertThat(body.get("publication").get("status").asText()).isEqualTo("CURRENT");
         assertThat(body.get("publication").get("requestedRunStatus").asText()).isEqualTo("SUCCEEDED");
         assertThat(body.get("publication").get("resultHash").asText()).hasSize(64);

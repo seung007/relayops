@@ -73,6 +73,17 @@ EC2 1대 (Docker Compose, deploy/compose.prod.yaml)
 
 정상 배포에도 약 13초 동안 502가 난다(ADR-050 측정). 시연 직전에는 배포하지 않는다.
 
+### 기존 DB에 V44·V45를 처음 적용할 때 (원천 사건·사건 번호 경계)
+
+V44는 지금 있는 주문·품목·결제·반품·상품 주기·흐름 설정을 회사마다 기준선 사건으로 한 번 적은 뒤 쓰기 트리거를 설치한다. 그 사이에 다른 쓰기가 들어오면 기준선에도 트리거에도 잡히지 않는 행이 생길 수 있으므로, 기존 DB에는 아래 순서로만 적용한다. 새 합성 DB 초기화 성공을 기존 DB 무중단 전환의 증거로 쓰지 않는다.
+
+1. 쓰기 경로를 모두 멈춘다: backend(가져오기·취소 작업자·하루 실행·합성 예약 포함), 직접 SQL 작업.
+2. 새 backend를 한 번 띄워 Flyway가 V44·V45를 적용하게 한 뒤 바로 멈추거나, 마이그레이션만 따로 실행한다.
+3. 대조: `SELECT count(*) FROM orders o WHERE NOT EXISTS (SELECT 1 FROM crm_source_events e WHERE e.source_type='ORDER' AND e.order_id=o.id)`가 0, 품목·결제·반품도 같은 방식으로 0, `crm_tenant_cursors.committed_input_seq`가 회사별 사건·상품 주기·흐름 설정 번호 수와 같음.
+4. 대조가 맞으면 쓰기 경로를 다시 켠다. 틀리면 쓰기를 켜지 않고 원인을 찾는다.
+
+이미 적용된 V44·V45는 고치지 않는다. 바꿀 것이 생기면 새 마이그레이션을 쓴다.
+
 ## 6. 되돌리기
 
 ```bash

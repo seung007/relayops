@@ -64,8 +64,9 @@ public class CustomerStateCorrections {
             int revision = db.queryForObject("SELECT COALESCE(max(revision), 0) + 1 FROM crm_state_corrections WHERE organization_id = ?",
                     Integer.class, organizationId);
             return db.queryForObject("""
-                    INSERT INTO crm_state_corrections(organization_id, from_date, to_date, revision, reason, requested_by) VALUES (?, ?, ?, ?, ?, ?)
-                    RETURNING id""", Long.class, organizationId, Date.valueOf(fromDate), Date.valueOf(today), revision, reason, actorUserId);
+                    INSERT INTO crm_state_corrections(organization_id, from_date, to_date, revision, reason, requested_by, input_event_seq)
+                    VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING id""", Long.class, organizationId, Date.valueOf(fromDate), Date.valueOf(today), revision, reason,
+                    actorUserId, states.committedInputSeq(organizationId));
         });
         if (id == null) return refused(Refusal.CORRECTION_RUNNING);
         return run(organizationId, id, actorUserId);
@@ -126,10 +127,12 @@ public class CustomerStateCorrections {
         String status = db.queryForObject("SELECT status FROM job_runs WHERE organization_id = ? AND id = ? FOR UPDATE", String.class, organizationId, jobRunId);
         if ("SUCCEEDED".equals(status)) return;
         int attempt = nextAttempt(organizationId, jobRunId);
-        CustomerStateService.CompanySettings company = states.settings(organizationId);
-        long watermark = db.queryForObject("SELECT COALESCE(max(id), 0) FROM orders WHERE organization_id = ?", Long.class, organizationId);
-        Instant now = Instant.now();
-        states.correctStoreCycle(organizationId, basis, revision, jobRunId);
+        CorrectionInput correction = correctionInput(organizationId, correctionId, basis);
+        CustomerStateService.StateInput input = correction.input();
+        CustomerStateService.CompanySettings company = input.company();
+        db.update("UPDATE job_runs SET input_event_seq = ?, input_watermark = ? WHERE organization_id = ? AND id = ?", input.inputEventSeq(),
+                input.orderIdWatermark(), organizationId, jobRunId);
+        states.correctStoreCycle(organizationId, basis, revision, jobRunId, input);
 
         db.update("DELETE FROM customer_stage_transitions WHERE organization_id = ? AND state_run_id IN (SELECT id FROM customer_state_runs WHERE job_run_id = ?)",
                 organizationId, jobRunId);
@@ -137,9 +140,11 @@ public class CustomerStateCorrections {
                 organizationId, jobRunId);
         db.update("DELETE FROM customer_state_runs WHERE organization_id = ? AND job_run_id = ?", organizationId, jobRunId);
         long runId = db.queryForObject("""
-                INSERT INTO customer_state_runs(organization_id, job_run_id, basis_date, purpose, revision, correction_id, settings_version_id, input_watermark, as_of_at)
-                VALUES (?, ?, ?, 'CORRECTION', ?, ?, ?, ?, ?) RETURNING id""", Long.class, organizationId, jobRunId, Date.valueOf(basis), revision,
-                correctionId, company.settings().version(), watermark, Timestamp.from(now));
+                INSERT INTO customer_state_runs(organization_id, job_run_id, basis_date, purpose, revision, correction_id, settings_version_id, input_watermark, as_of_at,
+                    input_event_seq, settings_snapshot, customer_id_watermark)
+                VALUES (?, ?, ?, 'CORRECTION', ?, ?, ?, ?, ?, ?, ?::jsonb, (SELECT COALESCE(max(id), 0) FROM customers WHERE organization_id = ?)) RETURNING id""",
+                Long.class, organizationId, jobRunId, Date.valueOf(basis), revision, correctionId, company.settings().version(), input.orderIdWatermark(),
+                Timestamp.from(input.asOf()), input.inputEventSeq(), correction.snapshot(), organizationId);
 
         Long previousRun = db.queryForList("SELECT state_run_id FROM crm_state_active_runs WHERE organization_id = ? AND basis_date = ?", Long.class,
                 organizationId, Date.valueOf(basis.minusDays(1))).stream().findFirst().orElse(null);
@@ -151,7 +156,7 @@ public class CustomerStateCorrections {
         StringBuilder hashInput = new StringBuilder();
         List<Long> customers = db.queryForList("SELECT id FROM customers WHERE organization_id = ? ORDER BY id", Long.class, organizationId);
         for (Long customer : customers) {
-            CustomerStateService.State state = states.state(organizationId, customer, basis);
+            CustomerStateService.State state = states.state(organizationId, customer, basis, input);
             LifecycleModel.Result result = state.result();
             String stage = state.contactOnly() || result.stage() == null ? null : result.stage().name();
             String reason = state.contactOnly() ? "CONTACT_NOT_IDENTIFIED" : result.reasonCode();
@@ -182,11 +187,46 @@ public class CustomerStateCorrections {
                 INSERT INTO job_attempts(organization_id, job_run_id, attempt_no, started_by, ended_at, result) VALUES (?, ?, ?, ?, now(), 'SUCCEEDED')""",
                 organizationId, jobRunId, attempt, actor(actorUserId));
         db.update("UPDATE job_runs SET status = 'SUCCEEDED', processed_count = ?, input_watermark = ?, finished_at = now() WHERE organization_id = ? AND id = ?",
-                customers.size(), watermark, organizationId, jobRunId);
+                customers.size(), input.orderIdWatermark(), organizationId, jobRunId);
         db.update("""
                 INSERT INTO audit_events(organization_id, aggregate_type, aggregate_id, event_type, actor_type, actor_id, reason)
                 VALUES (?, 'STATE_CORRECTION', ?, 'STATE_CORRECTION_DATE_PUBLISHED', ?, ?, ?)""", organizationId, correctionId,
                 actorUserId == 0 ? "SYSTEM" : "USER", actor(actorUserId), basis + " revision " + revision);
+    }
+
+    record CorrectionInput(CustomerStateService.StateInput input, String snapshot) {}
+
+    /**
+     * 정정 입력(부록 B-2, B-8 "상태 계산·상점 주기·복귀·정정의 사건 경계"): 사건 경계는 묶음을 만들 때 고정한 번호(V45 이전 묶음은 없음 → 지금 원장).
+     * 그날의 원래 활성 결과가 있으면 그 기준 시각·설정 복사본을 재사용하고, 없으면 기준일 다음 날 0시와 지금 설정을 쓰며 그 사실을 복사본에 남긴다.
+     */
+    private CorrectionInput correctionInput(long organizationId, long correctionId, LocalDate basis) {
+        Long batchSeq = db.queryForObject("SELECT input_event_seq FROM crm_state_corrections WHERE organization_id = ? AND id = ?", Long.class,
+                organizationId, correctionId);
+        Map<String, Object> original = db.queryForList("""
+                SELECT r.as_of_at, r.settings_snapshot::text AS snapshot FROM crm_state_active_runs a
+                JOIN customer_state_runs r ON r.organization_id = a.organization_id AND r.id = a.state_run_id
+                WHERE a.organization_id = ? AND a.basis_date = ?""", organizationId, Date.valueOf(basis)).stream().findFirst().orElse(null);
+        CustomerStateService.CompanySettings current = states.settings(organizationId);
+        String asOfFrom = original == null ? "ORIGINAL_RUN_MISSING" : "ORIGINAL_RUN";
+        String settingsFrom = original != null && original.get("snapshot") != null ? "ORIGINAL_SNAPSHOT"
+                : original == null ? "ORIGINAL_RUN_MISSING" : "SETTINGS_NOT_SNAPSHOTTED";
+        CustomerStateService.CompanySettings company = "ORIGINAL_SNAPSHOT".equals(settingsFrom)
+                ? CustomerStateService.fromSnapshot((String) original.get("snapshot")) : current;
+        Instant asOf = original != null ? ((Timestamp) original.get("as_of_at")).toInstant()
+                : basis.plusDays(1).atStartOfDay(company.zone()).toInstant();
+        CustomerStateService.StateInput input = new CustomerStateService.StateInput(asOf, batchSeq, states.maxOrderId(organizationId), company);
+        String snapshot;
+        try {
+            var node = (com.fasterxml.jackson.databind.node.ObjectNode) new com.fasterxml.jackson.databind.ObjectMapper()
+                    .readTree(CustomerStateService.settingsSnapshot(company));
+            node.put("asOfFrom", asOfFrom);
+            node.put("settingsFrom", settingsFrom);
+            snapshot = node.toString();
+        } catch (com.fasterxml.jackson.core.JsonProcessingException e) {
+            throw new IllegalStateException(e);
+        }
+        return new CorrectionInput(input, snapshot);
     }
 
     private int nextAttempt(long organizationId, long jobRunId) {

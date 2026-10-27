@@ -24,7 +24,7 @@ public class PublishedCustomerStates {
     public enum Evidence { STORED, NOT_RETAINED }
 
     public record Published(long stateRunId, LocalDate basisDate, String purpose, int revision, Instant asOfAt, Instant publishedAt,
-                            long settingsVersion, long inputWatermark, String resultHash, boolean inRun, String stage, String reasonCode,
+                            long settingsVersion, long inputWatermark, Long inputEventSeq, String resultHash, boolean inRun, String stage, String reasonCode,
                             String cycleSource, String explanation) {}
 
     /** requestedRunStatus: 요청 기준일의 정기(SCHEDULED·revision 0) 실행 상태. 행이 없으면 NOT_STARTED. */
@@ -49,7 +49,7 @@ public class PublishedCustomerStates {
     public Read read(long organizationId, long customerId, LocalDate basis) {
         return readOnly.execute(tx -> {
             Published published = db.query("""
-                    SELECT r.id, r.basis_date, r.purpose, r.revision, r.as_of_at, r.published_at, r.settings_version_id, r.input_watermark, r.result_hash,
+                    SELECT r.id, r.basis_date, r.purpose, r.revision, r.as_of_at, r.published_at, r.settings_version_id, r.input_watermark, r.input_event_seq, r.result_hash,
                            v.customer_id IS NOT NULL AS in_run, v.stage, v.reason_code, v.cycle_source, v.explanation::text AS explanation
                     FROM crm_state_active_runs a
                     JOIN customer_state_runs r ON r.organization_id = a.organization_id AND r.id = a.state_run_id
@@ -58,7 +58,7 @@ public class PublishedCustomerStates {
                     ORDER BY a.basis_date DESC LIMIT 1""", (rs, n) -> new Published(rs.getLong("id"), rs.getObject("basis_date", LocalDate.class),
                     rs.getString("purpose"), rs.getInt("revision"), rs.getTimestamp("as_of_at").toInstant(),
                     rs.getTimestamp("published_at") == null ? null : rs.getTimestamp("published_at").toInstant(), rs.getLong("settings_version_id"),
-                    rs.getLong("input_watermark"), rs.getString("result_hash"), rs.getBoolean("in_run"), rs.getString("stage"),
+                    rs.getLong("input_watermark"), (Long) rs.getObject("input_event_seq", Long.class), rs.getString("result_hash"), rs.getBoolean("in_run"), rs.getString("stage"),
                     rs.getString("reason_code"), rs.getString("cycle_source"), rs.getString("explanation")),
                     customerId, organizationId, Date.valueOf(basis)).stream().findFirst().orElse(null);
             String requestedRun = db.queryForList("""

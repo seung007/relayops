@@ -7,10 +7,9 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 
 import java.sql.Date;
-import java.sql.Timestamp;
-import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 
 /**
@@ -38,7 +37,13 @@ public class CustomerStateDailyRun implements DailyCustomerRuns.Job {
 
     @Override
     public List<Long> candidates(long organizationId, LocalDate basis, long after, int limit) {
-        return db.queryForList("SELECT id FROM customers WHERE organization_id = ? AND id > ? ORDER BY id LIMIT ?", Long.class, organizationId, after, limit);
+        // 대상 고객은 상태 실행 행이 처음 시작할 때의 고객 ID 상한 이하(실행 중 생긴 고객은 이 결과에 넣지 않음, 조회는 NOT_IN_RUN)
+        return db.queryForList("""
+                SELECT id FROM customers WHERE organization_id = ? AND id > ?
+                  AND id <= COALESCE((SELECT r.customer_id_watermark FROM customer_state_runs r JOIN job_runs j ON j.id = r.job_run_id
+                                      WHERE r.organization_id = ? AND j.job_key = ? AND j.basis_date = ? AND j.purpose = 'SCHEDULED' AND j.revision = 0),
+                                     9223372036854775807)
+                ORDER BY id LIMIT ?""", Long.class, organizationId, after, organizationId, KEY, Date.valueOf(basis), limit);
     }
 
     @Override
@@ -48,18 +53,24 @@ public class CustomerStateDailyRun implements DailyCustomerRuns.Job {
 
     @Override
     public void begin(long organizationId, long jobRunId, LocalDate basis) {
+        // 기준 시각·사건 경계·주문 ID 참고값은 하루 실행 행이 소유(처음 만들 때 고정). 처음 시작할 때 그 값과 그때 설정·고객 ID 상한을 복사하고,
+        // 재개(같은 행)에서는 ON CONFLICT로 처음 값을 그대로 둔다(부록 B-8 "상태 계산·상점 주기·복귀·정정의 사건 경계").
         CustomerStateService.CompanySettings company = states.settings(organizationId);
-        long watermark = db.queryForObject("SELECT COALESCE(max(id), 0) FROM orders WHERE organization_id = ?", Long.class, organizationId);
+        Map<String, Object> job = db.queryForMap("SELECT as_of_at, input_watermark, input_event_seq FROM job_runs WHERE organization_id = ? AND id = ?",
+                organizationId, jobRunId);
         db.update("""
-                INSERT INTO customer_state_runs(organization_id, job_run_id, basis_date, purpose, revision, settings_version_id, input_watermark, as_of_at)
-                VALUES (?, ?, ?, 'SCHEDULED', 0, ?, ?, ?) ON CONFLICT (job_run_id) DO NOTHING""",
-                organizationId, jobRunId, Date.valueOf(basis), company.settings().version(), watermark, Timestamp.from(Instant.now()));
+                INSERT INTO customer_state_runs(organization_id, job_run_id, basis_date, purpose, revision, settings_version_id, input_watermark, as_of_at,
+                    input_event_seq, settings_snapshot, customer_id_watermark)
+                VALUES (?, ?, ?, 'SCHEDULED', 0, ?, ?, ?, ?, ?::jsonb, (SELECT COALESCE(max(id), 0) FROM customers WHERE organization_id = ?))
+                ON CONFLICT (job_run_id) DO NOTHING""",
+                organizationId, jobRunId, Date.valueOf(basis), company.settings().version(), job.get("input_watermark"), job.get("as_of_at"),
+                job.get("input_event_seq"), CustomerStateService.settingsSnapshot(company), organizationId);
     }
 
     @Override
     public void evaluateInRun(long organizationId, long customerId, long actorUserId, long jobRunId, LocalDate basis) {
         long runId = stateRun(organizationId, jobRunId);
-        CustomerStateService.State state = states.state(organizationId, customerId, basis);
+        CustomerStateService.State state = states.state(organizationId, customerId, basis, states.runInput(organizationId, runId));
         LifecycleModel.Result result = state.result();
         String stage = state.contactOnly() || result.stage() == null ? null : result.stage().name();
         String reason = state.contactOnly() ? "CONTACT_NOT_IDENTIFIED" : result.reasonCode();

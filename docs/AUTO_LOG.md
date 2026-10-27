@@ -120,3 +120,4 @@
 - 2026-10-27T01:45:00.131Z · changed · `apps/backend/src/test/java/com/relayops/crm/flow/ConsumableFlowServiceTest.java`
 - 2026-10-27T02:29:03.920Z · changed · `apps/backend/src/main/resources/db/migration/V44__crm_source_events.sql`
 - 2026-10-27T02:34:00.618Z · changed · `apps/backend/src/test/java/com/relayops/crm/flow/SourceEventInputTest.java`
+- 2026-10-27T04:50:17.817Z · changed · `apps/backend/src/test/java/com/relayops/security/StateEventBoundaryTest.java`
