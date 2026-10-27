@@ -1,6 +1,7 @@
 # RelayOps 데모 환경 배포 구성 (서버 1대 + Docker Compose).
-# 서버에서: docker compose -f compose.prod.yaml --env-file .env up -d
-# 이미지는 CD가 GHCR에 올린 것을 쓰고, 로컬 검증 때만 build 항목으로 직접 만든다.
+# 서버에서 deploy.sh가 릴리스 기록(release.json)의 이미지 digest를 .env의 *_IMAGE에 넣고 올린다. 태그·latest로 받지 않는다.
+# 로컬에서 직접 빌드해 보려면 compose.synthetic.yaml(합성 환경 재현)을 쓴다.
+# 네트워크: edge(입구↔화면), app(화면↔Java↔Python, 바깥 연결 없음), data(Java↔DB, 바깥 연결 없음). Python은 DB 네트워크에 없다.
 name: relayops
 
 services:
@@ -13,6 +14,7 @@ services:
       POSTGRES_PASSWORD: ${RELAYOPS_DB_PASSWORD:?RELAYOPS_DB_PASSWORD 필요}
     volumes:
       - pgdata:/var/lib/postgresql/data
+    networks: [data]
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U relayops -d relayops"]
       interval: 5s
@@ -20,8 +22,7 @@ services:
       retries: 20
 
   ai:
-    image: ghcr.io/${GHCR_OWNER:-seung007}/relayops-ai:${TAG:-latest}
-    build: ../apps/ai
+    image: ${AI_IMAGE:?AI_IMAGE 필요(릴리스 기록의 digest 주소)}
     restart: unless-stopped
     environment:
       AI_PROVIDER: ${AI_PROVIDER:-local}   # 비공개 데모는 Local Baseline(ADR-050). gemini로 바꾸면 GEMINI_API_KEY 필요
@@ -29,8 +30,11 @@ services:
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
       GEMINI_MODEL: ${GEMINI_MODEL:-gemini-3.7-flash}
       RELAYOPS_POLICY_INDEX_PATH: /data/policy-index.db
+      # Java만 부를 수 있는 서비스 토큰(값은 .env에서만, 저장소·이미지·로그에 넣지 않음)
+      RELAYOPS_AI_INTERNAL_CREDENTIALS: ${RELAYOPS_AI_SERVICE_TOKEN:?RELAYOPS_AI_SERVICE_TOKEN 필요}=*
     volumes:
       - aidata:/data
+    networks: [app]
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health', timeout=3)"]
       interval: 10s
@@ -38,13 +42,14 @@ services:
       retries: 10
 
   backend:
-    image: ghcr.io/${GHCR_OWNER:-seung007}/relayops-backend:${TAG:-latest}
-    build: ../apps/backend
+    image: ${BACKEND_IMAGE:?BACKEND_IMAGE 필요(릴리스 기록의 digest 주소)}
     restart: unless-stopped
     depends_on:
       postgres:
         condition: service_healthy
     environment:
+      # 실행 설정을 배포마다 명시한다. 지금 화면(직원 로그인·CRM)은 f0,crm에서만 동작한다. 기본 설정(머리글 신원)은 공개 인증으로 쓰지 않는다.
+      SPRING_PROFILES_ACTIVE: "${RELAYOPS_PROFILES:?RELAYOPS_PROFILES 필요(예 f0,crm)}"
       RELAYOPS_DB_URL: jdbc:postgresql://postgres:5432/relayops
       RELAYOPS_DB_USERNAME: relayops
       RELAYOPS_DB_PASSWORD: ${RELAYOPS_DB_PASSWORD:?RELAYOPS_DB_PASSWORD 필요}
@@ -52,6 +57,12 @@ services:
       RELAYOPS_AI_BASE_URL: http://ai:8000
       # 원천 이메일·전화·이름 해시 키(설계 v6 D4). 데모 서버는 필수, 바꾸면 이전 해시와 맞지 않는다
       RELAYOPS_IDENTITY_HASH_KEY: ${RELAYOPS_IDENTITY_HASH_KEY:?RELAYOPS_IDENTITY_HASH_KEY 필요}
+      RELAYOPS_AI_SERVICE_TOKEN: ${RELAYOPS_AI_SERVICE_TOKEN:?RELAYOPS_AI_SERVICE_TOKEN 필요}
+      RELAYOPS_AUTH_KEY_HASH_SECRET: ${RELAYOPS_AUTH_KEY_HASH_SECRET:?RELAYOPS_AUTH_KEY_HASH_SECRET 필요}
+      RELAYOPS_VISITOR_CODE_SECRET: ${RELAYOPS_VISITOR_CODE_SECRET:?RELAYOPS_VISITOR_CODE_SECRET 필요}
+      # 입구(Caddy, edge 172.31)·화면 서버(app 172.30)가 있는 묶음 내부 대역만 X-Forwarded-For를 믿는다(로그인 실패 제한을 실제 접속자별로).
+      RELAYOPS_AUTH_TRUSTED_PROXIES: 172.30.0.0/16,172.31.0.0/16
+    networks: [app, data]
     healthcheck:
       test: ["CMD-SHELL", "curl -fsS http://localhost:8080/actuator/health/readiness || exit 1"]
       interval: 10s
@@ -60,17 +71,14 @@ services:
       retries: 12
 
   web:
-    image: ghcr.io/${GHCR_OWNER:-seung007}/relayops-web:${TAG:-latest}
-    build:
-      context: ../apps/web
-      args:
-        RELAYOPS_BACKEND_URL: http://backend:8080
+    image: ${WEB_IMAGE:?WEB_IMAGE 필요(릴리스 기록의 digest 주소)}
     restart: unless-stopped
     depends_on:
       backend:
         condition: service_healthy
     environment:
       RELAYOPS_BACKEND_URL: http://backend:8080
+    networks: [edge, app]
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://localhost:3000/').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
       interval: 10s
@@ -79,11 +87,7 @@ services:
 
   # 고객 화면 앱. 콘솔 앱(web)과 따로 띄운다(ADR-055). Java의 /api/customer/…만 전달한다
   customer:
-    image: ghcr.io/${GHCR_OWNER:-seung007}/relayops-customer:${TAG:-latest}
-    build:
-      context: ../apps/customer
-      args:
-        RELAYOPS_BACKEND_URL: http://backend:8080
+    image: ${CUSTOMER_IMAGE:?CUSTOMER_IMAGE 필요(릴리스 기록의 digest 주소)}
     restart: unless-stopped
     depends_on:
       backend:
@@ -91,6 +95,7 @@ services:
     environment:
       RELAYOPS_BACKEND_URL: http://backend:8080
       DEMO_CUSTOMER_IDS: ${DEMO_CUSTOMER_IDS:-1}
+    networks: [edge, app]
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://localhost:3001/').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
       interval: 10s
@@ -117,6 +122,20 @@ services:
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddydata:/data
+    networks: [edge]
+
+networks:
+  edge:
+    ipam:
+      config:
+        - subnet: 172.31.0.0/16
+  app:
+    internal: true
+    ipam:
+      config:
+        - subnet: 172.30.0.0/16
+  data:
+    internal: true
 
 volumes:
   pgdata:

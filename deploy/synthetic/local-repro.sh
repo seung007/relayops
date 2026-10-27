@@ -1,0 +1,109 @@
+#!/bin/bash
+# 합성 환경 로컬 재현과 점검(검토 보완 v2 S5). 이미지는 이 컴퓨터에서만 만들고 어디에도 올리지 않는다. 합성 회사만, 실제 발송·결제·유료 LLM 없음.
+#   deploy/synthetic/local-repro.sh up      # jar 빌드 → 이미지 빌드 → 기동 → 점검
+#   deploy/synthetic/local-repro.sh check   # 떠 있는 묶음 점검만
+#   deploy/synthetic/local-repro.sh down    # 이 묶음의 컨테이너·볼륨만 지움(다른 DB·볼륨은 건드리지 않음)
+# 비밀값은 deploy/synthetic/.env에 무작위로 한 번 만들고(저장소에 올리지 않음) 화면·로그에 찍지 않는다.
+set -euo pipefail
+HERE="$(cd "$(dirname "$0")" && pwd)"
+ROOT="$(cd "$HERE/../.." && pwd)"
+ENV="$HERE/.env"
+DC="docker compose -f $ROOT/deploy/compose.synthetic.yaml --env-file $ENV"
+STAFF=http://127.0.0.1:18880
+CUSTOMER=http://127.0.0.1:18881
+PASSWORD='f0-synthetic-Passw0rd!'   # 합성 시드 직원 공통 초기 비밀번호(검증 전용, application-f0.yml)
+pass=0; fail=0
+ok() { echo "OK  $*"; pass=$((pass + 1)); }
+ng() { echo "NG  $*"; fail=$((fail + 1)); }
+expect() { if [ "$1" = "$2" ]; then ok "$3 ($1)"; else ng "$3 (기대 $2, 실제 $1)"; fi; }
+
+secrets() {
+  [ -f "$ENV" ] && return
+  umask 077
+  { echo "RELAYOPS_DB_PASSWORD=$(openssl rand -hex 16)"; echo "RELAYOPS_AI_SERVICE_TOKEN=$(openssl rand -hex 24)";
+    echo "RELAYOPS_VISITOR_CODE_SECRET=$(openssl rand -hex 32)"; echo "RELAYOPS_AUTH_KEY_HASH_SECRET=$(openssl rand -hex 32)"; } > "$ENV"
+}
+
+up() {
+  secrets
+  (cd "$ROOT/apps/backend" && ./gradlew bootJar --no-daemon -q)
+  $DC up -d --build postgres ai backend
+  wait_for backend
+  # 방문자 화면이 쓸 회사 번호는 DB가 정한 값을 읽어 고객 화면 빌드 인자로 넣는다.
+  org=$($DC exec -T postgres psql -U relayops -d relayops -Atc "SELECT id FROM organizations WHERE name = 'F0 시험 회사 A'")
+  grep -q '^VISITOR_ORGANIZATION_ID=' "$ENV" && sed -i "s/^VISITOR_ORGANIZATION_ID=.*/VISITOR_ORGANIZATION_ID=$org/" "$ENV" || echo "VISITOR_ORGANIZATION_ID=$org" >> "$ENV"
+  $DC up -d --build web customer caddy
+  for _ in $(seq 1 60); do [ "$(curl -s -o /dev/null -w '%{http_code}' $STAFF/login)" = 200 ] && break; sleep 2; done
+  check
+}
+
+wait_for() {
+  for _ in $(seq 1 90); do
+    st=$(docker inspect -f '{{.State.Health.Status}}' "$($DC ps -q "$1")" 2>/dev/null || echo missing)
+    [ "$st" = healthy ] && return 0; [ "$st" = unhealthy ] && { $DC logs --tail 80 "$1"; return 1; }; sleep 2
+  done
+  return 1
+}
+
+check() {
+  J=$(mktemp -d)
+  expect "$(curl -s -o /dev/null -w '%{http_code}' $STAFF/login)" 200 "직원 입구 로그인 화면"
+  expect "$(curl -s -o /dev/null -w '%{http_code}' $CUSTOMER/visitor)" 200 "고객 입구 방문자 화면"
+  expect "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:18880/backend/console/me)" 401 "로그인 전 본인 정보 401"
+  # 직원 로그인 → 회사 → 허용 기능(헤더 신원 없이 세션만)
+  c=$J/owner; curl -s -c $c -b $c $STAFF/backend/console/auth/csrf -o $J/csrf.json
+  t=$(python3 -c "import json;print(json.load(open('$J/csrf.json'))['token'])")
+  expect "$(curl -s -o /dev/null -w '%{http_code}' -c $c -b $c -H 'Content-Type: application/json' -H "X-CSRF-TOKEN: $t" \
+    -d "{\"email\":\"f0-owner@f0.relayops.test\",\"password\":\"$PASSWORD\"}" $STAFF/backend/console/auth/login)" 200 "대표 로그인"
+  curl -s -c $c -b $c $STAFF/backend/console/me -o $J/me.json
+  python3 - "$J/me.json" <<'PY' && ok "본인 정보에 회사와 CRM 허용 기능" || ng "본인 정보에 회사와 CRM 허용 기능"
+import json, sys
+me = json.load(open(sys.argv[1]))
+assert me["organization"]["name"] == "F0 시험 회사 A", me
+assert {"CUSTOMER_STATE_READ", "AB_EXPERIMENT_READ", "FLOW_PERIOD_REPORT_READ"} <= set(me["capabilities"]), me["capabilities"]
+PY
+  expect "$(curl -s -o /dev/null -w '%{http_code}' -b $c -H 'X-Organization-Id: 999' -H 'X-Actor-Id: 1' $STAFF/backend/console/crm/kpis)" 200 "옛 신원 머리글을 무시하고 세션 회사로 응답"
+  # Python: 모델 묶음 적재, 서비스 토큰 없이는 거절, DB·바깥 연결 없음
+  $DC exec -T ai python -c "import json,urllib.request;print(json.dumps(json.load(urllib.request.urlopen('http://localhost:8000/health'))))" > $J/ai.json
+  python3 - "$J/ai.json" "$ROOT/apps/ai/models/cstype/ACTIVE" <<'PY' && ok "Python 모델 묶음이 해시 검사를 통과해 실림" || ng "Python 모델 묶음 적재"
+import json, sys
+h = json.load(open(sys.argv[1]))["cstypeModel"]
+assert h["loaded"] and h["version"] == open(sys.argv[2]).read().strip() and h["problem"] is None, h
+PY
+  code=$($DC exec -T backend sh -c "curl -s -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' -d '{}' http://ai:8000/ai/policy-search" || true)
+  expect "$code" 401 "Python 내부 주소는 서비스 토큰 없으면 거절"
+  $DC exec -T ai python -c "import socket;socket.create_connection(('postgres',5432),2)" >/dev/null 2>&1 && ng "Python이 DB에 닿음" || ok "Python에서 DB 이름·포트에 닿지 않음"
+  $DC exec -T ai python -c "import socket;socket.create_connection(('1.1.1.1',443),3)" >/dev/null 2>&1 && ng "Python 바깥 연결" || ok "Python 바깥 연결 없음(내부 네트워크)"
+  # 정책 색인(관리자): 합성 정책 하나를 넣고 Python으로 새 판을 만든다
+  $DC exec -T postgres psql -U relayops -d relayops -Atc "WITH d AS (INSERT INTO policy_documents(organization_id, title) SELECT id, '합성 반품 정책' FROM organizations WHERE name = 'F0 시험 회사 A' AND NOT EXISTS (SELECT 1 FROM policy_documents WHERE title = '합성 반품 정책') RETURNING id, organization_id) INSERT INTO policy_versions(organization_id, policy_id, version, status, effective_from, body) SELECT organization_id, id, 1, 'APPROVED', now() - interval '1 day', '수령 후 7일 안에 반품을 신청할 수 있습니다.' FROM d" >/dev/null
+  a=$J/admin; curl -s -c $a -b $a $STAFF/backend/console/auth/csrf -o $J/csrf2.json; t2=$(python3 -c "import json;print(json.load(open('$J/csrf2.json'))['token'])")
+  curl -s -o /dev/null -c $a -b $a -H 'Content-Type: application/json' -H "X-CSRF-TOKEN: $t2" -d "{\"email\":\"f0-admin@f0.relayops.test\",\"password\":\"$PASSWORD\"}" $STAFF/backend/console/auth/login
+  t2=$(curl -s -c $a -b $a $STAFF/backend/console/auth/csrf | python3 -c "import json,sys;print(json.load(sys.stdin)['token'])")
+  r=$(curl -s -c $a -b $a -X POST -H 'Content-Type: application/json' -H "X-CSRF-TOKEN: $t2" -d '{}' $STAFF/backend/console/crm/policy-index/rebuild | python3 -c "import json,sys;print(json.load(sys.stdin).get('result'))")
+  expect "$r" ACTIVATED "관리자 정책 색인 새 판(Java → Python, 서비스 토큰)"
+  # 방문자: 고객 입구로 문의 시작(머리글 토큰), 쿠키 없음
+  org=$(grep '^VISITOR_ORGANIZATION_ID=' "$ENV" | cut -d= -f2)
+  expect "$(curl -s -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' -d "{\"organizationId\":\"$org\",\"subject\":\"합성 문의\",\"message\":\"배송 문의\"}" $CUSTOMER/backend/customer/visitor-conversations)" 201 "고객 입구 방문자 문의 시작"
+  # 로그인 실패 제한은 실제 접속자별: 호스트에서 위조 X-Forwarded-For로 5번 틀린 뒤, 입구 컨테이너 안(다른 주소)의 정상 로그인은 막히지 않는다
+  for i in 1 2 3 4 5 6; do
+    x=$J/bad$i; curl -s -c $x -b $x $STAFF/backend/console/auth/csrf -o $J/c$i.json; tk=$(python3 -c "import json;print(json.load(open('$J/c$i.json'))['token'])")
+    last=$(curl -s -o /dev/null -w '%{http_code}' -c $x -b $x -H 'Content-Type: application/json' -H "X-CSRF-TOKEN: $tk" -H "X-Forwarded-For: 203.0.113.$i" \
+      -d "{\"email\":\"nobody$i@f0.relayops.test\",\"password\":\"wrong\"}" $STAFF/backend/console/auth/login)
+  done
+  expect "$last" 429 "같은 접속자는 위조 머리글을 바꿔도 6번째에 제한"
+  other=$($DC exec -T caddy sh -c "cd /tmp && rm -f k && wget -q -O c.json --save-cookies k --keep-session-cookies http://127.0.0.1:18880/backend/console/auth/csrf && \
+    tk=\$(sed 's/.*\"token\":\"\\([^\"]*\\)\".*/\\1/' c.json) && wget -q -S -O /dev/null --load-cookies k --save-cookies k --keep-session-cookies \
+    --header 'Content-Type: application/json' --header \"X-CSRF-TOKEN: \$tk\" --post-data '{\"email\":\"f0-agent@f0.relayops.test\",\"password\":\"$PASSWORD\"}' \
+    http://127.0.0.1:18880/backend/console/auth/login 2>&1 | grep -m1 'HTTP/' | awk '{print \$2}'" || true)
+  expect "$other" 200 "다른 접속자의 정상 로그인은 막히지 않음"
+  rm -rf "$J"
+  echo "checks=$((pass + fail)) fail=$fail"
+  [ "$fail" = 0 ]
+}
+
+case "${1:-up}" in
+  up) up ;;
+  check) check ;;
+  down) $DC down -v ;;
+  *) echo "사용법: $0 up|check|down" >&2; exit 2 ;;
+esac

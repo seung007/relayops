@@ -42,10 +42,13 @@ public class AuthController {
     private final CsrfTokenRepository csrfTokens;
     private final List<OpenedRoute> openedRoutes;
     private final String dummyHash;
+    private final ClientAddress clientAddress;
 
     public AuthController(StaffDirectory directory, StaffSessions sessions, AuthRecorder recorder,
-                          PasswordEncoder passwords, CsrfTokenRepository csrfTokens, ObjectProvider<OpenedRoute> openedRoutes) {
+                          PasswordEncoder passwords, CsrfTokenRepository csrfTokens, ObjectProvider<OpenedRoute> openedRoutes,
+                          ClientAddress clientAddress) {
         this.directory = directory;
+        this.clientAddress = clientAddress;
         this.sessions = sessions;
         this.recorder = recorder;
         this.passwords = passwords;
@@ -82,7 +85,7 @@ public class AuthController {
         String email = text(body, "email").map(value -> value.trim().toLowerCase(Locale.ROOT)).orElse("");
         String password = text(body, "password").orElse("");
         String accountKey = recorder.accountKey(email);
-        String ipKey = recorder.ipKey(request.getRemoteAddr());
+        String ipKey = recorder.ipKey(clientAddress.resolve(request));
 
         // 실패 제한: 비밀번호 확인 전에 계정·IP 자리를 예약하고, 확인 뒤 예약 행만 결과로 확정한다(F0 인수 보강, 설계서 부록 B-4).
         AuthRecorder.Gate gate = recorder.reserve(accountKey, ipKey);

@@ -5,11 +5,17 @@
 ## 1. 구성
 
 ```text
-GitHub push(main)
-  └─ CI (.github/workflows/ci.yml): Java 테스트·jar │ Python 테스트 │ web·customer 타입 검사·빌드 │ Node 참조 회귀·docs:check
-       └─ 성공 시 Deploy (.github/workflows/deploy.yml)
-            ├─ 이미지 4개(ai·backend·web·customer) 빌드 → GHCR (태그: 커밋 SHA 7자리, latest)
-            └─ SSH → 서버 ~/relayops/deploy.sh <TAG> → 상태 확인 → 실패 시 직전 TAG로 되돌림
+PR·push
+  └─ CI (.github/workflows/ci.yml): Java 테스트·jar │ Python 테스트 │ web·customer 타입 검사·빌드 │ Node 참조 회귀·docs:check │ 배포 구성 검사
+     (CI는 배포하지 않는다. main에 들어가도 서버는 바뀌지 않는다)
+
+사람이 Actions → Release → Run workflow (커밋 SHA 40자리, deploy 여부)
+  ├─ 그 커밋의 CI 결과가 모두 성공인지 확인
+  ├─ 이미지 4개(ai·backend·web·customer) → GHCR (태그: 커밋 SHA 40자리만, latest 없음) → 실제 digest
+  ├─ release.json: 코드 SHA·이미지 digest·모델 판·해시·DB 스키마 판 (작업 산출물 release-<SHA>)
+  └─ deploy=true일 때만: production 환경 승인 → SSH → 서버 ~/relayops/deploy.sh releases/<SHA>.json
+       → digest로 받기 → (스키마가 오르면) 직전 백업·읽어 보기 → 교체 → 상태 확인
+       → 실패: 스키마 그대로 + 이전 성공 기록 있음이면 되돌림, 아니면 Java를 멈추고 복구 절차
 
 EC2 1대 (Docker Compose, deploy/compose.prod.yaml)
   인터넷 → Caddy :443 (자동 HTTPS·기본 인증) → web:3000 → backend:8080 → postgres:5432
@@ -17,7 +23,7 @@ EC2 1대 (Docker Compose, deploy/compose.prod.yaml)
                                                           └→ ai:8000 (Local Baseline)
 ```
 
-외부에 열리는 포트는 Caddy의 80·443과 고객 화면 앱용 8081뿐이다. backend·ai·PostgreSQL은 Compose 내부 네트워크에서만 접근한다.
+외부에 열리는 포트는 Caddy의 80·443과 고객 화면 앱용 8081뿐이다. 네트워크는 셋으로 나눈다: edge(Caddy·두 화면), app(두 화면·Java·Python, 바깥 연결 없음, 172.30.0.0/16), data(Java·PostgreSQL, 바깥 연결 없음). Python은 data 네트워크에 없고 DB 자격증명도 없다. 한 장 구조와 선택 필요 항목은 설계서 6부 3장.
 
 ## 2. 서버 만들기 (AWS 콘솔, 한 번)
 
@@ -31,17 +37,20 @@ EC2 1대 (Docker Compose, deploy/compose.prod.yaml)
 
 요금·무료 사용 조건은 계정과 시점에 따라 다르므로 AWS 콘솔에서 확인한다. SSH 22번을 "내 IP"로만 열면 GitHub Actions가 접속하지 못한다. 키 인증만 허용되는 기본 설정을 유지하고 22번은 전체에 연다.
 
-서버에 직접 접속할 필요는 없다. 첫 배포 때 CD가 Docker가 없는 것을 보고 `deploy/server-setup.sh`(Docker·Compose 설치, 스왑, 배포 폴더)를 실행하고, `.env`가 없으면 `deploy/bootstrap-env.sh`로 만든다.
+처음 한 번 서버에서 `deploy/server-setup.sh`(Docker·Compose 설치, 스왑, 배포 폴더)와 `deploy/bootstrap-env.sh`(`.env` 생성)를 직접 실행한다. 릴리스 작업은 서버를 준비하지 않는다(배포 대상이 정해지지 않은 상태에서 자동으로 서버를 바꾸지 않음).
 
 ## 3. 서버 비밀값 (`~/relayops/.env`)
 
-첫 배포 때 자동으로 만들어지고 이후 배포는 건드리지 않는다. 저장소에는 `deploy/.env.example`만 있다.
+`deploy/bootstrap-env.sh`가 처음 만들고, 이미 있으면 빠진 비밀값만 더한다. 저장소에는 `deploy/.env.example`만 있다. 실행 설정 `RELAYOPS_PROFILES`는 일부러 만들지 않는다(운영자가 정해 적기 전에는 compose가 시작하지 않음).
 
 | 값 | 만드는 방법 |
 |---|---|
 | `RELAYOPS_DB_PASSWORD` | 서버에서 임의 생성(48자리 16진수). 밖으로 나가지 않는다 |
 | `BASIC_AUTH_HASH` | 저장소 비밀값 `DEMO_PASSWORD`를 SSH 표준 입력으로 받아 Caddy가 해시. 원문은 서버에 저장하지 않는다 |
 | `SITE_ADDRESS` | `EC2_HOST`가 IP면 `3-35-1-2.sslip.io` 형식, 도메인이면 그대로 |
+| `RELAYOPS_AI_SERVICE_TOKEN`·`RELAYOPS_AUTH_KEY_HASH_SECRET`·`RELAYOPS_VISITOR_CODE_SECRET` | 서버에서 임의 생성. Java↔Python 토큰, 로그인 실패 키 해시, 비회원 확인 코드 HMAC |
+| `RELAYOPS_PROFILES` | 운영자가 직접 적음(예: `f0,crm`). f0은 합성 시드 직원을 만든다 |
+| `*_IMAGE` | `deploy.sh`가 릴리스 기록의 digest로 채움 |
 | 파일 권한 | 600 |
 
 비밀번호를 바꾸려면 `DEMO_PASSWORD`를 고치고 서버의 `.env`를 지운 뒤 다시 배포한다. 이때 DB 비밀번호도 새로 만들어지므로 `docker volume rm relayops_pgdata`로 데모 DB도 함께 지운다(시드로 다시 생성됨).
@@ -59,17 +68,18 @@ EC2 1대 (Docker Compose, deploy/compose.prod.yaml)
 | `DEMO_PASSWORD` | 검토자에게 줄 비밀번호 |
 | `EC2_USER` | 선택. 생략하면 `ubuntu` |
 
-이미지는 GHCR 비공개 패키지로 올라간다. 서버는 배포 작업마다 그 작업의 임시 토큰으로 로그인해 이미지를 받고 바로 로그아웃하므로 서버에 GitHub 토큰을 저장하지 않는다. `EC2_HOST`·`EC2_SSH_KEY`가 없으면 Deploy는 이미지 푸시까지만 하고 서버 배포를 건너뛴다.
+Settings → Environments에 `production` 환경을 만들고 필요하면 승인자를 둔다(배포 작업이 이 환경을 거침). 변수 `VISITOR_ORGANIZATION_ID`(Variables)는 고객 화면 방문자 문의가 쓸 회사 번호이며 비우면 방문자 화면은 보내지 않고 안내만 한다.
+
+이미지는 GHCR 비공개 패키지로 올라간다. 서버는 배포 작업마다 그 작업의 임시 토큰으로 로그인해 이미지를 받고 바로 로그아웃하므로 서버에 GitHub 토큰을 저장하지 않는다. deploy=true인데 `EC2_HOST`·`EC2_SSH_KEY`가 없으면 배포 작업은 실패로 끝난다(이미지·release.json은 만들어짐).
 
 ## 5. 배포
 
 | 방법 | 절차 |
 |---|---|
-| 자동 | `main`에 push → CI 통과 → Deploy가 이어서 실행 |
-| 수동(Actions) | Actions → Deploy → Run workflow |
-| 수동(서버) | `cd ~/relayops && ./deploy.sh <TAG>`. 먼저 `read:packages` 권한 토큰으로 `docker login ghcr.io`, 끝나면 `docker logout ghcr.io` |
+| 릴리스(Actions) | Actions → Release → Run workflow → 커밋 SHA 40자리, deploy 체크 여부. 자동 배포는 없다 |
+| 수동(서버) | 릴리스 산출물 `release.json`을 `~/relayops/releases/<SHA>.json`에 두고 `./deploy.sh releases/<SHA>.json`. 먼저 `read:packages` 권한 토큰으로 `docker login ghcr.io`, 끝나면 `docker logout ghcr.io` |
 
-`deploy.sh`는 ai·backend·web·customer가 모두 healthy가 되면 성공으로 끝난다. Docker가 unhealthy로 판정하거나 4분 안에 준비되지 않으면 직전 TAG로 되돌리고 실패 코드로 끝나 Actions에 실패로 표시된다. 이력은 서버의 `~/relayops/deploy-history.log`에 남는다.
+`deploy.sh`는 ai·backend·web·customer가 모두 healthy가 되면 `releases/CURRENT`에 그 기록을 적고 성공으로 끝난다. DB 스키마 판이 오르는 배포는 바꾸기 직전에 `backups/pre-<SHA>-<시각>.dump`를 만들고 `pg_restore --list`로 읽어 본다(실패하면 아무것도 바꾸지 않음). 실패하면 스키마가 그대로이고 이전 성공 기록이 있을 때만 그 릴리스로 되돌린다. 이력은 서버의 `~/relayops/deploy-history.log`에 남는다.
 
 정상 배포에도 약 13초 동안 502가 난다(ADR-050 측정). 시연 직전에는 배포하지 않는다.
 
@@ -108,9 +118,20 @@ V50은 새 표 3개만 더한다. 운영에서 코드를 검증하려면 `relayo
 
 ```bash
 cd ~/relayops
-tail deploy-history.log          # 이전 성공 TAG 확인
-SKIP_PULL=1 ./deploy.sh <이전TAG>  # 서버에 이미지가 남아 있으면 받기 생략
+tail deploy-history.log; ls releases/        # 이전 성공 릴리스 기록 확인
+SKIP_PULL=1 ./deploy.sh releases/<이전SHA>.json   # 서버에 그 digest 이미지가 남아 있으면 받기 생략
 ```
+
+태그·`latest`로 되돌리지 않는다. 이전 성공 기록이 없으면 되돌릴 대상이 없다고 본다.
+
+### 스키마가 바뀐 배포가 실패했을 때
+
+`deploy.sh`는 이전 앱으로 자동 되돌리지 않고 Java를 멈춘다(쓰기·예약 실행·FAKE 발송이 멈춤). 새 스키마와 이전 앱의 호환을 확인하지 않았기 때문이다.
+
+1. `deploy-history.log`에서 백업 파일 이름을 확인한다.
+2. 원인을 고쳐 다시 릴리스할 수 있으면 새 SHA로 배포한다(같은 스키마라 백업은 다시 만들지 않음).
+3. 이전 릴리스로 돌아가야 하면 DB를 백업으로 되돌린 뒤 이전 기록으로 배포한다: `$DC exec -T postgres pg_restore -U relayops -d relayops --clean --if-exists < backups/<파일>` → `./deploy.sh releases/<이전SHA>.json`.
+4. 되돌린 뒤 하루 실행·발송은 외부 결과와 맞춰 본 뒤 사람이 다시 켠다(설계서 6부 1장 "백업·복구").
 
 ## 7. 확인과 로그
 
@@ -145,14 +166,15 @@ AI가 실패해도 고객 답변을 자동 발송하지 않고 사람에게 넘�
 
 ## 10. 로컬에서 같은 구성 확인
 
+합성 환경 재현은 `deploy/compose.synthetic.yaml`과 점검 스크립트를 쓴다(이미지는 로컬에서만 만들고 올리지 않음, 다른 DB·볼륨은 건드리지 않음).
+
 ```bash
-cd apps/backend && ./gradlew bootJar && cd ../../deploy
-cp .env.example .env    # 값을 채우고 TAG=local
-docker compose -f compose.prod.yaml --env-file .env build   # image 이름(TAG 포함)으로 태그된다
-docker compose -f compose.prod.yaml --env-file .env up -d
+deploy/synthetic/local-repro.sh up      # jar → 이미지 → 기동 → 점검(로그인·회사·허용 기능·모델 묶음·서비스 토큰·Python의 DB·바깥 연결 차단·정책 색인·방문자 문의·접속자별 로그인 제한)
+deploy/synthetic/local-repro.sh check   # 점검만
+deploy/synthetic/local-repro.sh down    # 이 묶음의 컨테이너·볼륨만 지움
 ```
 
-`SITE_ADDRESS`를 비우면 `http://localhost`(HTTP)로 열린다.
+입구는 `http://127.0.0.1:18880`(직원)·`http://127.0.0.1:18881`(고객)이다. 비밀값은 `deploy/synthetic/.env`에 무작위로 한 번 만들어진다(저장소 제외).
 
 ## 11. PC 시연 모드와 검토자가 볼 순서
 

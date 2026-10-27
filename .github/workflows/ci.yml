@@ -117,3 +117,28 @@ jobs:
       # docs:lint는 수집 자료 등에 기존 오류가 있어 CI 차단 조건에서 제외했다(DEPLOYMENT.md 참고).
       - name: 문서 구조 검사 + 참조 구현 회귀
         run: npm test
+
+  deploy-config:
+    name: 배포 구성 검사(배포하지 않음)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - name: compose 파일·스크립트 문법, 릴리스 기록 형식
+        run: |
+          set -euo pipefail
+          printf '%s\n' RELAYOPS_DB_PASSWORD=x RELAYOPS_IDENTITY_HASH_KEY=x RELAYOPS_AI_SERVICE_TOKEN=x RELAYOPS_AUTH_KEY_HASH_SECRET=x \
+            RELAYOPS_VISITOR_CODE_SECRET=x RELAYOPS_PROFILES=f0,crm BASIC_AUTH_HASH=x \
+            AI_IMAGE=a@sha256:0 BACKEND_IMAGE=b@sha256:0 WEB_IMAGE=c@sha256:0 CUSTOMER_IMAGE=d@sha256:0 > /tmp/ci.env
+          docker compose -f deploy/compose.prod.yaml --env-file /tmp/ci.env config -q
+          docker compose -f deploy/compose.synthetic.yaml --env-file /tmp/ci.env config -q
+          # 실행 설정을 비우면 시작하지 않아야 한다
+          grep -v '^RELAYOPS_PROFILES=' /tmp/ci.env > /tmp/ci-noprofile.env
+          ! docker compose -f deploy/compose.prod.yaml --env-file /tmp/ci-noprofile.env config -q 2>/dev/null
+          # latest·태그로 이미지를 받지 않는다
+          ! grep -nE 'relayops-[a-z]+:(latest|\$\{TAG)' deploy/compose.prod.yaml .github/workflows/deploy.yml
+          bash -n deploy/deploy.sh deploy/bootstrap-env.sh deploy/synthetic/local-repro.sh
+          d=sha256:$(printf '0%.0s' $(seq 64))
+          SHA=$(git rev-parse HEAD) IMAGE_BASE=ghcr.io/example BACKEND=$d AI=$d WEB=$d CUSTOMER=$d python3 deploy/release-record.py | python3 -c \
+            "import json,sys; r=json.load(sys.stdin); assert all('@sha256:' in v for v in r['images'].values()) and r['database']['schemaVersion'] > 0"
+          # digest가 빠지면 기록을 만들지 않는다
+          ! SHA=$(git rev-parse HEAD) IMAGE_BASE=x BACKEND= AI=$d WEB=$d CUSTOMER=$d python3 deploy/release-record.py 2>/dev/null

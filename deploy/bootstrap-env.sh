@@ -1,19 +1,23 @@
 #!/bin/bash
-# 서버 ~/relayops/.env 를 처음 한 번 만든다. CD가 SSH로 실행하며, 이미 있으면 건드리지 않는다.
+# 서버 ~/relayops/.env 를 처음 한 번 만든다. 서버에서 운영자가 실행하며(릴리스 작업은 부르지 않음), 이미 있으면 빠진 비밀값만 더한다.
+# 실행 설정(RELAYOPS_PROFILES)은 일부러 넣지 않는다. 배포마다 운영자가 정해 적어야 compose가 시작된다.
 #   printf '%s' "$DEMO_PASSWORD" | bash bootstrap-env.sh <SITE_ADDRESS> <GHCR_OWNER>
 # 검토자 비밀번호는 표준 입력으로만 받는다(명령줄·로그에 남기지 않음). DB 비밀번호는 서버에서 생성한다.
 set -euo pipefail
 cd "$(dirname "$0")"
 SITE="${1:?SITE_ADDRESS가 필요하다}"
 OWNER="${2:?GHCR_OWNER가 필요하다}"
-if [ -f .env ]; then
-  # 단계 1(V15)부터 필요한 해시 키가 없는 기존 .env에는 키만 더한다(다른 값은 건드리지 않음)
-  if ! grep -q '^RELAYOPS_IDENTITY_HASH_KEY=' .env; then
+add_secret() {
+  if ! grep -q "^$1=" .env; then
     umask 077
-    echo "RELAYOPS_IDENTITY_HASH_KEY=$(openssl rand -hex 32)" >> .env
-    echo ".env에 RELAYOPS_IDENTITY_HASH_KEY 추가"
+    echo "$1=$(openssl rand -hex 32)" >> .env
+    echo ".env에 $1 추가"
   fi
-  echo ".env 있음: 유지 (비밀번호를 바꾸려면 서버에서 .env 를 지우고 다시 배포)"
+}
+if [ -f .env ]; then
+  # 기존 .env에는 빠진 키만 더한다(다른 값은 건드리지 않음). 값은 화면에 찍지 않는다.
+  for key in RELAYOPS_IDENTITY_HASH_KEY RELAYOPS_AI_SERVICE_TOKEN RELAYOPS_AUTH_KEY_HASH_SECRET RELAYOPS_VISITOR_CODE_SECRET; do add_secret "$key"; done
+  echo ".env 있음: 유지 (비밀번호를 바꾸려면 서버에서 .env 를 지우고 다시 실행)"
   exit 0
 fi
 PW=$(cat)
@@ -28,8 +32,8 @@ umask 077
   echo "BASIC_AUTH_USER=demo"
   echo "BASIC_AUTH_HASH='$HASH'"
   echo "SITE_ADDRESS=$SITE"
-  echo "TAG=latest"
   echo "GHCR_OWNER=$OWNER"
   echo "AI_PROVIDER=local"
 } > .env
+for key in RELAYOPS_AI_SERVICE_TOKEN RELAYOPS_AUTH_KEY_HASH_SECRET RELAYOPS_VISITOR_CODE_SECRET; do add_secret "$key" >/dev/null; done
 echo ".env 생성: 접속 주소 https://$SITE (아이디 demo)"

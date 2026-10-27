@@ -63,8 +63,10 @@ def classify(request: ClassifyRequest, bundle: Bundle = Depends(cstype_bundle)) 
 
 
 @app.get("/health")
-def health() -> dict[str, str]:
-    return {"status": "ok"}
+def health() -> dict[str, object]:
+    """상태 확인. 상담 유형 모델 묶음이 manifest·해시 검사를 통과해 실렸는지도 알린다(실패면 규칙 판으로 돌아간 이유). 비밀값은 없다."""
+    bundle = cstype_bundle()
+    return {"status": "ok", "cstypeModel": {"version": bundle.version, "loaded": bundle.model is not None, "problem": bundle.problem}}
 
 
 @app.put("/ai/policies")

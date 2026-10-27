@@ -173,3 +173,6 @@
 - 2026-10-27T07:24:59.891Z · changed · `apps/backend/src/main/java/com/relayops/crm/visitor/VisitorService.java`
 - 2026-10-27T07:25:36.639Z · changed · `apps/backend/src/main/java/com/relayops/crm/visitor/VisitorController.java`
 - 2026-10-27T07:26:21.929Z · changed · `apps/backend/src/test/java/com/relayops/security/VisitorOrderProofApiTest.java`
+- 2026-10-27T07:42:30.255Z · changed · `.github/workflows/deploy.yml`
+- 2026-10-27T07:43:17.908Z · changed · `deploy/deploy.sh`
+- 2026-10-27T07:45:45.325Z · changed · `docs/design/RelayOps_설계서.md`

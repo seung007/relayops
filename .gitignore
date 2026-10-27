@@ -26,3 +26,4 @@ Claude outputs/
 
 # 시연 모드 상태·비밀번호(scripts/demo.mjs)
 data/demo/
+deploy/synthetic/.env

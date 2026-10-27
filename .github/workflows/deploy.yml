@@ -1,47 +1,79 @@
-# RelayOps CD: main의 CI가 통과하면 이미지를 만들어 GHCR에 올리고 데모 서버(EC2)에 배포한다.
-# 서버 접속 정보가 저장소 비밀값에 없으면 이미지 빌드·푸시까지만 하고 배포는 건너뛴다.
-# 필요한 비밀값: EC2_HOST(공인 IP 또는 도메인), EC2_SSH_KEY(.pem 내용), DEMO_PASSWORD(검토자 접속 비밀번호)
-# 선택: EC2_USER(기본 ubuntu). 새 서버면 Docker 설치와 .env 생성까지 처음 한 번 자동으로 한다.
-name: Deploy
+# RelayOps 릴리스(검토 보완 v2 S5). PR·main 이벤트로는 돌지 않는다. 사람이 Actions 화면에서 커밋 SHA 40자리를 지정해 실행할 때만:
+#   1) 그 커밋의 CI가 모두 성공했는지 확인 → 2) 이미지를 커밋 SHA 태그로만 만들어 올리고(latest 없음) 실제 digest를 받음
+#   → 3) 코드 SHA·이미지 digest·모델 해시·스키마 판을 release.json으로 남김(작업 산출물) → 4) deploy=true이고 서버 비밀값이 있을 때만 배포.
+# 배포는 GitHub 환경 `production`을 거친다(저장소 설정에서 승인자를 두면 사람이 한 번 더 승인해야 진행).
+# 필요한 비밀값(배포할 때만): EC2_HOST, EC2_SSH_KEY. 선택: EC2_USER(기본 ubuntu). 비밀값은 로그에 찍지 않는다.
+name: Release
 
 on:
-  workflow_run:
-    workflows: [CI]
-    types: [completed]
-    branches: [main]
   workflow_dispatch:
+    inputs:
+      sha:
+        description: "릴리스할 커밋 SHA(40자리). 브랜치 이름·짧은 SHA·latest는 받지 않음"
+        required: true
+        type: string
+      deploy:
+        description: "이미지·릴리스 기록을 만든 뒤 서버에 배포까지 할지"
+        required: true
+        type: boolean
+        default: false
 
 concurrency:
-  group: deploy
-  cancel-in-progress: false   # 배포 도중 끊지 않는다
+  group: release
+  cancel-in-progress: false
 
 permissions:
   contents: read
   packages: write
+  checks: read
 
 env:
   REGISTRY: ghcr.io
   OWNER: ${{ github.repository_owner }}
 
 jobs:
+  verify:
+    name: 지정 커밋과 CI 확인
+    runs-on: ubuntu-24.04
+    steps:
+      - name: SHA 형식
+        env:
+          SHA: ${{ inputs.sha }}
+        run: |
+          [[ "$SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "커밋 SHA 40자리(소문자 16진수)만 받습니다." >&2; exit 1; }
+      - name: 그 커밋의 CI 성공 여부
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ inputs.sha }}
+        run: |
+          runs=$(gh api "repos/${{ github.repository }}/commits/$SHA/check-runs?per_page=100" --jq '[.check_runs[] | {name, status, conclusion}]')
+          echo "$runs" | jq -r '.[] | "\(.name): \(.status)/\(.conclusion)"'
+          total=$(echo "$runs" | jq 'length')
+          bad=$(echo "$runs" | jq '[.[] | select(.status != "completed" or (.conclusion != "success" and .conclusion != "skipped"))] | length')
+          [ "$total" -gt 0 ] || { echo "이 커밋에 CI 결과가 없습니다." >&2; exit 1; }
+          [ "$bad" -eq 0 ] || { echo "성공하지 않은 검사가 $bad개 있습니다." >&2; exit 1; }
+
   images:
-    name: 이미지 빌드·푸시
-    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    name: 이미지(커밋 SHA 태그)·릴리스 기록
+    needs: verify
     runs-on: ubuntu-24.04
     outputs:
-      tag: ${{ steps.meta.outputs.tag }}
+      backend: ${{ steps.backend.outputs.digest }}
+      ai: ${{ steps.ai.outputs.digest }}
+      web: ${{ steps.web.outputs.digest }}
+      customer: ${{ steps.customer.outputs.digest }}
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
-      - id: meta
-        run: echo "tag=$(git rev-parse --short=7 HEAD)" >> "$GITHUB_OUTPUT"
+          ref: ${{ inputs.sha }}
+      - name: 체크아웃한 커밋 확인
+        run: test "$(git rev-parse HEAD)" = "${{ inputs.sha }}"
       - uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: "17"
       - uses: gradle/actions/setup-gradle@v6
-      - name: Java 실행 파일(jar) 빌드
+      - name: Java 실행 파일(jar)
         working-directory: apps/backend
         run: ./gradlew bootJar --no-daemon
       - uses: docker/setup-buildx-action@v3
@@ -50,68 +82,72 @@ jobs:
           registry: ${{ env.REGISTRY }}
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - name: backend 이미지
+      - id: backend
         uses: docker/build-push-action@v6
         with:
           context: apps/backend
           push: true
-          tags: |
-            ${{ env.REGISTRY }}/${{ env.OWNER }}/relayops-backend:${{ steps.meta.outputs.tag }}
-            ${{ env.REGISTRY }}/${{ env.OWNER }}/relayops-backend:latest
-          cache-from: type=gha,scope=backend
-          cache-to: type=gha,scope=backend,mode=max
+          tags: ${{ env.REGISTRY }}/${{ env.OWNER }}/relayops-backend:${{ inputs.sha }}
           labels: org.opencontainers.image.source=https://github.com/${{ github.repository }}
-      - name: ai 이미지
+      - id: ai
         uses: docker/build-push-action@v6
         with:
           context: apps/ai
           push: true
-          tags: |
-            ${{ env.REGISTRY }}/${{ env.OWNER }}/relayops-ai:${{ steps.meta.outputs.tag }}
-            ${{ env.REGISTRY }}/${{ env.OWNER }}/relayops-ai:latest
-          cache-from: type=gha,scope=ai
-          cache-to: type=gha,scope=ai,mode=max
+          tags: ${{ env.REGISTRY }}/${{ env.OWNER }}/relayops-ai:${{ inputs.sha }}
           labels: org.opencontainers.image.source=https://github.com/${{ github.repository }}
-      - name: web 이미지
+      - id: web
         uses: docker/build-push-action@v6
         with:
           context: apps/web
           build-args: RELAYOPS_BACKEND_URL=http://backend:8080
           push: true
-          tags: |
-            ${{ env.REGISTRY }}/${{ env.OWNER }}/relayops-web:${{ steps.meta.outputs.tag }}
-            ${{ env.REGISTRY }}/${{ env.OWNER }}/relayops-web:latest
-          cache-from: type=gha,scope=web
-          cache-to: type=gha,scope=web,mode=max
+          tags: ${{ env.REGISTRY }}/${{ env.OWNER }}/relayops-web:${{ inputs.sha }}
           labels: org.opencontainers.image.source=https://github.com/${{ github.repository }}
-      - name: customer 이미지 (고객 화면 앱, ADR-055)
+      - id: customer
         uses: docker/build-push-action@v6
         with:
           context: apps/customer
-          build-args: RELAYOPS_BACKEND_URL=http://backend:8080
+          build-args: |
+            RELAYOPS_BACKEND_URL=http://backend:8080
+            NEXT_PUBLIC_VISITOR_ORGANIZATION_ID=${{ vars.VISITOR_ORGANIZATION_ID }}
           push: true
-          tags: |
-            ${{ env.REGISTRY }}/${{ env.OWNER }}/relayops-customer:${{ steps.meta.outputs.tag }}
-            ${{ env.REGISTRY }}/${{ env.OWNER }}/relayops-customer:latest
-          cache-from: type=gha,scope=customer
-          cache-to: type=gha,scope=customer,mode=max
+          tags: ${{ env.REGISTRY }}/${{ env.OWNER }}/relayops-customer:${{ inputs.sha }}
           labels: org.opencontainers.image.source=https://github.com/${{ github.repository }}
+      - name: 릴리스 기록(release.json)
+        env:
+          SHA: ${{ inputs.sha }}
+          IMAGE_BASE: ${{ env.REGISTRY }}/${{ env.OWNER }}
+          BACKEND: ${{ steps.backend.outputs.digest }}
+          AI: ${{ steps.ai.outputs.digest }}
+          WEB: ${{ steps.web.outputs.digest }}
+          CUSTOMER: ${{ steps.customer.outputs.digest }}
+        run: python3 deploy/release-record.py > release.json && cat release.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-${{ inputs.sha }}
+          path: release.json
 
   deploy:
-    name: 데모 서버 배포
+    name: 서버 배포(지정 릴리스)
     needs: images
+    if: inputs.deploy
     runs-on: ubuntu-24.04
+    environment: production
     env:
       HAS_SERVER: ${{ secrets.EC2_HOST != '' && secrets.EC2_SSH_KEY != '' }}
     steps:
       - if: env.HAS_SERVER != 'true'
-        run: echo "EC2 비밀값이 없어 배포를 건너뜀 (이미지는 GHCR에 올라감)"
-      - if: env.HAS_SERVER == 'true'
-        uses: actions/checkout@v7
+        run: |
+          echo "서버 비밀값이 없어 배포하지 않습니다(이미지·release.json은 만들어짐)." >&2
+          exit 1
+      - uses: actions/checkout@v7
         with:
-          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+          ref: ${{ inputs.sha }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-${{ inputs.sha }}
       - name: SSH 준비
-        if: env.HAS_SERVER == 'true'
         env:
           SSH_KEY: ${{ secrets.EC2_SSH_KEY }}
           HOST: ${{ secrets.EC2_HOST }}
@@ -120,45 +156,16 @@ jobs:
           mkdir -p ~/.ssh && chmod 700 ~/.ssh
           printf '%s\n' "$SSH_KEY" > ~/.ssh/deploy_key && chmod 600 ~/.ssh/deploy_key
           printf 'Host server\n  HostName %s\n  User %s\n  IdentityFile ~/.ssh/deploy_key\n  ServerAliveInterval 30\n' "$HOST" "$SSH_USER" > ~/.ssh/config
-          # 막 켠 서버는 SSH가 늦게 열리므로 호스트 키를 받을 때까지 최대 2분 기다린다.
-          for _ in $(seq 1 24); do
-            ssh-keyscan -H "$HOST" > /tmp/hostkeys 2>/dev/null || true
-            if [ -s /tmp/hostkeys ]; then cat /tmp/hostkeys >> ~/.ssh/known_hosts; exit 0; fi
-            sleep 5
-          done
-          echo "서버 SSH에 연결하지 못함 (보안 그룹 22번 포트·공인 IP 확인)" >&2; exit 1
-      - name: 서버 준비 (Docker가 없을 때만, 처음 한 번)
-        if: env.HAS_SERVER == 'true'
+          ssh-keyscan -H "$HOST" >> ~/.ssh/known_hosts 2>/dev/null
+      - name: 배포 파일·릴리스 기록 전송
         run: |
-          if ssh server 'docker info >/dev/null 2>&1'; then
-            echo "Docker 준비됨"
-          else
-            ssh server 'bash -s' < deploy/server-setup.sh
-          fi
-      - name: 배포 파일 전송
-        if: env.HAS_SERVER == 'true'
-        run: |
-          ssh server 'mkdir -p ~/relayops'
-          scp deploy/compose.prod.yaml deploy/Caddyfile deploy/deploy.sh deploy/bootstrap-env.sh server:relayops/
-      - name: 서버 .env 준비 (없을 때만)
-        if: env.HAS_SERVER == 'true'
+          ssh server 'mkdir -p ~/relayops/releases'
+          scp deploy/compose.prod.yaml deploy/Caddyfile deploy/deploy.sh server:relayops/
+          scp release.json "server:relayops/releases/${{ inputs.sha }}.json"
+      - name: 배포(digest 고정, 스키마가 바뀌면 직전 백업, 실패 시 규칙에 따라 되돌림 또는 멈춤)
         env:
-          HOST: ${{ secrets.EC2_HOST }}
-          DEMO_PASSWORD: ${{ secrets.DEMO_PASSWORD }}
-        run: |
-          # IP면 sslip.io 주소로 바꿔 자동 HTTPS를 받는다. 도메인이면 그대로 쓴다.
-          case "$HOST" in *[!0-9.]*) SITE="$HOST" ;; *) SITE="${HOST//./-}.sslip.io" ;; esac
-          # shellcheck disable=SC2029  # SITE·OWNER는 러너에서 값을 넣어 보낸다
-          printf '%s' "$DEMO_PASSWORD" | ssh server "bash ~/relayops/bootstrap-env.sh '$SITE' '${OWNER,,}'"
-      - name: 배포 (상태 확인 실패 시 자동 되돌림)
-        if: env.HAS_SERVER == 'true'
-        env:
-          TAG: ${{ needs.images.outputs.tag }}
           GHCR_USER: ${{ github.actor }}
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          # 작업 토큰은 이 작업이 끝나면 만료된다. 명령줄에 남지 않게 표준 입력으로 넘기고,
-          # 로그인 → 이미지 받기·교체 → 로그아웃을 한 번에 처리한다.
-          # shellcheck disable=SC2029  # GHCR_USER·TAG는 러너에서 값을 넣어 보낸다
           printf '%s' "$GHCR_TOKEN" | ssh server \
-            "cd ~/relayops && chmod +x deploy.sh && docker login ghcr.io -u '$GHCR_USER' --password-stdin >/dev/null && ./deploy.sh '$TAG'; rc=\$?; docker logout ghcr.io >/dev/null; exit \$rc"
+            "cd ~/relayops && chmod +x deploy.sh && docker login ghcr.io -u '$GHCR_USER' --password-stdin >/dev/null && ./deploy.sh releases/${{ inputs.sha }}.json; rc=\$?; docker logout ghcr.io >/dev/null; exit \$rc"

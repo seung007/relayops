@@ -1,0 +1,118 @@
+# RelayOps 합성 환경 로컬 재현(검토 보완 v2 S5). 지금 코드의 직원 로그인(f0)·CRM(crm)·합성 검증(crm-synthetic) 설정을
+# 컨테이너 일곱 개가 아닌 지금 여섯 개(입구·직원 화면·고객 화면·Java·Python·PostgreSQL)로 띄운다. 합성 회사만 쓰며 실제 발송·결제·유료 LLM 없음.
+#   준비: deploy/synthetic/local-repro.sh가 jar를 만들고 이 파일로 빌드·기동·점검한다(이미지는 로컬에서만 만들고 올리지 않음).
+# 네트워크: edge(입구↔화면), app(화면↔Java↔Python), data(Java↔DB). Python은 DB 네트워크에 없고 app 네트워크는 바깥 연결이 없다(internal).
+# 바깥에 여는 포트는 입구의 127.0.0.1:18880(직원)·127.0.0.1:18881(고객)뿐이다.
+name: relayops-synthetic
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: relayops
+      POSTGRES_USER: relayops
+      POSTGRES_PASSWORD: ${RELAYOPS_DB_PASSWORD:?RELAYOPS_DB_PASSWORD 필요}
+    volumes:
+      - synthetic-pgdata:/var/lib/postgresql/data
+    networks: [data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U relayops -d relayops"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  ai:
+    build: ../apps/ai
+    image: relayops-ai:synthetic-local
+    environment:
+      AI_PROVIDER: local
+      RELAYOPS_POLICY_INDEX_PATH: /data/policy-index.db
+      # Java만 부를 수 있게 서비스 토큰을 둔다(합성 회사 전체 허용). 값은 .env에서만 오고 이미지·저장소에 넣지 않는다.
+      RELAYOPS_AI_INTERNAL_CREDENTIALS: ${RELAYOPS_AI_SERVICE_TOKEN:?RELAYOPS_AI_SERVICE_TOKEN 필요}=*
+    volumes:
+      - synthetic-aidata:/data
+    networks: [app]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  backend:
+    build: ../apps/backend
+    image: relayops-backend:synthetic-local
+    depends_on:
+      postgres:
+        condition: service_healthy
+      ai:
+        condition: service_healthy
+    environment:
+      SPRING_PROFILES_ACTIVE: f0,crm,crm-synthetic
+      RELAYOPS_DB_URL: jdbc:postgresql://postgres:5432/relayops
+      RELAYOPS_DB_USERNAME: relayops
+      RELAYOPS_DB_PASSWORD: ${RELAYOPS_DB_PASSWORD:?RELAYOPS_DB_PASSWORD 필요}
+      RELAYOPS_AI_BASE_URL: http://ai:8000
+      RELAYOPS_AI_SERVICE_TOKEN: ${RELAYOPS_AI_SERVICE_TOKEN:?RELAYOPS_AI_SERVICE_TOKEN 필요}
+      RELAYOPS_CRM_SYNTHETIC_ACKNOWLEDGED: "true"
+      # 합성 가드는 loopback이 아닌 Python 주소를 이 목록·사설 주소·토큰이 맞을 때만 받는다.
+      RELAYOPS_CRM_SYNTHETIC_INTERNAL_AI_HOSTS: ai
+      RELAYOPS_VISITOR_FAKE_CODE_VISIBLE: "true"
+      RELAYOPS_VISITOR_CODE_SECRET: ${RELAYOPS_VISITOR_CODE_SECRET:?RELAYOPS_VISITOR_CODE_SECRET 필요}
+      RELAYOPS_AUTH_KEY_HASH_SECRET: ${RELAYOPS_AUTH_KEY_HASH_SECRET:?RELAYOPS_AUTH_KEY_HASH_SECRET 필요}
+      # 입구·화면 서버가 있는 묶음 내부 대역만 X-Forwarded-For를 믿는다(로그인 실패 제한을 실제 접속자별로).
+      RELAYOPS_AUTH_TRUSTED_PROXIES: 172.16.0.0/12,192.168.0.0/16,10.0.0.0/8
+    networks: [app, data]
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8080/actuator/health/readiness || exit 1"]
+      interval: 10s
+      timeout: 5s
+      start_period: 60s
+      retries: 18
+
+  web:
+    build:
+      context: ../apps/web
+      args:
+        RELAYOPS_BACKEND_URL: http://backend:8080
+    image: relayops-web:synthetic-local
+    depends_on:
+      backend:
+        condition: service_healthy
+    environment:
+      RELAYOPS_BACKEND_URL: http://backend:8080
+    networks: [edge, app]
+
+  customer:
+    build:
+      context: ../apps/customer
+      args:
+        RELAYOPS_BACKEND_URL: http://backend:8080
+        NEXT_PUBLIC_VISITOR_ORGANIZATION_ID: ${VISITOR_ORGANIZATION_ID:-}
+    image: relayops-customer:synthetic-local
+    depends_on:
+      backend:
+        condition: service_healthy
+    environment:
+      RELAYOPS_BACKEND_URL: http://backend:8080
+    networks: [edge, app]
+
+  caddy:
+    image: caddy:2-alpine
+    depends_on: [web, customer]
+    ports:
+      - "127.0.0.1:18880:18880"
+      - "127.0.0.1:18881:18881"
+    volumes:
+      - ./synthetic/Caddyfile:/etc/caddy/Caddyfile:ro
+    networks: [edge]
+
+networks:
+  edge: {}
+  app:
+    internal: true
+  data:
+    internal: true
+
+volumes:
+  synthetic-pgdata:
+  synthetic-aidata:

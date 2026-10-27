@@ -6,7 +6,9 @@ RUN pip install --no-cache-dir "uv==0.8.*"
 COPY pyproject.toml uv.lock ./
 RUN uv sync --frozen --no-dev --no-install-project
 COPY app ./app
-RUN groupadd --system app && useradd --system --gid app app && mkdir -p /data && chown app:app /data
+# 학습된 모델 묶음(ACTIVE·manifest·해시)을 이미지에 넣는다. 실행 사용자는 읽기만 하고, 로더가 해시가 다르면 규칙 판으로 돌아간다.
+COPY models ./models
+RUN groupadd --system app && useradd --system --gid app app && mkdir -p /data && chown app:app /data && chmod -R a-w /app/models
 USER app
 ENV PATH="/app/.venv/bin:$PATH" AI_PROVIDER=local RELAYOPS_POLICY_INDEX_PATH=/data/policy-index.db
 EXPOSE 8000

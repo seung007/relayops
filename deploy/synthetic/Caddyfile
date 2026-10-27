@@ -1,0 +1,13 @@
+# 합성 로컬 재현 입구. HTTP(127.0.0.1만). 실제 도메인·인증서·기본 인증은 운영 배치 결정 뒤 compose.prod.yaml 쪽에서 정한다.
+# 입구는 받은 X-Forwarded-For를 지우고 실제 접속 주소로 다시 쓴다(위조 머리글이 안쪽으로 넘어가지 않게).
+:18880 {
+	reverse_proxy web:3000 {
+		header_up X-Forwarded-For {remote_host}
+	}
+}
+
+:18881 {
+	reverse_proxy customer:3001 {
+		header_up X-Forwarded-For {remote_host}
+	}
+}

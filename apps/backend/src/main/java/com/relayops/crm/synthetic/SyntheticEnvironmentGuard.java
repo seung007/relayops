@@ -6,13 +6,18 @@ import org.springframework.core.env.Environment;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 
+import java.net.InetAddress;
 import java.net.URI;
+import java.net.UnknownHostException;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Set;
+import java.util.function.Function;
 
 /**
  * 합성 설정이 실제 회사 DB나 원격 AI 서버에 붙어 뜨지 않게 시작할 때 막는다. 명시 확인 값, 합성·시연 회사만 있는 DB,
- * 로컬(loopback) Python 주소 세 가지가 모두 맞아야 한다.
+ * 내부 Python 주소 세 가지가 모두 맞아야 한다. Python 주소는 loopback이거나, 컨테이너 묶음 안 이름을 명시 허용 목록
+ * (`relayops.crm.synthetic.internal-ai-hosts`)에 적고 그 이름이 사설·loopback 주소로만 풀리며 서비스 토큰(16자 이상)이 있을 때만 허용한다.
  */
 @Component
 @Profile(CrmSynthetic.WITH_F0_CRM)
@@ -22,10 +27,25 @@ public class SyntheticEnvironmentGuard {
 
     public SyntheticEnvironmentGuard(JdbcTemplate db, Environment environment) {
         check(db.queryForList("SELECT name FROM organizations", String.class), environment.getProperty("relayops.crm.synthetic.acknowledged"),
-                environment.getProperty("relayops.ai.base-url", "http://localhost:8000"));
+                environment.getProperty("relayops.ai.base-url", "http://localhost:8000"),
+                environment.getProperty("relayops.crm.synthetic.internal-ai-hosts", ""), environment.getProperty("relayops.ai.service-token", ""),
+                SyntheticEnvironmentGuard::resolve);
+    }
+
+    static InetAddress[] resolve(String host) {
+        try {
+            return InetAddress.getAllByName(host);
+        } catch (UnknownHostException e) {
+            return new InetAddress[0];
+        }
     }
 
     static void check(List<String> organizations, String acknowledged, String aiBaseUrl) {
+        check(organizations, acknowledged, aiBaseUrl, "", "", SyntheticEnvironmentGuard::resolve);
+    }
+
+    static void check(List<String> organizations, String acknowledged, String aiBaseUrl, String internalHosts, String serviceToken,
+                      Function<String, InetAddress[]> resolver) {
         if (!"true".equals(acknowledged)) {
             throw new IllegalStateException("crm-synthetic 설정은 relayops.crm.synthetic.acknowledged=true일 때만 시작합니다.");
         }
@@ -34,8 +54,18 @@ public class SyntheticEnvironmentGuard {
             throw new IllegalStateException("crm-synthetic 설정은 합성·시연 회사만 있는 DB에서만 시작합니다. 다른 회사 " + foreign.size() + "곳");
         }
         String host = URI.create(aiBaseUrl).getHost();
-        if (host == null || !LOOPBACK.contains(host)) {
-            throw new IllegalStateException("crm-synthetic 설정의 Python 주소는 로컬(loopback)만 허용합니다.");
+        if (host != null && LOOPBACK.contains(host)) return;
+        Set<String> allowed = Set.copyOf(Arrays.stream(internalHosts == null ? new String[0] : internalHosts.split(","))
+                .map(String::trim).filter(h -> !h.isEmpty()).toList());
+        if (host == null || !allowed.contains(host)) {
+            throw new IllegalStateException("crm-synthetic 설정의 Python 주소는 로컬(loopback) 또는 명시한 내부 이름(internal-ai-hosts)만 허용합니다.");
+        }
+        InetAddress[] addresses = resolver.apply(host);
+        if (addresses.length == 0 || !Arrays.stream(addresses).allMatch(a -> a.isLoopbackAddress() || a.isSiteLocalAddress())) {
+            throw new IllegalStateException("crm-synthetic 설정의 내부 Python 이름은 사설·loopback 주소로만 풀려야 합니다.");
+        }
+        if (serviceToken == null || serviceToken.length() < 16) {
+            throw new IllegalStateException("crm-synthetic 설정에서 내부 Python을 부르려면 16자 이상 서비스 토큰이 필요합니다.");
         }
     }
 }

@@ -4,7 +4,10 @@
 	basic_auth {
 		{$BASIC_AUTH_USER} {$BASIC_AUTH_HASH}
 	}
-	reverse_proxy web:3000
+	reverse_proxy web:3000 {
+		# 받은 X-Forwarded-For를 실제 접속 주소로 바꿔 쓴다(위조 머리글이 안쪽 로그인 제한에 닿지 않게)
+		header_up X-Forwarded-For {remote_host}
+	}
 }
 
 # 고객 화면 앱 입구(ADR-055). 콘솔과 다른 앱이며 같은 접속 제한을 건다.
@@ -13,5 +16,7 @@
 	basic_auth {
 		{$BASIC_AUTH_USER} {$BASIC_AUTH_HASH}
 	}
-	reverse_proxy customer:3001
+	reverse_proxy customer:3001 {
+		header_up X-Forwarded-For {remote_host}
+	}
 }
