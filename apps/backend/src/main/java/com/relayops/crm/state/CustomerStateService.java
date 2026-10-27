@@ -238,8 +238,7 @@ public class CustomerStateService {
                     organizationId, customerId);
         } else {
             db.query(EVENT_VALID_ORDERS + " WHERE o.customer_id = ? ORDER BY ordered_at, id", collect,
-                    organizationId, input.inputEventSeq(), customerId, customerId, organizationId, input.inputEventSeq(), organizationId, input.inputEventSeq(),
-                    customerId);
+                    organizationId, input.inputEventSeq(), customerId, customerId, organizationId, input.inputEventSeq(), customerId);
         }
 
         StoreCycles cycles = new StoreCycles(organizationId, input);
@@ -250,7 +249,9 @@ public class CustomerStateService {
 
     /**
      * 사건 번호 경계 이하 원천 사건을 주문 단위로 투영한 유효 주문(VALID_ORDERS와 같은 정의: 결제 상태, 결제 환불 없음, 반품 환불 없음).
-     * 품목·상품 연결은 보지 않는다. 자리표시자: 회사, 경계, (고객 또는 NULL), 회사, 경계, 회사, 경계 — 뒤에 WHERE 조건을 붙인다.
+     * 품목·상품 연결은 보지 않는다. 자리표시자: 회사, 경계, (고객 또는 NULL), (같은 값), 회사, 경계 — 뒤에 WHERE 조건을 붙인다.
+     * 주문·결제·반품 사건을 (주문, 종류, 원천 ID)마다 최신 하나로 줄인 뒤 주문별로 묶어 한 번에 판정한다. 결제·반품을 따로 NOT EXISTS로 거르면
+     * 회사 전체 계산에서 플래너가 주문 수를 1로 잘못 추정해 중첩 반복을 골라 고객 2만 명에 356초가 걸렸다(S6 D1, 이 형태로 1.5초, 결과 집합 동일).
      * 구매 시각 추정 여부는 V45부터 사건에 있고, 그 전 사건은 주문 행의 값(가져오기 때 정해지는 속성)을 읽는다.
      */
     static final String EVENT_VALID_ORDERS = """
@@ -258,23 +259,22 @@ public class CustomerStateService {
                 SELECT DISTINCT order_id FROM crm_source_events
                 WHERE organization_id = ? AND source_type = 'ORDER' AND input_seq <= ? AND (CAST(? AS BIGINT) IS NULL OR customer_id = CAST(? AS BIGINT))),
             latest AS (
-                SELECT DISTINCT ON (order_id) order_id, customer_id, payload FROM crm_source_events
-                WHERE organization_id = ? AND source_type = 'ORDER' AND input_seq <= ? AND order_id IN (SELECT order_id FROM mine)
-                ORDER BY order_id, input_seq DESC),
-            facts AS (
-                SELECT DISTINCT ON (source_type, source_id) source_type, order_id, payload FROM crm_source_events
-                WHERE organization_id = ? AND source_type IN ('PAYMENT', 'RETURN') AND input_seq <= ? AND order_id IN (SELECT order_id FROM mine)
-                ORDER BY source_type, source_id, input_seq DESC),
+                SELECT DISTINCT ON (order_id, source_type, source_id) order_id, source_type, customer_id, payload FROM crm_source_events
+                WHERE organization_id = ? AND source_type IN ('ORDER', 'PAYMENT', 'RETURN') AND input_seq <= ? AND order_id IN (SELECT order_id FROM mine)
+                ORDER BY order_id, source_type, source_id, input_seq DESC),
+            per_order AS (
+                SELECT order_id,
+                       (array_agg(customer_id) FILTER (WHERE source_type = 'ORDER'))[1] AS customer_id,
+                       (array_agg(payload) FILTER (WHERE source_type = 'ORDER'))[1] AS ord,
+                       COALESCE(bool_or(source_type = 'PAYMENT' AND payload->>'deleted' IS NULL AND payload->>'status' <> 'PAID'), FALSE) AS payment_refunded,
+                       COALESCE(bool_or(source_type = 'RETURN' AND payload->>'deleted' IS NULL AND payload->>'refundedAt' IS NOT NULL), FALSE) AS return_refunded
+                FROM latest GROUP BY order_id),
             o AS (
-                SELECT l.order_id AS id, l.customer_id, (l.payload->>'orderedAt')::timestamptz AS ordered_at,
-                       COALESCE((l.payload->>'orderedAtEstimated')::boolean, (SELECT x.ordered_at_estimated FROM orders x WHERE x.id = l.order_id), FALSE)
+                SELECT p.order_id AS id, p.customer_id, (p.ord->>'orderedAt')::timestamptz AS ordered_at,
+                       COALESCE((p.ord->>'orderedAtEstimated')::boolean, (SELECT x.ordered_at_estimated FROM orders x WHERE x.id = p.order_id), FALSE)
                            AS ordered_at_estimated
-                FROM latest l
-                WHERE l.payload->>'status' = 'PAID' AND l.payload->>'deleted' IS NULL
-                  AND NOT EXISTS (SELECT 1 FROM facts p WHERE p.source_type = 'PAYMENT' AND p.order_id = l.order_id
-                                    AND p.payload->>'deleted' IS NULL AND p.payload->>'status' <> 'PAID')
-                  AND NOT EXISTS (SELECT 1 FROM facts r WHERE r.source_type = 'RETURN' AND r.order_id = l.order_id
-                                    AND r.payload->>'deleted' IS NULL AND r.payload->>'refundedAt' IS NOT NULL))
+                FROM per_order p
+                WHERE p.ord->>'status' = 'PAID' AND p.ord->>'deleted' IS NULL AND NOT p.payment_refunded AND NOT p.return_refunded)
             SELECT id, customer_id, ordered_at, ordered_at_estimated FROM o""";
 
     /**
@@ -320,7 +320,7 @@ public class CustomerStateService {
             db.query("SELECT o.customer_id, o.ordered_at " + VALID_ORDERS + " AND o.ordered_at <= ?", collect, organizationId, Timestamp.from(input.asOf()));
         } else {
             db.query(EVENT_VALID_ORDERS + " WHERE ordered_at <= ?", collect, organizationId, input.inputEventSeq(), null, null, organizationId,
-                    input.inputEventSeq(), organizationId, input.inputEventSeq(), Timestamp.from(input.asOf()));
+                    input.inputEventSeq(), Timestamp.from(input.asOf()));
         }
         return dates;
     }
