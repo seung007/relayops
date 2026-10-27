@@ -29,6 +29,14 @@ jobs:
           distribution: temurin
           java-version: "17"
       - uses: gradle/actions/setup-gradle@v6
+      # LocalPythonIntegrationTest가 apps/ai에서 `uv run uvicorn`으로 로컬 Python(유료 호출 없음)을 띄운다.
+      # 작업(job) 사이에는 설치 도구가 공유되지 않으므로 이 작업에도 uv와 잠금 파일 기준 의존성을 준비한다.
+      - uses: astral-sh/setup-uv@v7
+        with:
+          python-version: "3.12"
+      - name: 로컬 Python 의존성 (통합 시험용, uv.lock 기준)
+        working-directory: apps/ai
+        run: uv sync --frozen
       - name: 테스트 (PostgreSQL은 Testcontainers로 띄움)
         run: ./gradlew test --no-daemon
       - name: 실행 파일(jar) 빌드
