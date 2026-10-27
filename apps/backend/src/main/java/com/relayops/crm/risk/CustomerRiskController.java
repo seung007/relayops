@@ -61,7 +61,8 @@ class CustomerRiskController {
         this.risks = risks;
     }
 
-    record EvidenceView(String conversationId, String condition, Instant experiencedAt) {}
+    /** sourceRef: 근거 하나를 가리키는 원천 참조(근거 취소에 씀). 상담 ID·시각과 같은 범위의 역할에게만 간다. */
+    record EvidenceView(String conversationId, String condition, Instant experiencedAt, String sourceRef) {}
 
     @JsonInclude(JsonInclude.Include.ALWAYS)
     record RiskResponse(String customerId, LocalDate basisDate, int score, int threshold, LocalDate episodeStart, List<String> conditions,
@@ -100,6 +101,6 @@ class CustomerRiskController {
     }
 
     private static List<EvidenceView> views(List<Evidence> evidence) {
-        return evidence.stream().map(e -> new EvidenceView(Long.toString(e.conversationId()), e.condition().name(), e.experiencedAt())).toList();
+        return evidence.stream().map(e -> new EvidenceView(Long.toString(e.conversationId()), e.condition().name(), e.experiencedAt(), e.sourceRef())).toList();
     }
 }
