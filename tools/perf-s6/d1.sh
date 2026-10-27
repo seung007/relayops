@@ -43,6 +43,10 @@ SAMPLER=$!
 ( until [ "$($PSQL -Atc "select count(*) from customer_state_values" 2>/dev/null || echo 0)" -ge $((N/2)) ]; do sleep 1; done
   /usr/lib/jvm/java-17-openjdk-amd64/bin/jcmd $PID GC.class_histogram > "$OUT/hist-mid.txt" 2>&1 ) &
 HIST=$!
+# D2: 일괄 계산과 동시에 조회 부하(DURING_SECONDS가 있으면 상태 실행 요청과 같은 순간 시작)
+if [ -n "${DURING_SECONDS:-}" ]; then
+  ( D2_KINDS="${D2_KINDS:-}" node "$HERE/d2.mjs" http://127.0.0.1:18082 "$DURING_SECONDS" "$OUT/d2.json" > "$OUT/d2.txt" 2>&1 ) & D2PID=$!
+fi
 r0=$(date +%s.%N)
 curl -s -m 7200 -c "$C" -b "$C" -X POST -H "X-CSRF-TOKEN: $(tok)" http://127.0.0.1:18082/api/console/crm/state-runs > "$OUT/state-run.json"
 r1=$(date +%s.%N)
@@ -51,6 +55,7 @@ wait $HIST 2>/dev/null || true
 /usr/lib/jvm/java-17-openjdk-amd64/bin/jcmd $PID GC.class_histogram > "$OUT/hist-after.txt" 2>&1 || true
 for f in mid after; do echo "heap_$f $(awk '/Total/{printf "total_mb=%d", $3/1048576}' "$OUT/hist-$f.txt") $(awk '$4=="java.time.LocalDate"{printf "LocalDate=%d(%dKB) ", $2, $3/1024} $4=="java.util.TreeMap$Entry"{printf "TreeMapEntry=%d(%dKB) ", $2, $3/1024}' "$OUT/hist-$f.txt")" >> "$OUT/env.txt"; done
 echo "state_run_seconds=$(echo "$r1 - $r0" | bc)" >> "$OUT/env.txt"
+[ -n "${D2PID:-}" ] && { wait $D2PID || true; echo "d2 $(cat "$OUT/d2.txt")" >> "$OUT/env.txt"; }
 echo "java_peak_rss_mb=$(awk '{if($2>m)m=$2}END{print int(m/1024)}' "$OUT/mem.txt")" >> "$OUT/env.txt"
 grep -o 'VmHWM.*' /proc/$PID/status >> "$OUT/env.txt" || true
 $PSQL -Atc "select 'published rows='||row_count||' hash='||coalesce(result_hash,'-')||' published_at='||coalesce(published_at::text,'-') from customer_state_runs order by id desc limit 1" >> "$OUT/env.txt"

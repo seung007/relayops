@@ -27,9 +27,14 @@ rel() { # rel <이름> <스키마> <backend> <ai> <web> <customer> → releases/
   echo "releases/$sha.json"
 }
 deploy() { (cd "$SRV" && SKIP_PULL=1 HEALTH_TIMEOUT=${HEALTH_TIMEOUT:-300} ./deploy.sh "$@") > "$W/last-deploy.txt" 2>&1; }
-to_previous_schema() { # 최신 판의 표를 지우고 기록을 한 판 내림(V50: 방문자 표 3개). 스키마가 오르는 배포를 흉내 낸다.
+to_previous_schema() { # 최신 판이 만든 것을 지우고 기록을 한 판 내림. 스키마가 오르는 배포를 흉내 낸다.
   DC stop backend >/dev/null 2>&1
-  psql_ "DROP TABLE IF EXISTS customer_order_claims, order_verification_challenges, visitor_sessions CASCADE; DELETE FROM flyway_schema_history WHERE version = '$LATEST'" >/dev/null
+  case "$LATEST" in
+    50) psql_ "DROP TABLE IF EXISTS customer_order_claims, order_verification_challenges, visitor_sessions CASCADE" >/dev/null ;;
+    51) psql_ "DROP INDEX IF EXISTS order_items_org_order" >/dev/null ;;
+    *) echo "to_previous_schema: V$LATEST 되돌리는 법을 시험에 더해야 함" >&2; exit 2 ;;
+  esac
+  psql_ "DELETE FROM flyway_schema_history WHERE version = '$LATEST'" >/dev/null
 }
 
 reset_all() {

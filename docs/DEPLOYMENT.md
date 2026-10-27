@@ -124,6 +124,10 @@ V49는 새 표 `crm_enrollment_outcome_revisions` 하나만 더한다(추가만 
 
 V50은 새 표 3개만 더한다. 운영에서 코드를 검증하려면 `relayops.visitor.code-secret`(비밀값 저장소로 주입, 출력 금지)을 정해야 하며, 비워 두면 기동마다 새 값이라 재기동 전 도전은 통과하지 않는다. `relayops.visitor.fake-code-visible`은 합성 환경에서만 켠다(켜면 응답에 FAKE 코드가 실림). V49 시점 앱으로 되돌리면 방문자 주소가 사라질 뿐 기존 표는 그대로다. 대조: `SELECT count(*) FROM order_verification_challenges WHERE status = 'VERIFIED' AND order_id IS NULL`이 0.
 
+### V51 (품목 주문 색인)
+
+V51은 `order_items(organization_id, order_id, id)` 색인 하나만 더한다. 표·열·제약을 바꾸지 않으므로 쓰기를 멈추지 않고 적용한다. 색인을 만드는 동안 품목 쓰기가 잠깐 기다린다(합성 품목 107만 행에서 0.7초). V50 시점 앱으로 되돌려도 색인을 쓰지 않을 뿐 실패하지 않는다. 대조: `SELECT count(*) FROM pg_indexes WHERE indexname = 'order_items_org_order'`가 1.
+
 ## 6. 되돌리기
 
 ```bash

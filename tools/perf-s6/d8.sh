@@ -33,7 +33,7 @@ HASH_SQL="SELECT 'orders', md5(string_agg(id||'|'||customer_id||'|'||status||'|'
  UNION ALL SELECT 'crm_state_active_runs', md5(string_agg(organization_id||'|'||basis_date||'|'||state_run_id, ',' ORDER BY organization_id, basis_date)) FROM crm_state_active_runs
  UNION ALL SELECT 'crm_store_cycle_daily', md5(string_agg(organization_id||'|'||cycle_date||'|'||revision||'|'||cycle_days||'|'||is_active, ',' ORDER BY organization_id, cycle_date, revision)) FROM crm_store_cycle_daily
  UNION ALL SELECT 'flyway_schema_history', md5(string_agg(coalesce(version,'-')||'|'||checksum||'|'||success, ',' ORDER BY installed_rank)) FROM flyway_schema_history"
-$SRC psql -U relayops -d relayops -At -F' ' -c "$HASH_SQL" > "$OUT/hash-source.txt"; $DST psql -U relayops -d relayops -At -F' ' -c "$HASH_SQL" > "$OUT/hash-restored.txt"
+$SRC psql -U relayops -d relayops -At -F' ' -c "$HASH_SQL" | sort > "$OUT/hash-source.txt"; $DST psql -U relayops -d relayops -At -F' ' -c "$HASH_SQL" | sort > "$OUT/hash-restored.txt"
 echo "hash_tables=$(wc -l < "$OUT/hash-source.txt") hash_diff=$(diff "$OUT/hash-source.txt" "$OUT/hash-restored.txt" | grep -c '^[<>]' || true)" | tee -a "$OUT/env.txt"
 RECON="SELECT
    (SELECT count(*) FROM orders o WHERE NOT EXISTS (SELECT 1 FROM crm_source_events e WHERE e.organization_id = o.organization_id AND e.source_type = 'ORDER' AND e.source_id = o.id::text))
@@ -50,7 +50,7 @@ fuser -k 18084/tcp 2>/dev/null || true
   --relayops.ai.base-url=http://127.0.0.1:18999 --relayops.ai.service-token=s6-local-token-0000001 \
   --spring.datasource.url=jdbc:postgresql://127.0.0.1:55442/relayops --spring.datasource.username=relayops --spring.datasource.password=s6-synthetic-only \
   --server.port=18084 > "$OUT/backend.log" 2>&1 &)
-code=000; for i in $(seq 1 180); do code=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:18084/actuator/health/readiness); [ "$code" = 200 ] && break; sleep 1; done
+code=000; for i in $(seq 1 180); do code=$(curl -s -o /dev/null -w "%{http_code}" http://127.0.0.1:18084/actuator/health/readiness || true); [ "$code" = 200 ] && break; sleep 1; done
 echo "restored_backend_readiness=$code flyway_applied_on_start=$(grep -c 'Migrating schema' "$OUT/backend.log" || true) schedulers=$(grep -c 'CrmDailyScheduler\|CancellationWorker' "$OUT/backend.log" || true)" | tee -a "$OUT/env.txt"
 echo "after_start count_diff=$(counts "$DST" | diff "$OUT/counts-restored.txt" - | grep -c '^[<>]' || true)" | tee -a "$OUT/env.txt"
 fuser -k 18084/tcp >/dev/null 2>&1 || true
