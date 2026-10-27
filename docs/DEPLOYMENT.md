@@ -124,6 +124,10 @@ V49는 새 표 `crm_enrollment_outcome_revisions` 하나만 더한다(추가만 
 
 V50은 새 표 3개만 더한다. 운영에서 코드를 검증하려면 `relayops.visitor.code-secret`(비밀값 저장소로 주입, 출력 금지)을 정해야 하며, 비워 두면 기동마다 새 값이라 재기동 전 도전은 통과하지 않는다. `relayops.visitor.fake-code-visible`은 합성 환경에서만 켠다(켜면 응답에 FAKE 코드가 실림). V49 시점 앱으로 되돌리면 방문자 주소가 사라질 뿐 기존 표는 그대로다. 대조: `SELECT count(*) FROM order_verification_challenges WHERE status = 'VERIFIED' AND order_id IS NULL`이 0.
 
+### V52 (상담 목록 쪽 조회 색인)
+
+V52는 색인 둘만 더한다: 상담 목록 기본 순서 식 색인 `conversations_org_list_order`와 메시지 판정·큐별 수 집계용 `messages_org_conversation_cover`(INCLUDE 칸 포함). 표·열·제약을 바꾸지 않으므로 쓰기를 멈추지 않고 적용한다. 색인을 만드는 동안 상담·메시지 쓰기가 기다린다. V51 시점 앱으로 되돌려도 색인을 쓰지 않을 뿐 실패하지 않는다. 대조: `SELECT count(*) FROM pg_indexes WHERE indexname IN ('conversations_org_list_order', 'messages_org_conversation_cover')`가 2.
+
 ### V51 (품목 주문 색인)
 
 V51은 `order_items(organization_id, order_id, id)` 색인 하나만 더한다. 표·열·제약을 바꾸지 않으므로 쓰기를 멈추지 않고 적용한다. 색인을 만드는 동안 품목 쓰기가 잠깐 기다린다(합성 품목 107만 행에서 0.7초). V50 시점 앱으로 되돌려도 색인을 쓰지 않을 뿐 실패하지 않는다. 대조: `SELECT count(*) FROM pg_indexes WHERE indexname = 'order_items_org_order'`가 1.
@@ -229,7 +233,7 @@ npm run demo:down                         # 끝낼 때(데이터 유지). 처음
 
 배포는 사용자 승인 전이다(main 병합·유료 서버·실제 배포 보류). 아래는 승인 뒤 그대로 따라 할 순서이며, 비밀값 원문은 어디에도 적지 않는다. "배포 준비 완료"(아래 1~3이 끝남)와 "실제 접속 성공"(5의 확인이 모두 통과)을 따로 기록한다.
 
-1. 고정할 것: 병합 뒤 main의 커밋 SHA 40자리 → Release 실행 산출물 `release.json`의 이미지 digest 4개·모델 판·해시·스키마 판(지금 최신 V51). 배포 구성 판은 그 SHA의 `deploy/`(성공하면 서버 `releases/<SHA>.config/`에 해시와 함께 보관).
+1. 고정할 것: 병합 뒤 main의 커밋 SHA 40자리 → Release 실행 산출물 `release.json`의 이미지 digest 4개·모델 판·해시·스키마 판(지금 최신 V52). 배포 구성 판은 그 SHA의 `deploy/`(성공하면 서버 `releases/<SHA>.config/`에 해시와 함께 보관).
 2. 필요한 이름(값은 각 보관소에만): 저장소 비밀값 `EC2_HOST`·`EC2_SSH_KEY`·`DEMO_PASSWORD`(·`EC2_USER`), 변수 `VISITOR_ORGANIZATION_ID`, 환경 `production`. 서버 `.env`: `RELAYOPS_DB_PASSWORD`·`RELAYOPS_IDENTITY_HASH_KEY`·`RELAYOPS_AI_SERVICE_TOKEN`·`RELAYOPS_AUTH_KEY_HASH_SECRET`·`RELAYOPS_VISITOR_CODE_SECRET`·`BASIC_AUTH_USER`·`BASIC_AUTH_HASH`·`SITE_ADDRESS`·`GHCR_OWNER`·`RELAYOPS_PROFILES`(사람이 적음).
 3. 실행: Actions → Release → SHA 40자리, deploy 체크 → 문턱(필수 CI 작업 6개)·이미지·`release.json` → `production` 승인 → 서버에서 `deploy.sh releases/<SHA>.json`. 서버에서 직접 할 때는 5장 수동 행.
 4. 기존 DB에 V44~V46이 아직 없으면 `deploy.sh`가 쓰기를 멈추고 마이그레이션 전용 실행·대사를 한다. 대사가 틀리면 Java를 멈춘 채 끝나므로 `deploy-history.log`를 보고 5장 대조 쿼리로 원인을 찾는다.

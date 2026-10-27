@@ -32,6 +32,7 @@ to_previous_schema() { # 최신 판이 만든 것을 지우고 기록을 한 판
   case "$LATEST" in
     50) psql_ "DROP TABLE IF EXISTS customer_order_claims, order_verification_challenges, visitor_sessions CASCADE" >/dev/null ;;
     51) psql_ "DROP INDEX IF EXISTS order_items_org_order" >/dev/null ;;
+    52) psql_ "DROP INDEX IF EXISTS conversations_org_list_order; DROP INDEX IF EXISTS messages_org_conversation_cover" >/dev/null ;;
     *) echo "to_previous_schema: V$LATEST 되돌리는 법을 시험에 더해야 함" >&2; exit 2 ;;
   esac
   psql_ "DELETE FROM flyway_schema_history WHERE version = '$LATEST'" >/dev/null
