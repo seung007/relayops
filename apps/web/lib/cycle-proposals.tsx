@@ -42,8 +42,9 @@ export function CycleProposalCard() {
             {products.data.items.map((p) => <option key={p.productId} value={p.productId}>{p.name}{p.cycle ? ` · 지금 ${p.cycle.cycleDays}일` : " · 주기 없음"}</option>)}
           </select></label>
           <button className="btn small" disabled={compute.busy || !productId} onClick={() => void compute.run(async () => {
-            setOutcome(await crm.computeCycleProposal(productId));
+            const result = await crm.computeCycleProposal(productId);
             await list.reload();
+            setOutcome(result);
           })}>{compute.busy ? "계산 중" : "지금 계산"}</button>
         </div>
       )}
