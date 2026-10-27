@@ -1,8 +1,13 @@
 package com.relayops.security;
 
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import com.fasterxml.jackson.databind.JsonNode;
+import com.relayops.crm.jobs.DailyCustomerRuns;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
@@ -114,7 +119,17 @@ class FlowEvaluationRunApiTest {
         assertThat(db.queryForObject("SELECT count(*) FROM job_runs", Integer.class)).as("흐름 실행 행도 만들지 않음").isZero();
         assertThat(enrollments(c)).isZero();
         stateRun();
+        // 관측(R5): 실행마다 시작·끝 한 줄 로그가 실행 번호(MDC runId)와 함께 남아 로그 검색으로 실행 하나를 찾을 수 있다
+        ListAppender<ILoggingEvent> runLog = new ListAppender<>();
+        runLog.start();
+        ((Logger) LoggerFactory.getLogger(DailyCustomerRuns.class)).addAppender(runLog);
         HttpProbe.Reply first = run(as(MARKETER));
+        ((Logger) LoggerFactory.getLogger(DailyCustomerRuns.class)).detachAppender(runLog);
+        String runId = first.json().get("runId").asText();
+        assertThat(runLog.list).filteredOn(e -> e.getFormattedMessage().startsWith("daily_run_"))
+                .extracting(e -> e.getMDCPropertyMap().get("runId") + " " + e.getFormattedMessage().split(" ")[0])
+                .containsExactly(runId + " daily_run_start", runId + " daily_run_end");
+        assertThat(runLog.list.get(runLog.list.size() - 1).getFormattedMessage()).contains("result=SUCCEEDED");
         assertThat(first.status()).as(first.body()).isEqualTo(200);
         System.out.println("[P3-RUN] " + first.body());
         JsonNode body = first.json();

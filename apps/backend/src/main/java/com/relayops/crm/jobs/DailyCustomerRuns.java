@@ -95,12 +95,15 @@ public class DailyCustomerRuns {
         MDC.put("runId", Long.toString(claim.runId()));
         long started = System.nanoTime();
         String result = "FAILED";
+        log.info("daily_run_start job={} attempt={} resumeAfterCustomer={}", job.key(), claim.attemptNo(), claim.lastCustomerId());
         try {
             Run run = attempt(job, organizationId, actorUserId, basis, owner, claim);
             result = run.errorCode() == null ? run.status() : run.errorCode();
             return run;
         } finally {
-            CrmMeters.jobRun(job.key(), result, claim.attemptNo(), Duration.ofNanos(System.nanoTime() - started));
+            Duration took = Duration.ofNanos(System.nanoTime() - started);
+            log.info("daily_run_end job={} attempt={} result={} tookMs={}", job.key(), claim.attemptNo(), result, took.toMillis());
+            CrmMeters.jobRun(job.key(), result, claim.attemptNo(), took);
             MDC.remove("runId");
             try {
                 job.end(organizationId, claim.runId());
