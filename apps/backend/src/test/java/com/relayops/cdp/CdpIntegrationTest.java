@@ -40,8 +40,9 @@ class CdpIntegrationTest {
     void reset() {
         db.execute("TRUNCATE organizations,users,mock_commerce_orders,mock_cancellation_results,products,cdp_ingestion_runs RESTART IDENTITY CASCADE");
         db.update("INSERT INTO organizations(id,name) VALUES(1,'Demo')");
-        db.update("INSERT INTO users(id,display_name) VALUES(1,'Manager'),(2,'Agent'),(3,'CX'),(4,'Planner')");
-        db.update("INSERT INTO organization_members(organization_id,user_id,role) VALUES(1,1,'MANAGER'),(1,2,'AGENT'),(1,4,'PLANNER')");
+        db.update("INSERT INTO users(id,display_name) VALUES(1,'Manager'),(2,'Agent'),(3,'CX'),(4,'Planner'),(5,'Owner')");
+        // 5: 대표. 고객 가치는 대표·운영 관리자·마케팅 담당자만 봄(결정사항 D31)
+        db.update("INSERT INTO organization_members(organization_id,user_id,role) VALUES(1,1,'MANAGER'),(1,2,'AGENT'),(1,4,'PLANNER'),(1,5,'OWNER')");
         LegacyCxManagerFixture.restore(db, 1, 3);
         db.update("INSERT INTO organization_settings(organization_id) VALUES(1)");
         db.update("INSERT INTO customers(id,organization_id,external_key,name) VALUES(1,1,'demo-customer-1','김민지')");
@@ -199,9 +200,10 @@ class CdpIntegrationTest {
         long alias = db.queryForObject("SELECT alias_customer_id FROM customer_aliases", Long.class);
         assertThat(cdp.profile(1, 1, alias).get("redirectedFrom")).isEqualTo(alias);
         assertThat(db.queryForObject("SELECT delivered_at IS NOT NULL FROM fulfillments f JOIN orders o ON o.id=f.order_id WHERE o.source_order_id='o-1'", Boolean.class)).isTrue();
-        // 상담사에게는 가치·세그먼트·VIP 기준 충족을 주지 않는다
+        // 고객 가치·세그먼트·VIP 기준 충족은 대표·운영 관리자·마케팅 담당자만(D31): 상담사·팀장에게는 칸이 없음
         assertThat(cdp.profile(1, 2, target)).doesNotContainKey("value");
-        assertThat(cdp.profile(1, 1, target)).containsKey("value");
+        assertThat(cdp.profile(1, 1, target)).as("팀장").doesNotContainKey("value");
+        assertThat(cdp.profile(1, 5, target)).as("대표").containsKey("value");
         assertThatThrownBy(() -> cdp.profile(1, 4, target)).isInstanceOf(ApiException.class);
         assertThatThrownBy(() -> db.update("UPDATE customer_aliases SET reason='x'")).hasMessageContaining("append-only");
         // 합친 뒤에도 고객 화면은 원래 고객 번호로 본인 것만 본다(출력물 설계 S2 시험)

@@ -61,8 +61,9 @@ class Stage5aIntegrationTest {
     void reset() {
         db.execute("TRUNCATE organizations,users,mock_commerce_orders,mock_cancellation_results,products,cdp_ingestion_runs RESTART IDENTITY CASCADE");
         db.update("INSERT INTO organizations(id,name) VALUES(1,'Demo')");
-        db.update("INSERT INTO users(id,display_name) VALUES(1,'Manager'),(2,'Agent'),(3,'CX'),(4,'Planner')");
-        db.update("INSERT INTO organization_members(organization_id,user_id,role) VALUES(1,1,'MANAGER'),(1,2,'AGENT'),(1,4,'PLANNER')");
+        db.update("INSERT INTO users(id,display_name) VALUES(1,'Manager'),(2,'Agent'),(3,'CX'),(4,'Planner'),(5,'Owner')");
+        // 5: 대표. 고객 가치는 대표·운영 관리자·마케팅 담당자만 봄(결정사항 D31)
+        db.update("INSERT INTO organization_members(organization_id,user_id,role) VALUES(1,1,'MANAGER'),(1,2,'AGENT'),(1,4,'PLANNER'),(1,5,'OWNER')");
         LegacyCxManagerFixture.restore(db, 1, 3);
         db.update("INSERT INTO organization_settings(organization_id, feedback_target_recipients) VALUES(1, '{\"PRODUCT\":{\"department\":\"상품팀\",\"owner\":\"담당\"}}')");
     }
@@ -157,7 +158,10 @@ class Stage5aIntegrationTest {
         assertThat((List<?>) improvements.proposals(1, 2, issue).get("items")).hasSize(1);
         assertThat(((List<?>) improvements.proposal(1, 1, proposal).get("revisions"))).hasSize(2);
         assertThat((List<?>) improvements.actions(1, 1, false).get("items")).hasSize(1);
-        assertThat((List<?>) improvements.impacts(1, 3, issue).get("items")).hasSize(1);
+        assertThat((List<?>) improvements.actions(1, 1, true).get("items")).as("완료·취소 포함 목록(예전에는 SQL 공백 누락으로 500)").hasSize(1);
+        assertThat((List<?>) improvements.impacts(1, 5, issue).get("items")).hasSize(1);
+        assertThatThrownBy(() -> improvements.impacts(1, 3, issue)).as("옛 CS/CX 관리자는 가치 담긴 영향 분석 403(D31)").isInstanceOf(ApiException.class);
+        assertThatThrownBy(() -> improvements.impacts(1, 1, issue)).as("팀장도 403(D31)").isInstanceOf(ApiException.class);
         assertThatThrownBy(() -> improvements.impacts(1, 2, issue)).as("상담사는 가치 담긴 영향 분석 403").isInstanceOf(ApiException.class);
         Map<String, Object> page = issues.list(1, 2, null, 0, 20);
         assertThat(page.get("lastRun")).isNotNull();
@@ -165,8 +169,9 @@ class Stage5aIntegrationTest {
         assertThat(((Map<?, ?>) ((List<?>) issues.evidence(1, 4, issue).get("items")).get(0)).get("masked")).isEqualTo(true);
         // Customer 360: 가치 스냅샷은 팀장에게만, 상담사에게는 value 없음
         long customer = db.queryForObject("SELECT customer_id FROM voc_sources LIMIT 1", Long.class);
-        assertThat(((Map<?, ?>) cdp.profile(1, 1, customer).get("value")).get("latestSnapshot")).isNotNull();
+        assertThat(((Map<?, ?>) cdp.profile(1, 5, customer).get("value")).get("latestSnapshot")).isNotNull();
         assertThat(cdp.profile(1, 2, customer)).doesNotContainKey("value");
+        assertThat(cdp.profile(1, 1, customer)).as("팀장에게는 가치 칸 없음(D31)").doesNotContainKey("value");
     }
 
     @Test

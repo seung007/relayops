@@ -70,8 +70,9 @@ class ReviewFixesIntegrationTest {
     void reset() {
         db.execute("TRUNCATE organizations,users,mock_commerce_orders,mock_cancellation_results,products,cdp_ingestion_runs RESTART IDENTITY CASCADE");
         db.update("INSERT INTO organizations(id,name) VALUES(1,'Demo')");
-        db.update("INSERT INTO users(id,display_name) VALUES(1,'Manager'),(2,'Agent'),(3,'CX'),(4,'Planner')");
-        db.update("INSERT INTO organization_members(organization_id,user_id,role) VALUES(1,1,'MANAGER'),(1,2,'AGENT'),(1,4,'PLANNER')");
+        db.update("INSERT INTO users(id,display_name) VALUES(1,'Manager'),(2,'Agent'),(3,'CX'),(4,'Planner'),(5,'Owner')");
+        // 5: 대표. 고객 가치는 대표·운영 관리자·마케팅 담당자만 봄(결정사항 D31)
+        db.update("INSERT INTO organization_members(organization_id,user_id,role) VALUES(1,1,'MANAGER'),(1,2,'AGENT'),(1,4,'PLANNER'),(1,5,'OWNER')");
         LegacyCxManagerFixture.restore(db, 1, 3);
         db.update("INSERT INTO organization_settings(organization_id) VALUES(1)");
     }
@@ -255,7 +256,7 @@ class ReviewFixesIntegrationTest {
         db.update("INSERT INTO customers(id,organization_id,external_key,name,tier) VALUES(500,1,'vip-tier','등급만VIP','VIP'),(501,1,'buyer','순결제','STANDARD'),(502,1,'frequent','완료주문','STANDARD')");
         Long[] tierOnly = {500L}, buyer = {501L}, frequent = {502L};
         assertThat(cdp.vipCriteriaMet(1, tierOnly, now)).as("등급 VIP여도 주문이 없으면 미충족").isFalse();
-        assertThat(cdp.profile(1, 1, 500L).get("value")).extracting("vipCriteriaMet").isEqualTo(false);
+        assertThat(cdp.profile(1, 5, 500L).get("value")).extracting("vipCriteriaMet").isEqualTo(false);
 
         order(501, "V-1", "PAID", 600_000, recent, "DELIVERED");
         long refunded = order(501, "V-2", "PAID", 500_000, recent, "DELIVERED");

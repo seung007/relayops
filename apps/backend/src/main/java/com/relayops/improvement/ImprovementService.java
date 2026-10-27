@@ -522,7 +522,7 @@ public class ImprovementService {
 
     public Map<String, Object> impacts(long org, long actorId, long issueId) {
         Actor actor = member(org, actorId);
-        if (actor.role() == Actor.Role.AGENT) deny("상담사는 고객 가치가 담긴 영향 분석을 볼 수 없습니다.");
+        if (!actor.canSeeCustomerValue()) deny("고객 가치가 담긴 영향 분석은 대표·운영 관리자·마케팅 담당자만 볼 수 있습니다.");
         issueRow(org, issueId);
         List<Map<String, Object>> items = new ArrayList<>();
         for (Long id : db.queryForList("SELECT id FROM issue_value_impacts WHERE organization_id=? AND issue_id=? ORDER BY id DESC", Long.class, org, issueId)) {
@@ -577,7 +577,7 @@ public class ImprovementService {
         member(org, actorId);
         List<Map<String, Object>> items = new ArrayList<>();
         for (Long id : db.queryForList("""
-                SELECT id FROM improvement_actions WHERE organization_id=?""" + (includeDone ? "" : " AND status NOT IN ('COMPLETED','CANCELED')") + """
+                SELECT id FROM improvement_actions WHERE organization_id=?""" + (includeDone ? "" : " AND status NOT IN ('COMPLETED','CANCELED')") + " " + """
                  ORDER BY array_position(ARRAY['PLANNED','IN_PROGRESS','MEASURING','COMPLETED','CANCELED']::varchar[], status),
                           measure_from + make_interval(days => period_days), id""", Long.class, org)) {
             Map<String, Object> v = actionView(org, id);

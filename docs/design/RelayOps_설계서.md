@@ -1224,7 +1224,7 @@ Java는 정책 원본·승인·회사 권한·활성 판 포인터를 소유해�
 | 저장된 뷰 | **신규** | 검색 0건 |
 | 상담 배정 상태·보류 사유 | **신규** 칸 `assignment_status`·`snooze_reason`(상담 상태 4종은 그대로) | 검색 0건 |
 | 참여 상담 | **신규** 권한 관계, 후속 범위 | 검색 0건 |
-| 고객 가치 읽기 권한 | **수정** (지금 ADMIN·MANAGER·CX_MANAGER·PLANNER → OWNER·MARKETER·ADMIN) | [원문 확인] `value/CustomerValueService.java` 303행 |
+| 고객 가치 읽기 권한 | **수정** (지금 ADMIN·MANAGER·CX_MANAGER·PLANNER → OWNER·MARKETER·ADMIN). 2026-10-27 반영: 고객 프로필 가치 칸·가치 결과 읽기·개선 영향 분석이 같은 허용 목록(`Actor.canSeeCustomerValue`) | [원문 확인] `value/CustomerValueService.java` 303행 |
 | 수신 동의 | **신규** | 마이그레이션 검색 0건 |
 | 고객 식별·원천 수집·고객 가치 | **존재**(재사용), 동의 종류 추가는 **수정** | 종합분석 05 |
 | 흐름·발송·상태 계산 | **신규** | 종합분석 01·05 |
