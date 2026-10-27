@@ -88,6 +88,7 @@
 - 2026-10-27 S4 흐름 결과 판정 판·기간 보고(`feature/flow-period-report`, base 주기 제안, V49). 다음: 비회원 방문자 문의·FAKE 주문 증명.
 - 2026-10-27 S4 비회원 방문자 문의·FAKE 주문 증명(`feature/visitor-order-proof`, base 기간 보고, V50). S4 승인 기능 네 개 완료. 다음: S5 인프라 구조도·배치 선택안.
 - 2026-10-27 S5 인프라(`feature/infra-release`, base 비회원 주문 증명): 수동 릴리스(SHA 지정·digest·release.json·백업 규칙), 운영 compose 실행 설정 명시·네트워크 분리, 합성 가드 내부 이름 허용, 신뢰 프록시 주소, 모델 묶음 이미지, 로컬 재현 스크립트. 합성 컨테이너 재현 14개 점검 통과. 선택 필요는 설계서 6부 3장. 다음: S6 대용량 실측(D1~D8).
+- 2026-10-27 S6 실측 진행 중(`perf/s6-measurements`, base 인프라·릴리스): D1 고객 2천 명에서 상태 계산 병목(고객마다 회사 구매일 재조회)을 고쳐 440초 → 20초, 독립 계산 대조 어긋남 0. 측정 중 원천 사건 순번 행 갱신이 한 거래 크기의 제곱으로 느는 문제 발견(결정 대기). 다음: D1 2만·10만 명, 거래 크기별 넣기 시간, 이어서 D2~D8.
 - 2026-10-27 옛 콘솔 API 결함(`fix/legacy-console-defects`): 개선 과제 완료 포함 목록 500 수정, 고객 가치 읽기를 대표·운영 관리자·마케팅 담당자로 좁힘(D31).
 - Python 실행: `cd apps/ai && uv sync --group dev && uv run pytest`. 모델 다시 학습: `uv run python -m app.cstype.train --out models/cstype --code-version <sha>`.
 

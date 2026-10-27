@@ -28,6 +28,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.TreeSet;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * 고객 한 명의 생애 단계를 원천 유효 주문·일별 상점 주기·회사값으로 계산한다(설계서 2부 1장, 부록 B-8 "고객 상태 조회 첫 구현").
@@ -45,6 +46,13 @@ public class CustomerStateService {
 
     private final JdbcTemplate db;
     private final Clock clock;
+    /**
+     * 실행 입력이 고정된(사건 경계가 있는) 계산에서 회사 전체 구매일을 회사마다 한 벌만 둔다. 같은 입력(경계·기준 시각·설정 판·시간대)이면
+     * 결과가 같으므로 고객마다 다시 읽지 않는다(S6 D1 실측: 고객마다 다시 읽어 2천 명에 434초). 입력이 다르면 새로 읽어 바꾼다.
+     */
+    private final Map<Long, SharedDates> sharedDates = new ConcurrentHashMap<>();
+
+    private record SharedDates(String key, Map<Long, TreeSet<LocalDate>> dates) {}
 
     public CustomerStateService(JdbcTemplate db) {
         this.db = db;
@@ -352,7 +360,18 @@ public class CustomerStateService {
         }
 
         private Map<Long, TreeSet<LocalDate>> purchaseDates() {
-            if (purchaseDates == null) purchaseDates = CustomerStateService.this.purchaseDates(organizationId, input);
+            if (purchaseDates != null) return purchaseDates;
+            if (input.inputEventSeq() == null) {
+                purchaseDates = CustomerStateService.this.purchaseDates(organizationId, input);
+                return purchaseDates;
+            }
+            String key = input.inputEventSeq() + "|" + input.asOf() + "|" + input.company().settings().version() + "|" + input.company().zone().getId();
+            SharedDates shared = sharedDates.get(organizationId);
+            if (shared == null || !shared.key().equals(key)) {
+                shared = new SharedDates(key, Map.copyOf(CustomerStateService.this.purchaseDates(organizationId, input)));
+                sharedDates.put(organizationId, shared);
+            }
+            purchaseDates = shared.dates();
             return purchaseDates;
         }
     }

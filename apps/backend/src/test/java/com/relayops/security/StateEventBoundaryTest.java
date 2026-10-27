@@ -114,6 +114,32 @@ class StateEventBoundaryTest {
         return Map.of("stage", state.result().stage().name(), "reason_code", state.result().reasonCode(), "order_count", state.result().facts().orderCount());
     }
 
+    /**
+     * 같은 사건 경계에서는 회사 전체 구매일을 고객마다 다시 읽지 않고 한 벌을 나눠 쓴다(S6 D1). 경계가 바뀌면 새로 읽어야 한다:
+     * 옛 구매일을 계속 쓰면 경계 뒤에 들어온 주문 간격이 빠져 아직 저장 안 된 날짜의 상점 주기가 기본값으로 남는다.
+     */
+    @Test
+    void aNewEventBoundaryRereadsTheSharedCompanyPurchaseDates() {
+        LocalDate first = today.minusDays(3000);
+        LocalDate second = today.minusDays(2999);
+        long early = customer(orgB);
+        order(orgB, early, first.minusDays(5).atTime(12, 0).atZone(SEOUL).toInstant());
+        CustomerStateService.StateInput before = new CustomerStateService.StateInput(Instant.now(), states.committedInputSeq(orgB), 0, states.settings(orgB));
+        assertThat(states.state(orgB, early, first, before).result().storeCycle().source().name()).isEqualTo("DEFAULT");
+
+        for (int i = 0; i < 40; i++) {
+            long c = customer(orgB);
+            order(orgB, c, second.minusDays(100).atTime(12, 0).atZone(SEOUL).toInstant());
+            order(orgB, c, second.minusDays(90).atTime(12, 0).atZone(SEOUL).toInstant());
+        }
+        long late = customer(orgB);
+        order(orgB, late, second.minusDays(5).atTime(12, 0).atZone(SEOUL).toInstant());
+        CustomerStateService.StateInput after = new CustomerStateService.StateInput(Instant.now(), states.committedInputSeq(orgB), 0, states.settings(orgB));
+        var cycle = states.state(orgB, late, second, after).result().storeCycle();
+        assertThat(cycle.source().name()).isEqualTo("STORE");
+        assertThat(cycle.cycleDays()).isEqualTo(10);
+    }
+
     @Test
     void theEventProjectionCountsOrdersLikeTheLedgerForProductlessMultiLineAndSameDayOrders() {
         long c = customer(orgA);
