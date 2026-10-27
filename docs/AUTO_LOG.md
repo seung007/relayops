@@ -117,3 +117,4 @@
 - 2026-10-27T00:25:00.774Z · changed · `apps/backend/src/test/java/com/relayops/crm/flow/ConsumableFlowServiceTest.java`
 - 2026-10-27T01:00:04.454Z · changed · `apps/backend/src/test/java/com/relayops/security/FlowEvaluationRunApiTest.java`
 - 2026-10-27T01:00:44.694Z · changed · `apps/backend/src/test/java/com/relayops/security/PublishedCustomerStateApiTest.java`
+- 2026-10-27T01:45:00.131Z · changed · `apps/backend/src/test/java/com/relayops/crm/flow/ConsumableFlowServiceTest.java`

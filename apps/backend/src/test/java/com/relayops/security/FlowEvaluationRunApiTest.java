@@ -147,10 +147,15 @@ class FlowEvaluationRunApiTest {
         assertThat(java.time.Instant.parse(snapshot.get("stateGate").get("finishedAt").asText()))
                 .as("상태 실행이 진입보다 먼저 끝남").isBefore(((Timestamp) e.get("enrolled_at")).toInstant());
         assertThat(snapshot.get("flowJobRunId").asLong()).isEqualTo(flowJob);
-        assertThat(java.time.Instant.parse(snapshot.get("evaluatedAt").asText()).truncatedTo(java.time.temporal.ChronoUnit.MICROS))
-                .as("선정 기준 시각 = 진입 시각(DB는 마이크로초로 반올림)")
-                .isCloseTo(((Timestamp) e.get("enrolled_at")).toInstant(), org.assertj.core.api.Assertions.within(1, java.time.temporal.ChronoUnit.MICROS));
-        assertThat(snapshot.get("orderWatermark").asLong()).isGreaterThanOrEqualTo(((Number) e.get("base_order_id")).longValue());
+        Map<String, Object> flowRun = db.queryForMap("SELECT basis_date, as_of_at, input_watermark FROM job_runs WHERE id = ?", flowJob);
+        assertThat(java.time.Instant.parse(snapshot.get("evaluatedAt").asText())).as("선정 기준 시각 = 흐름 실행 행의 as_of_at")
+                .isEqualTo(((Timestamp) flowRun.get("as_of_at")).toInstant());
+        assertThat(snapshot.get("basisDate").asText()).isEqualTo(flowRun.get("basis_date").toString());
+        JsonNode boundary = snapshot.get("inputBoundary");
+        assertThat(boundary.get("source").asText()).isEqualTo("JOB_RUN");
+        assertThat(boundary.get("orderIdWatermark").asLong()).as("선정 쿼리가 쓴 주문 경계 = 실행 행의 input_watermark")
+                .isEqualTo(((Number) flowRun.get("input_watermark")).longValue()).isGreaterThanOrEqualTo(((Number) e.get("base_order_id")).longValue());
+        assertThat(snapshot.has("maxOrderIdAtWrite")).as("참고값은 경계와 따로").isTrue();
         JsonNode chosen = snapshot.get("chosen");
         assertThat(chosen.get("lineId").asLong()).isEqualTo(((Number) e.get("base_line_id")).longValue());
         assertThat(chosen.get("orderId").asLong()).isEqualTo(((Number) e.get("base_order_id")).longValue());
@@ -169,6 +174,7 @@ class FlowEvaluationRunApiTest {
         JsonNode singleSnapshot = new com.fasterxml.jackson.databind.ObjectMapper().readTree(db.queryForObject(
                 "SELECT input_snapshot::text FROM crm_flow_enrollments WHERE customer_id = ?", String.class, single));
         assertThat(singleSnapshot.get("flowJobRunId").isNull()).isTrue();
+        assertThat(singleSnapshot.get("inputBoundary").get("source").asText()).isEqualTo("EVALUATION");
         assertThat(singleSnapshot.get("stateGate").get("jobRunId").asLong()).isEqualTo(stateJob);
 
         // 과거 날짜 정정: 진입·근거·발송 시도는 그대로
@@ -182,6 +188,96 @@ class FlowEvaluationRunApiTest {
         assertThat(db.queryForObject("SELECT string_agg(id || ':' || status || ':' || input_snapshot::text, '|' ORDER BY id) FROM crm_flow_enrollments",
                 String.class)).isEqualTo(before);
         assertThat(db.queryForObject("SELECT count(*) FROM crm_message_attempts", Integer.class)).isEqualTo(attempts);
+    }
+
+    /**
+     * 입력 고정의 실제 범위(부록 B-8 "흐름 진입 선정 근거 기록"의 입력 고정): 실패 뒤 재개는 같은 실행 행의 기준 시각·주문 경계로 고르고,
+     * 경계 뒤에 생긴 주문은 그 실행에서 쓰지 않음. 기존 주문의 취소는 경계 시점으로 되돌리지 못해 평가 때 이미 알려진 취소가 반영됨(보내지 않는 쪽).
+     * 진입 뒤 취소는 근거를 고치지 않고 다음 평가의 최신 검사가 멈춤.
+     */
+    @Test
+    void aResumedRunSelectsWithTheOriginalBoundaryAndOnlyKnownCancellationsAreApplied() throws Exception {
+        flow(true);
+        long failing = dueCustomer();
+        long canceledLater = dueCustomer();
+        long lateBuyer = db.queryForObject("INSERT INTO customers(organization_id, external_key, name) VALUES (?, ?, '합성 고객') RETURNING id",
+                Long.class, orgA, "late-" + System.nanoTime());
+        db.update("""
+                INSERT INTO crm_consent_events(organization_id, customer_id, channel, purpose, status, source, source_event_id, source_occurred_at, evidence_ref, is_fake)
+                VALUES (?, ?, 'EMAIL', 'ADVERTISING', 'GRANTED', 'FAKE_SHOP', ?, now() - interval '90 days', 'fake-evidence', TRUE)""", orgA, lateBuyer,
+                "consent-late-" + lateBuyer);
+        stateRun();
+        // 시험에서만: 이 고객의 진입을 쓰려 하면 실패 → 같은 실행이 이 고객에서 FAILED
+        db.execute("""
+                CREATE OR REPLACE FUNCTION test_fail_flow_entry() RETURNS trigger AS $$
+                BEGIN IF NEW.customer_id = %d THEN RAISE EXCEPTION 'test failure'; END IF; RETURN NEW; END; $$ LANGUAGE plpgsql""".formatted(failing));
+        db.execute("CREATE TRIGGER test_fail_flow_entry BEFORE INSERT ON crm_flow_enrollments FOR EACH ROW EXECUTE FUNCTION test_fail_flow_entry()");
+        JsonNode failed;
+        try {
+            failed = run(as(MARKETER)).json();
+        } finally {
+            db.execute("DROP TRIGGER test_fail_flow_entry ON crm_flow_enrollments");
+        }
+        assertThat(failed.get("status").asText()).isEqualTo("FAILED");
+        Map<String, Object> flowRun = db.queryForMap("""
+                SELECT id, basis_date, as_of_at, input_watermark FROM job_runs WHERE job_key = 'crm.flow-evaluation.CONSUMABLE_REORDER_V1'""");
+        long boundary = ((Number) flowRun.get("input_watermark")).longValue();
+
+        // 실패와 재개 사이: 경계 뒤 새 주문(늦게 들어온 구매), 아직 평가 안 된 고객의 기존 주문 취소
+        long lateOrder = lateDuePurchase(lateBuyer);
+        assertThat(lateOrder).isGreaterThan(boundary);
+        db.update("UPDATE orders SET status = 'CANCELED', canceled_at = now() WHERE customer_id = ?", canceledLater);
+
+        java.time.Instant beforeResume = java.time.Instant.now();
+        JsonNode resumed = run(as(MARKETER)).json();
+        assertThat(resumed.get("status").asText()).isEqualTo("SUCCEEDED");
+        assertThat(resumed.get("attemptNo").asInt()).isEqualTo(2);
+        assertThat(Long.parseLong(resumed.get("runId").asText())).isEqualTo(((Number) flowRun.get("id")).longValue());
+
+        JsonNode snapshot = new com.fasterxml.jackson.databind.ObjectMapper().readTree(db.queryForObject(
+                "SELECT input_snapshot::text FROM crm_flow_enrollments WHERE customer_id = ?", String.class, failing));
+        assertThat(java.time.Instant.parse(snapshot.get("evaluatedAt").asText())).as("재개해도 처음 실행 행의 기준 시각")
+                .isEqualTo(((Timestamp) flowRun.get("as_of_at")).toInstant()).isBefore(beforeResume);
+        assertThat(snapshot.get("basisDate").asText()).isEqualTo(flowRun.get("basis_date").toString());
+        assertThat(snapshot.get("stateGate").get("basisDate").asText()).isEqualTo(flowRun.get("basis_date").toString());
+        assertThat(snapshot.get("inputBoundary").get("orderIdWatermark").asLong()).isEqualTo(boundary);
+        assertThat(snapshot.get("maxOrderIdAtWrite").asLong()).as("참고값은 경계 뒤 주문까지 봄").isGreaterThanOrEqualTo(lateOrder);
+        assertThat(enrollments(lateBuyer)).as("경계 뒤 주문은 이 실행에서 쓰지 않음").isZero();
+        assertThat(enrollments(canceledLater)).as("평가 때 이미 알려진 취소는 반영(되돌려 고정하지 않음)").isZero();
+
+        // 경계 뒤 주문은 다음 평가(고객 한 명 평가는 그 순간 경계)에서 쓰임
+        Session marketer = as(MARKETER);
+        assertThat(marketer.http().post("/api/console/crm/flow-evaluations", Map.of("customerId", Long.toString(lateBuyer)), CSRF_HEADER,
+                marketer.token()).status()).isEqualTo(200);
+        assertThat(enrollments(lateBuyer)).isEqualTo(1);
+
+        // 진입 뒤 기준 주문 취소: 근거는 그대로, 다음 평가의 최신 검사가 멈춤
+        String evidence = db.queryForObject("SELECT input_snapshot::text || decision_reasons::text FROM crm_flow_enrollments WHERE customer_id = ?",
+                String.class, failing);
+        db.update("UPDATE orders SET status = 'CANCELED', canceled_at = now() WHERE customer_id = ?", failing);
+        assertThat(marketer.http().post("/api/console/crm/flow-evaluations", Map.of("customerId", Long.toString(failing)), CSRF_HEADER,
+                marketer.token()).status()).isEqualTo(200);
+        Map<String, Object> stopped = db.queryForMap("""
+                SELECT status, stop_reason, input_snapshot::text || decision_reasons::text AS evidence FROM crm_flow_enrollments WHERE customer_id = ?""", failing);
+        assertThat(stopped.get("status")).isEqualTo("STOPPED");
+        assertThat(stopped.get("stop_reason")).isEqualTo("RETURN");
+        assertThat(stopped.get("evidence")).as("선정 근거는 고치지 않음").isEqualTo(evidence);
+    }
+
+    /** dueCustomer와 같은 날짜로 구매를 넣되 지금 커밋한다(실행 경계 뒤 주문 ID). */
+    long lateDuePurchase(long customer) {
+        long product = db.queryForObject("INSERT INTO products(organization_id, sku, name, category) VALUES (?, ?, '합성 세제', 'HOME_APPLIANCE') RETURNING id",
+                Long.class, orgA, "LATE-" + System.nanoTime());
+        db.update("INSERT INTO crm_product_cycles(organization_id, product_id, version, enabled, cycle_days, reason, set_by) VALUES (?, ?, 1, TRUE, 30, '합성', ?)",
+                orgA, product, marketer);
+        ZonedDateTime now = ZonedDateTime.now(SEOUL);
+        LocalDate base = now.toLocalDate().minusDays(now.getHour() < 10 ? 28 : 27);
+        long order = db.queryForObject("""
+                INSERT INTO orders(organization_id, customer_id, order_number, status, amount, ordered_at) VALUES (?, ?, ?, 'PAID', 9000, ?) RETURNING id""",
+                Long.class, orgA, customer, "ORD-LATE-" + System.nanoTime(), Timestamp.from(base.atTime(12, 0).atZone(SEOUL).toInstant()));
+        db.update("INSERT INTO order_items(organization_id, order_id, product_name, quantity, unit_price, product_id) VALUES (?, ?, '합성 세제', 1, 9000, ?)",
+                orgA, order, product);
+        return order;
     }
 
     @Test

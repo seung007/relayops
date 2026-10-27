@@ -123,11 +123,13 @@ public class DailyCustomerRuns {
         return load(organizationId, claim.runId(), claim.attemptNo(), false, null);
     }
 
+    /** 실행 행을 처음 만들 때 기준 시각(as_of_at)과 주문 경계(input_watermark)를 정하고, 재개(같은 행)에서는 바꾸지 않는다(부록 B-2 입력 고정). */
     private Object claim(String jobKey, long organizationId, LocalDate basis, Instant now, String owner, long actorUserId) {
         db.update("""
-                INSERT INTO job_runs(organization_id, job_key, basis_date, purpose, revision, as_of_at)
-                VALUES (?, ?, ?, 'SCHEDULED', 0, ?) ON CONFLICT (organization_id, job_key, basis_date, purpose, revision) DO NOTHING""",
-                organizationId, jobKey, Date.valueOf(basis), Timestamp.from(now));
+                INSERT INTO job_runs(organization_id, job_key, basis_date, purpose, revision, as_of_at, input_watermark)
+                VALUES (?, ?, ?, 'SCHEDULED', 0, ?, (SELECT COALESCE(max(id), 0) FROM orders WHERE organization_id = ?))
+                ON CONFLICT (organization_id, job_key, basis_date, purpose, revision) DO NOTHING""",
+                organizationId, jobKey, Date.valueOf(basis), Timestamp.from(now), organizationId);
         Map<String, Object> run = db.queryForMap("""
                 SELECT id, status, lease_until, processed_count, (cursor->>'lastCustomerId')::bigint AS last_customer_id FROM job_runs
                 WHERE organization_id = ? AND job_key = ? AND basis_date = ? AND purpose = 'SCHEDULED' AND revision = 0 FOR UPDATE""",

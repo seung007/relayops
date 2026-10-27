@@ -58,9 +58,16 @@ class FlowEvaluationRuns implements DailyCustomerRuns.Job {
         flows.evaluate(organizationId, customerId, Instant.now());
     }
 
-    /** 하루 실행 안의 평가는 실행 번호를 진입 근거에 남긴다(부록 B-8 "흐름 진입 선정 근거 기록"). */
+    /**
+     * 하루 실행 안의 선정은 실행 행이 처음 만들어질 때 고정한 기준 시각·주문 경계와 전달받은 기준일을 쓴다(재개·자정 넘김에도 같음,
+     * 부록 B-8 "흐름 진입 선정 근거 기록"의 입력 고정). 진행 중 진입의 중단·발송은 실제 지금 시각으로 판단한다.
+     */
     @Override
     public void evaluateInRun(long organizationId, long customerId, long actorUserId, long jobRunId, LocalDate basis) {
-        flows.evaluate(organizationId, customerId, Instant.now(), jobRunId);
+        ConsumableFlowService.Selection selection = db.queryForObject("""
+                SELECT as_of_at, input_watermark FROM job_runs WHERE organization_id = ? AND id = ?""",
+                (rs, n) -> new ConsumableFlowService.Selection("JOB_RUN", jobRunId, basis, rs.getTimestamp("as_of_at").toInstant(),
+                        rs.getLong("input_watermark")), organizationId, jobRunId);
+        flows.evaluate(organizationId, customerId, Instant.now(), selection);
     }
 }

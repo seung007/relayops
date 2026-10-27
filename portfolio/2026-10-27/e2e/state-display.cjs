@@ -14,6 +14,8 @@ const sql = (text) => execFileSync('docker', ['exec', 'relayops-fu-e2e-db', 'psq
   const browser = await chromium.launch();
   const page = await (await browser.newContext({ viewport: { width: 1280, height: 900 } })).newPage();
   page.on('console', (m) => { if (m.type() === 'error') log.push(`[console] ${m.text()}`); });
+  // 처리되지 않은 브라우저 예외는 console 오류와 따로 모은다(console 검사만으로는 잡히지 않음)
+  page.on('pageerror', (e) => log.push(`[pageerror] ${e.message}`));
   await page.goto(`${STAFF}/crm`);
   await page.fill('input[name=email]', 'f0-admin@f0.relayops.test');
   await page.fill('input[name=password]', 'f0-synthetic-Passw0rd!');
@@ -48,6 +50,7 @@ const sql = (text) => execFileSync('docker', ['exec', 'relayops-fu-e2e-db', 'psq
 
   // 로그인 전 /me 401 같은 응답 코드 줄은 서버가 정한 응답이라 빼고, 화면 스크립트 오류만 본다
   check(!log.some((line) => line.startsWith('[console]') && !line.includes('Failed to load resource')), '화면 스크립트 오류 없음(응답 코드 줄 제외)');
+  check(!log.some((line) => line.startsWith('[pageerror]')), '처리되지 않은 브라우저 예외(pageerror) 0건');
   await browser.close();
   console.log(log.join('\n'));
   console.log(`OK ${log.filter((l) => l.startsWith('OK')).length} / NG ${fail.length}`);

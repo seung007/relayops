@@ -65,6 +65,12 @@ public class ConsumableFlowService {
 
     public record Evaluation(String flowStatus, List<Long> enrolled, int missed, List<String> skippedReasons, List<Map<String, Object>> enrollments) {}
 
+    /**
+     * 새 진입을 고르는 입력 경계(부록 B-8 "흐름 진입 선정 근거 기록"의 입력 고정). 하루 실행은 실행 행의 기준일·as_of_at·input_watermark(JOB_RUN),
+     * 고객 한 명 평가는 평가 시작 때 읽은 지금 시각·주문 ID 최댓값(EVALUATION). 진행 중 진입의 중단·발송 판단에는 쓰지 않는다.
+     */
+    public record Selection(String source, Long jobRunId, LocalDate basisDate, Instant asOf, long orderIdWatermark) {}
+
     static Instant step1(LocalDate basePurchase, int cycleDays, ZoneId zone) {
         return basePurchase.plusDays(cycleDays - 3L).atTime(LocalTime.of(10, 0)).atZone(zone).toInstant();
     }
@@ -91,15 +97,22 @@ public class ConsumableFlowService {
 
     /** 유효 구매 품목(결제 성공, 취소·결제 환불·반품 환불 제외, 품목 ACTIVE, 상품 연결). (ordered_at, order_id, line_id) 순. */
     List<Line> validLines(long organizationId, long customerId, Instant until) {
+        return validLines(organizationId, customerId, until, Long.MAX_VALUE);
+    }
+
+    /**
+     * 주문 경계 안의 유효 품목. 취소·결제 환불·반품 환불은 원장의 지금 값이라 경계 시점으로 되돌리지 않는다(이미 알려진 취소·환불은 빠짐).
+     */
+    List<Line> validLines(long organizationId, long customerId, Instant until, long orderIdWatermark) {
         return db.query("""
                 SELECT oi.id AS line_id, o.id AS order_id, oi.product_id, o.ordered_at
                 FROM order_items oi JOIN orders o ON o.id = oi.order_id AND o.organization_id = oi.organization_id
                 LEFT JOIN payments p ON p.order_id = o.id AND p.organization_id = o.organization_id
                 LEFT JOIN order_returns r ON r.order_id = o.id AND r.organization_id = o.organization_id
                 WHERE o.organization_id = ? AND o.customer_id = ? AND o.status = 'PAID' AND COALESCE(p.status, 'PAID') = 'PAID'
-                  AND r.refunded_at IS NULL AND oi.status = 'ACTIVE' AND oi.product_id IS NOT NULL AND o.ordered_at <= ?
+                  AND r.refunded_at IS NULL AND oi.status = 'ACTIVE' AND oi.product_id IS NOT NULL AND o.ordered_at <= ? AND o.id <= ?
                 ORDER BY o.ordered_at, o.id, oi.id""", (rs, n) -> new Line(rs.getLong("line_id"), rs.getLong("order_id"), rs.getLong("product_id"),
-                rs.getTimestamp("ordered_at").toInstant()), organizationId, customerId, Timestamp.from(until));
+                rs.getTimestamp("ordered_at").toInstant()), organizationId, customerId, Timestamp.from(until), orderIdWatermark);
     }
 
     record Cycle(int version, boolean enabled, int days) {}
@@ -130,8 +143,11 @@ public class ConsumableFlowService {
         return evaluate(organizationId, customerId, now, null);
     }
 
-    /** flowJobRunId: 하루 실행 안이면 그 실행 번호(진입 근거에 남김), 고객 한 명 평가면 null. */
-    public Evaluation evaluate(long organizationId, long customerId, Instant now, Long flowJobRunId) {
+    /**
+     * selection: 하루 실행이면 실행 행의 입력 경계, null이면 고객 한 명 평가로 보고 평가 시작 때 지금 시각·주문 ID 최댓값을 한 번 읽어 고정한다.
+     * now는 진행 중 진입의 중단·발송 판단과 진입 행의 기록 시각에 쓰는 실제 지금 시각.
+     */
+    public Evaluation evaluate(long organizationId, long customerId, Instant now, Selection selection) {
         return transaction.execute(status -> {
             db.queryForList("SELECT pg_advisory_xact_lock(?, ?)", CUSTOMER_GATE_LOCK, (int) (customerId ^ (customerId >>> 32)));
             ZoneId zone = states.settings(organizationId).zone();
@@ -139,11 +155,13 @@ public class ConsumableFlowService {
             List<Long> enrolled = new ArrayList<>();
             List<String> skipped = new ArrayList<>();
             int missed = 0;
+            Selection input = selection != null ? selection : new Selection("EVALUATION", null, LocalDate.ofInstant(now, zone), now, maxOrderId(organizationId));
+            List<Line> selectable = validLines(organizationId, customerId, input.asOf(), input.orderIdWatermark());
             List<Line> lines = validLines(organizationId, customerId, now);
 
             if (flow.isPresent() && flow.get().enabled()) {
                 Map<Long, Line> latestByProduct = new LinkedHashMap<>();
-                for (Line line : lines) latestByProduct.put(line.productId(), line);
+                for (Line line : selectable) latestByProduct.put(line.productId(), line);
                 record Candidate(Line base, Cycle cycle, Instant step1) {}
                 List<Candidate> due = new ArrayList<>();
                 for (Line base : latestByProduct.values()) {
@@ -151,8 +169,8 @@ public class ConsumableFlowService {
                     if (cycle.isEmpty() || !cycle.get().enabled()) continue;
                     LocalDate baseDate = LocalDate.ofInstant(base.orderedAt(), zone);
                     Instant step1 = step1(baseDate, cycle.get().days(), zone);
-                    if (step1.isBefore(flow.get().activatedAt()) || now.isBefore(step1) || exists(organizationId, customerId, base)) continue;
-                    if (!now.isBefore(step1.plus(STEP_VALIDITY))) {
+                    if (step1.isBefore(flow.get().activatedAt()) || input.asOf().isBefore(step1) || exists(organizationId, customerId, base)) continue;
+                    if (!input.asOf().isBefore(step1.plus(STEP_VALIDITY))) {
                         missed++;
                         continue;
                     }
@@ -192,7 +210,7 @@ public class ConsumableFlowService {
                             row.put("step1At", candidate.step1().toString());
                             dueView.add(row);
                         }
-                        Map<String, Object> snapshot = inputSnapshot(organizationId, now, zone, flowJobRunId, lines.size(), flow.get());
+                        Map<String, Object> snapshot = inputSnapshot(organizationId, input, zone, selectable.size(), flow.get());
                         snapshot.put("chosen", chosenView);
                         snapshot.put("dueCandidates", dueView);
                         List<String> reasons = new ArrayList<>(List.of("STEP1_DUE_WITHIN_48H", "NO_ACTIVE_PROMOTION", "CONSENT_GRANTED", "NO_CAUTION_FLAG",
@@ -228,11 +246,11 @@ public class ConsumableFlowService {
     private static final ObjectMapper JSON = new ObjectMapper();
 
     /**
-     * 선정 기준 시각·입력 범위·진입을 허용한 정기 상태 실행. 상태 실행은 회사·작업 키·기준일·SCHEDULED·revision 0으로 하나뿐이라 번호만 적는다
-     * (새 칸·외래 키 없음). 성공한 정기 실행이 없으면(서비스를 직접 부른 시험) null.
+     * 선정 기준 시각·입력 경계·진입을 허용한 정기 상태 실행. 상태 실행은 회사·작업 키·기준일·SCHEDULED·revision 0으로 하나뿐이라 번호만 적는다
+     * (새 칸·외래 키 없음). 기준일은 선정 입력의 기준일(하루 실행이면 실행 행의 기준일). 성공한 정기 실행이 없으면(서비스를 직접 부른 시험) null.
      */
-    private Map<String, Object> inputSnapshot(long organizationId, Instant now, ZoneId zone, Long flowJobRunId, int validLines, Flow flow) {
-        LocalDate basis = LocalDate.ofInstant(now, zone);
+    private Map<String, Object> inputSnapshot(long organizationId, Selection input, ZoneId zone, int validLines, Flow flow) {
+        LocalDate basis = input.basisDate();
         Map<String, Object> gate = db.query("""
                 SELECT id, finished_at FROM job_runs WHERE organization_id = ? AND job_key = ? AND basis_date = ? AND purpose = 'SCHEDULED' AND revision = 0
                   AND status = 'SUCCEEDED'""", (rs, n) -> {
@@ -245,16 +263,26 @@ public class ConsumableFlowService {
         Map<String, Object> flowView = new LinkedHashMap<>();
         flowView.put("activatedAt", flow.activatedAt() == null ? null : flow.activatedAt().toString());
         flowView.put("controlPercent", flow.controlPercent());
+        Map<String, Object> boundary = new LinkedHashMap<>();
+        boundary.put("source", input.source());
+        boundary.put("asOfAt", input.asOf().toString());
+        boundary.put("orderIdWatermark", input.orderIdWatermark());
         Map<String, Object> snapshot = new LinkedHashMap<>();
-        snapshot.put("evaluatedAt", now.toString());
+        snapshot.put("evaluatedAt", input.asOf().toString());
         snapshot.put("basisDate", basis.toString());
         snapshot.put("timezone", zone.getId());
         snapshot.put("stateGate", gate);
-        snapshot.put("flowJobRunId", flowJobRunId);
-        snapshot.put("orderWatermark", db.queryForObject("SELECT COALESCE(max(id), 0) FROM orders WHERE organization_id = ?", Long.class, organizationId));
+        snapshot.put("flowJobRunId", input.jobRunId());
+        snapshot.put("inputBoundary", boundary);
+        // 참고값: 진입 행을 쓰는 순간의 주문 ID 최댓값. 선정 쿼리의 경계가 아니다.
+        snapshot.put("maxOrderIdAtWrite", maxOrderId(organizationId));
         snapshot.put("validLineCount", validLines);
         snapshot.put("flow", flowView);
         return snapshot;
+    }
+
+    long maxOrderId(long organizationId) {
+        return db.queryForObject("SELECT COALESCE(max(id), 0) FROM orders WHERE organization_id = ?", Long.class, organizationId);
     }
 
     private static String json(Object value) {

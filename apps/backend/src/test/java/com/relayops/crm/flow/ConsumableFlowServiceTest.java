@@ -1,5 +1,7 @@
 package com.relayops.crm.flow;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -143,6 +145,41 @@ class ConsumableFlowServiceTest {
         assertThat(enrollment(c).get("status")).isEqualTo("STOPPED");
         assertThat(enrollment(c).get("stop_reason")).isEqualTo("PURCHASE");
         assertThat(attempts(c)).as("2단계는 보내지 않음").hasSize(1);
+    }
+
+    @Autowired FlowEvaluationRuns runs;
+
+    /**
+     * 자정을 넘겨 이어지는 하루 실행(부록 B-8 "흐름 진입 선정 근거 기록"의 입력 고정): 선정은 실행 행의 기준일·기준 시각(D일 23:59:30)으로 하고
+     * 근거의 basisDate·stateGate도 D일. 발송 판단은 실제 지금 시각이라 기한이 지난 단계는 EXPIRED(보내지 않음).
+     */
+    @Test
+    void aRunPastMidnightSelectsWithItsOwnBasisDayAndSendsOnlyByTheRealClock() throws Exception {
+        long p = product(30);
+        long c = customerInGroup("TREATMENT", p)[0];
+        LocalDate day = BASE.plusDays(27);
+        Instant asOf = at(day, 23, 59).plusSeconds(30);
+        long stateJob = db.queryForObject("""
+                INSERT INTO job_runs(organization_id, job_key, basis_date, purpose, revision, as_of_at, status, finished_at)
+                VALUES (?, 'crm.customer-state', ?, 'SCHEDULED', 0, ?, 'SUCCEEDED', ?)
+                ON CONFLICT (organization_id, job_key, basis_date, purpose, revision) DO UPDATE SET status = 'SUCCEEDED' RETURNING id""", Long.class,
+                org, java.sql.Date.valueOf(day), Timestamp.from(at(day, 1, 0)), Timestamp.from(at(day, 1, 5)));
+        long flowJob = db.queryForObject("""
+                INSERT INTO job_runs(organization_id, job_key, basis_date, purpose, revision, as_of_at, input_watermark, status)
+                VALUES (?, 'crm.flow-evaluation.CONSUMABLE_REORDER_V1', ?, 'SCHEDULED', 0, ?, (SELECT max(id) FROM orders WHERE organization_id = ?), 'READY')
+                ON CONFLICT (organization_id, job_key, basis_date, purpose, revision) DO UPDATE SET as_of_at = EXCLUDED.as_of_at,
+                    input_watermark = EXCLUDED.input_watermark RETURNING id""", Long.class, org, java.sql.Date.valueOf(day), Timestamp.from(asOf), org);
+
+        runs.evaluateInRun(org, c, 0, flowJob, day);
+
+        JsonNode snapshot = new ObjectMapper().readTree(db.queryForObject("SELECT input_snapshot::text FROM crm_flow_enrollments WHERE customer_id = ?",
+                String.class, c));
+        assertThat(snapshot.get("basisDate").asText()).isEqualTo(day.toString());
+        assertThat(Instant.parse(snapshot.get("evaluatedAt").asText())).isEqualTo(asOf);
+        assertThat(snapshot.get("stateGate").get("jobRunId").asLong()).isEqualTo(stateJob);
+        assertThat(snapshot.get("stateGate").get("basisDate").asText()).isEqualTo(day.toString());
+        assertThat(snapshot.get("flowJobRunId").asLong()).isEqualTo(flowJob);
+        assertThat(attempts(c)).extracting(a -> a.get("status")).as("지금 시각으로는 1·2단계 기한이 모두 지나 보내지 않음").containsExactly("EXPIRED", "EXPIRED");
     }
 
     /** 발송 직전 최신 수신 동의 검사(부록 B-8 "고객 상태 조회의 발행 결과 읽기"의 흐름 경계): 진입 뒤 철회하면 다음 단계를 보내지 않음. */
