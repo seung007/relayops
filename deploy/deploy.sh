@@ -55,13 +55,20 @@ psql_db() { $DC exec -T postgres psql -U relayops -d relayops -v ON_ERROR_STOP=1
 
 # DB 상태: "EXISTING <판>" / "EMPTY"(public에 표가 하나도 없는 새 DB) / "UNKNOWN <이유>". 불명을 0판으로 보지 않는다.
 db_state() {
-  local out
-  out=$(psql_db "SELECT CASE
-      WHEN to_regclass('public.flyway_schema_history') IS NOT NULL THEN
-        CASE WHEN EXISTS (SELECT 1 FROM flyway_schema_history WHERE NOT success) THEN 'UNKNOWN 실패한 마이그레이션 기록'
-             ELSE 'EXISTING ' || COALESCE((SELECT max(version::int) FROM flyway_schema_history WHERE success AND version IS NOT NULL)::text, 'none') END
+  local kind out
+  # 이력 표가 없을 때 그 표를 참조하는 문장은 분석 단계에서 실패하므로, 표 유무를 먼저 묻고 있을 때만 이력을 읽는다.
+  kind=$(psql_db "SELECT CASE WHEN to_regclass('public.flyway_schema_history') IS NOT NULL THEN 'HISTORY'
       WHEN (SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'public') = 0 THEN 'EMPTY'
-      ELSE 'UNKNOWN 마이그레이션 기록 없이 다른 표가 있음' END" 2>/dev/null) || { echo "UNKNOWN DB 조회 실패"; return; }
+      ELSE 'OTHER' END" 2>/dev/null) || { echo "UNKNOWN DB 조회 실패"; return; }
+  case "$kind" in
+    EMPTY) echo EMPTY; return ;;
+    OTHER) echo "UNKNOWN 마이그레이션 기록 없이 다른 표가 있음"; return ;;
+    HISTORY) ;;
+    *) echo "UNKNOWN DB 조회 결과 이상"; return ;;
+  esac
+  out=$(psql_db "SELECT CASE WHEN EXISTS (SELECT 1 FROM flyway_schema_history WHERE NOT success) THEN 'UNKNOWN 실패한 마이그레이션 기록'
+      ELSE 'EXISTING ' || COALESCE((SELECT max(version::int) FROM flyway_schema_history WHERE success AND version IS NOT NULL)::text, 'none') END" 2>/dev/null) \
+    || { echo "UNKNOWN DB 조회 실패"; return; }
   [ "$out" = "EXISTING none" ] && out="UNKNOWN 성공한 판 없음"
   echo "$out"
 }

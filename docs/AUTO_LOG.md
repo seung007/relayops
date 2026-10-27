@@ -181,3 +181,4 @@
 - 2026-10-27T10:17:47.011Z · changed · `apps/backend/src/test/java/com/relayops/MigrateOnlyTest.java`
 - 2026-10-27T10:18:44.963Z · changed · `deploy/deploy.sh`
 - 2026-10-27T10:21:52.292Z · changed · `deploy/tests/deploy-scenarios.sh`
+- 2026-10-27T10:46:53.169Z · changed · `deploy/deploy.sh`
