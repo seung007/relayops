@@ -1,0 +1,30 @@
+# Grafana 데이터 소스(관측 R5). obs 내부망 주소만. 모두 읽기 전용 조회.
+apiVersion: 1
+datasources:
+  - name: Prometheus
+    uid: prom
+    type: prometheus
+    access: proxy
+    url: http://prometheus:9090
+    isDefault: true
+    editable: false
+    jsonData: {timeInterval: 30s}
+  - name: Loki
+    uid: loki
+    type: loki
+    access: proxy
+    url: http://loki:3100
+    editable: false
+    jsonData:
+      # 로그 본문의 traceId를 눌러 Zipkin 추적으로 간다
+      derivedFields:
+        - name: traceId
+          matcherRegex: '"traceId":"([0-9a-f]{16,32})"'
+          datasourceUid: zipkin
+          url: '$${__value.raw}'
+  - name: Zipkin
+    uid: zipkin
+    type: zipkin
+    access: proxy
+    url: http://zipkin:9411
+    editable: false

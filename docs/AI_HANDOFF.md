@@ -1,7 +1,7 @@
 # RelayOps AI 인수인계
 
-마지막 갱신: 2026-10-28 (무료 배포 최종 보강 진행 중, 기능 브랜치는 아래 구현 진행 기록)
-현재 단계: **2026-10-28 무료 배포 최종 보강 구현·검증 끝, 최종 후보 PR #39, 병합·배포는 사용자 검토 대기. 설계 확정(결정사항 D31~D38). F0 인수 보강은 `f0-auth`(3f45d37), 야간 위임 P1~P7과 2026-10-27 후속 연결(보상 한도·합성 통합 설정·정정·고객 확인·개선 계보·정책 내용 검증·로컬 그림자·브라우저 과업)은 `crm-overnight`에 구현·시험함. 둘 다 main 병합 전, 사용자 검토 대기.**
+마지막 갱신: 2026-10-28 (무료 배포 최종 보강 R5 관측까지, 기능 브랜치는 아래 구현 진행 기록)
+현재 단계: **2026-10-28 무료 배포 최종 보강(R5 관측 포함) 구현·검증 끝, 최종 후보는 `feature/observability` 머리(R5 PR), 병합·배포는 사용자 검토 대기. 설계 확정(결정사항 D31~D38). F0 인수 보강은 `f0-auth`(3f45d37), 야간 위임 P1~P7과 2026-10-27 후속 연결(보상 한도·합성 통합 설정·정정·고객 확인·개선 계보·정책 내용 검증·로컬 그림자·브라우저 과업)은 `crm-overnight`에 구현·시험함. 둘 다 main 병합 전, 사용자 검토 대기.**
 
 ## 0. 판단 근거
 
@@ -35,14 +35,14 @@
 
 ## 3. 다음 한 단계
 
-2026-10-28 무료 배포 최종 보강까지 구현·검증이 끝났고, 최종 후보는 `feature/improvement-chain-ui` 머리(PR #39)다. main 병합·클라우드 자원·배포는 보류 중이다.
+2026-10-28 무료 배포 최종 보강(R5 관측 포함)까지 구현·검증이 끝났고, 최종 후보는 `feature/observability` 머리(R5 PR, base PR #39)다. main 병합·클라우드 자원·배포는 보류 중이다.
 
-1. 사용자: PR을 #5 → #6 → … → #20 → #22 → #24 → #25 → … → #34 → #35 → #36 → #37 → #38 → #39 순서로 검토·병합한다(#21·#23은 뒤 브랜치에 이미 들어 있어 따로 병합하지 않음).
-2. 사용자: 결정 질문(반복 문제 탐지 세션 주소, 타임라인의 메시지 번호, 결과 단계 합성 업무 시계, 발송 스캔 켜기, 상담 목록 수 집계 주기, 무료 안 확정)에 답한다.
+1. 사용자: PR을 #5 → #6 → … → #20 → #22 → #24 → #25 → … → #34 → #35 → #36 → #37 → #38 → #39 → R5 관측 PR 순서로 검토·병합한다(#21·#23은 뒤 브랜치에 이미 들어 있어 따로 병합하지 않음).
+2. 사용자: 결정 질문(반복 문제 탐지 세션 주소, 타임라인의 메시지 번호, 결과 단계 합성 업무 시계, 발송 스캔 켜기, 상담 목록 수 집계 주기, 무료 안 확정, 바깥 알림 채널·운영 추적 표본 비율·서버 밖 살아 있음 확인)에 답한다.
 3. 사용자: Oracle 계정·A1 용량·보안 목록·저장소 비밀값·Object Storage 키를 준비한다(배포 문서 13장).
-4. 그 뒤 main SHA로 Release(platforms 기본값) → 배포 문서 12·13장 순서로 배포·확인한다.
+4. 그 뒤 main SHA로 Release(platforms 기본값) → 배포 문서 12·13장 순서로 배포·확인 → 관측은 14장(`OBS_ENABLED=1`·두 비밀값·`monitor-role.sh`).
 
-재개 명령: `git fetch origin feature/improvement-chain-ui && git checkout feature/improvement-chain-ui && cd apps/backend && ./gradlew test --no-daemon`(Java 17·Docker 필요), `cd apps/ai && uv sync --group dev && uv run pytest`, `cd apps/web && npm ci && npx tsc --noEmit`, `npm run docs:all`, `bash deploy/tests/release-ci-gate-test.sh`. 서버 밖 백업 시험은 `MOTO=<moto_server> bash deploy/tests/backup-offsite-test.sh <폴더>`.
+재개 명령: `git fetch origin feature/improvement-chain-ui && git checkout feature/improvement-chain-ui && cd apps/backend && ./gradlew test --no-daemon`(Java 17·Docker 필요), `cd apps/ai && uv sync --group dev && uv run pytest`, `cd apps/web && npm ci && npx tsc --noEmit`, `npm run docs:all`, `bash deploy/tests/release-ci-gate-test.sh`, `bash deploy/tests/observability-config-test.sh`. 서버 밖 백업 시험은 `MOTO=<moto_server> bash deploy/tests/backup-offsite-test.sh <폴더>`.
 
 ## 4. 승인 경계
 
@@ -97,6 +97,7 @@
 - 2026-10-28 무료 배포 최종 보강(전달문 2026-10-28): R3 릴리스 문턱(`fix/release-gate-latest-run`, base `feature/conversation-paging`)은 같은 SHA의 가장 최근 CI 실행이 대기·진행·실패·취소면 거절(가짜 gh 18건). R1 상담 목록 쪽 조회는 `feature/conversation-paging`(base `feature/deploy-transition`). 이어서 R2 FAKE 대량·재시도, 개선 사슬 브라우저 걷기, R4 무료 단일 VM 준비.
 - 2026-10-28 R2 FAKE 발송·재시도(`feature/fake-dispatch-retry`, base R3, V53): 키별 1접수·B-9 재시도·결과 미상 조회 확정·발송 스캔(기본 꺼짐)·업무 시계. 10만 명 실측 FAKE 호출 17만 건·접수 16.5만 건·중복 0·미동의 0, 100 TPS 미달(최대 91). 흐름 후보 쿼리 색인 결함 수정.
 - 2026-10-28 무료 배포 최종 보강(전달문 2026-10-28) R1 상담 목록 쪽 조회(`feature/conversation-paging`, base `feature/deploy-transition`, V52): 기본 20·최대 100·다음 쪽 표시, 화면 "더 보기", D2a 다시 전체 p95 471ms·오류 0(상담 목록만 p95 588ms). 이어서 R3 릴리스 문턱, R2 FAKE 대량·재시도, 개선 사슬 브라우저 걷기, R4 무료 단일 VM 준비.
+- 2026-10-28 R5 관측(`feature/observability`, base `feature/improvement-chain-ui`): Java 관리 포트 9464·Python 9465 지표, ECS·한 줄 JSON 로그(requestId·runId·traceId), Java→Python Zipkin 추적, 관측 묶음 8개(별도 프로젝트, digest 고정, 바깥 포트 없음), 대시보드 3·알림 15, deploy.sh 관측 기동·구성 보관. 합성 compose에서 기동·수집·로그·추적·알림 발화/해소·재기동 지속·민감 정보 0건 실측(설계서 6부 3장 "관측"). 바깥 알림 채널·운영 표본 비율은 사용자 결정.
 - 2026-10-28 S7 개선 사슬(`feature/improvement-chain-ui`, base `feature/free-vm-arm`): 문의 근거 잇기·결과 기록 화면, 측정 시작 기본값 시간대 결함 수정, 브라우저 걷기 15개 통과. 탐지 세션 주소·메시지 번호 표시·결과 단계 합성 시계는 사용자 결정 대기.
 - 2026-10-28 R4 무료 단일 VM 준비(`feature/free-vm-arm`, base `feature/fake-dispatch-retry`): x86·ARM 이미지·구조 문턱·고객 입구 HTTPS·서버 밖 백업·Oracle 방화벽. 계정·무료 용량 확보와 실제 배포는 사용자 작업(배포 문서 13장).
 - 2026-10-27 S6 실측 진행 중(`perf/s6-measurements`, base 인프라·릴리스): D1 고객 2천 명에서 상태 계산 병목(고객마다 회사 구매일 재조회)을 고쳐 440초 → 20초, 독립 계산 대조 어긋남 0. 측정 중 원천 사건 순번 행 갱신이 한 거래 크기의 제곱으로 느는 문제 발견(결정 대기). 공유 구매일은 실행 끝에 해제, 독립 정답(정의 문장 기반·제외 없음) 2천 명 어긋남 0. 2만 명 423초 중 356초였던 회사 전체 구매일 쿼리를 1.5초로 고침(결과 동일). 같은 입력 두 판 해시 일치·131초, 실제 수집 경로 측정 완료(주문당 5~7ms). D1 10만 명 681초·전원 대조 어긋남 0, D8 복원 47초·대조 차이 0, V51 품목 색인. D2~D8 측정 끝(설계서 6부 1장 표). 미달: 상담 목록 개수 제한(결정 대기), 미검증: 대량 FAKE 발송. 다음: 백엔드 전체 회귀 → S6 PR → 배포 브랜치 합치기·시나리오 재확인 → S7

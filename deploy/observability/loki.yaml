@@ -1,0 +1,38 @@
+# Loki 단일 실행(관측 R5). 로그 3일 보존(압축기가 지움), 파일 저장, 인증 없음(obs 내부망만, 밖에 포트 없음).
+auth_enabled: false
+server:
+  http_listen_port: 3100
+  log_level: warn
+common:
+  path_prefix: /loki
+  replication_factor: 1
+  ring:
+    kvstore:
+      store: inmemory
+  storage:
+    filesystem:
+      chunks_directory: /loki/chunks
+      rules_directory: /loki/rules
+schema_config:
+  configs:
+    - from: 2026-01-01
+      store: tsdb
+      object_store: filesystem
+      schema: v13
+      index:
+        prefix: index_
+        period: 24h
+limits_config:
+  retention_period: 72h
+  # 이름표는 service·level·stream만 둔다. 요청·실행 번호는 본문(JSON)에서 찾는다
+  max_label_names_per_series: 8
+  ingestion_rate_mb: 4
+  ingestion_burst_size_mb: 8
+  reject_old_samples: true
+  reject_old_samples_max_age: 72h
+compactor:
+  working_directory: /loki/compactor
+  retention_enabled: true
+  delete_request_store: filesystem
+analytics:
+  reporting_enabled: false

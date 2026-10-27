@@ -1,5 +1,6 @@
 package com.relayops.security;
 
+import com.relayops.observability.ManagementPort;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -27,12 +28,17 @@ final class F0AccessFilter extends OncePerRequestFilter {
             "GET /actuator/health/liveness",
             "GET /actuator/health/readiness");
 
+    /** 별도 관리 포트로 들어온 요청에만 여는 지표 주소(관측 R5). 업무 포트의 같은 주소는 목록 밖이라 막힌다. */
+    static final String METRICS = "GET /actuator/prometheus";
+
     private final StaffSessions sessions;
     private final List<OpenedRoute> openedRoutes;
+    private final ManagementPort management;
 
-    F0AccessFilter(StaffSessions sessions, List<OpenedRoute> openedRoutes) {
+    F0AccessFilter(StaffSessions sessions, List<OpenedRoute> openedRoutes, ManagementPort management) {
         this.sessions = sessions;
         this.openedRoutes = List.copyOf(openedRoutes);
+        this.management = management;
     }
 
     static boolean allowedInF0(HttpServletRequest request) {
@@ -41,7 +47,9 @@ final class F0AccessFilter extends OncePerRequestFilter {
     }
 
     boolean allowed(HttpServletRequest request) {
-        return allowedInF0(request) || openedRoutes.stream().anyMatch(route -> route.matches(request));
+        return allowedInF0(request) || openedRoutes.stream().anyMatch(route -> route.matches(request))
+                || (management != null && management.isManagementRequest(request)
+                    && METRICS.equals(request.getMethod() + " " + request.getRequestURI().substring(request.getContextPath().length())));
     }
 
     @Override

@@ -1,0 +1,29 @@
+# Prometheus 수집 설정(관측 R5). 30초마다 내부망의 관리 포트만 긁는다. 업무 포트(8080·8000)·화면·입구는 긁지 않는다.
+# 이름표는 대상이 낸 것 그대로(경로 틀·상태·작업 키). 회사·고객·주문·요청 번호를 이름표로 붙이는 재지정은 하지 않는다.
+global:
+  scrape_interval: 30s
+  scrape_timeout: 10s
+  evaluation_interval: 30s
+
+scrape_configs:
+  - job_name: backend
+    metrics_path: /actuator/prometheus
+    static_configs: [{targets: ["backend:9464"]}]
+  - job_name: ai
+    static_configs: [{targets: ["ai:9465"]}]
+  - job_name: postgres
+    static_configs: [{targets: ["postgres-exporter:9187"]}]
+  - job_name: node
+    static_configs: [{targets: ["node-exporter:9100"]}]
+  # 관측 도구 자신(관측 장애도 알림으로 잡는다)
+  - job_name: prometheus
+    static_configs: [{targets: ["localhost:9090"]}]
+  - job_name: loki
+    static_configs: [{targets: ["loki:3100"]}]
+  - job_name: alloy
+    static_configs: [{targets: ["alloy:12345"]}]
+  - job_name: zipkin
+    metrics_path: /prometheus
+    static_configs: [{targets: ["zipkin:9411"]}]
+  - job_name: grafana
+    static_configs: [{targets: ["grafana:3000"]}]

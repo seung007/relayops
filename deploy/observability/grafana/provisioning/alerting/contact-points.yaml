@@ -1,0 +1,12 @@
+# 알림 받는 곳(관측 R5). 기본은 관측 묶음 안의 내부 수신기(alert-receiver)뿐이다. 바깥 메일·Slack은 사용자가 정한 뒤 OBS_ALERT_WEBHOOK_URL로 바꾼다.
+apiVersion: 1
+contactPoints:
+  - orgId: 1
+    name: relayops-inbox
+    receivers:
+      - uid: relayops-inbox-webhook
+        type: webhook
+        settings:
+          url: $OBS_ALERT_WEBHOOK_URL
+          httpMethod: POST
+        disableResolveMessage: false

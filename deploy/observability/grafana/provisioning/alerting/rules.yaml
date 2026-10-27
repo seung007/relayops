@@ -1,0 +1,495 @@
+# 알림 규칙(관측 R5). 판정은 Grafana가 30초마다. 정상 401·403(업무 거절)은 서버 오류와 따로, 예약·발송 스캔이 꺼진 환경은 울리지 않게,
+# '표본 없음'(noData: OK)과 '수집 실패'(조회 오류: Error → DatasourceError 알림)를 나눈다. 생성: 저장소 밖 도구, 이 파일이 원본.
+apiVersion: 1
+groups:
+- orgId: 1
+  name: relayops-app
+  folder: RelayOps
+  interval: 30s
+  rules:
+  - uid: relayops-target-down
+    title: 앱 지표 수집 끊김
+    condition: C
+    data:
+    - refId: A
+      relativeTimeRange:
+        from: 600
+        to: 0
+      datasourceUid: prom
+      model:
+        expr: up{job=~"backend|ai|postgres"}
+        instant: true
+        refId: A
+    - refId: C
+      datasourceUid: __expr__
+      model:
+        type: threshold
+        expression: A
+        refId: C
+        conditions:
+        - evaluator:
+            type: lt
+            params:
+            - 1
+    noDataState: OK
+    execErrState: Error
+    for: 1m
+    labels:
+      severity: critical
+      scope: app
+    annotations:
+      summary: '앱 서비스(backend·ai·DB 지표)에서 지표를 못 읽음: 서비스가 죽었거나 관리 포트가 닫힘'
+  - uid: relayops-5xx-ratio
+    title: 서버 오류 비율 높음
+    condition: C
+    data:
+    - refId: A
+      relativeTimeRange:
+        from: 600
+        to: 0
+      datasourceUid: prom
+      model:
+        expr: sum(rate(http_server_requests_seconds_count{job="backend",status=~"5.."}[5m])) / clamp_min(sum(rate(http_server_requests_seconds_count{job="backend"}[5m])), 0.0001) and on() sum(rate(http_server_requests_seconds_count{job="backend"}[5m]))
+          > 0.05
+        instant: true
+        refId: A
+    - refId: C
+      datasourceUid: __expr__
+      model:
+        type: threshold
+        expression: A
+        refId: C
+        conditions:
+        - evaluator:
+            type: gt
+            params:
+            - 0.05
+    noDataState: OK
+    execErrState: Error
+    for: 2m
+    labels:
+      severity: critical
+      scope: app
+    annotations:
+      summary: 5분 서버 오류(5xx) 비율 5% 초과. 업무 거절(401·403·409 등 4xx)은 세지 않음
+  - uid: relayops-latency-p95
+    title: 응답 p95 느림
+    condition: C
+    data:
+    - refId: A
+      relativeTimeRange:
+        from: 600
+        to: 0
+      datasourceUid: prom
+      model:
+        expr: histogram_quantile(0.95, sum by (le) (rate(http_server_requests_seconds_bucket{job="backend",uri!~"/actuator.*"}[5m])))
+        instant: true
+        refId: A
+    - refId: C
+      datasourceUid: __expr__
+      model:
+        type: threshold
+        expression: A
+        refId: C
+        conditions:
+        - evaluator:
+            type: gt
+            params:
+            - 2.5
+    noDataState: OK
+    execErrState: Error
+    for: 5m
+    labels:
+      severity: warning
+      scope: app
+    annotations:
+      summary: 5분 p95가 2.5초 초과(구간 25ms~10s)
+  - uid: relayops-ai-errors
+    title: Python 오류
+    condition: C
+    data:
+    - refId: A
+      relativeTimeRange:
+        from: 600
+        to: 0
+      datasourceUid: prom
+      model:
+        expr: sum(rate(relayops_ai_http_requests_total{status=~"5.."}[5m]))
+        instant: true
+        refId: A
+    - refId: C
+      datasourceUid: __expr__
+      model:
+        type: threshold
+        expression: A
+        refId: C
+        conditions:
+        - evaluator:
+            type: gt
+            params:
+            - 0
+    noDataState: OK
+    execErrState: Error
+    for: 2m
+    labels:
+      severity: warning
+      scope: app
+    annotations:
+      summary: Python 5xx 발생(추론·정책 검색·판 만들기)
+  - uid: relayops-db-pool-wait
+    title: DB 연결 대기
+    condition: C
+    data:
+    - refId: A
+      relativeTimeRange:
+        from: 600
+        to: 0
+      datasourceUid: prom
+      model:
+        expr: max(hikaricp_connections_pending{job="backend"})
+        instant: true
+        refId: A
+    - refId: C
+      datasourceUid: __expr__
+      model:
+        type: threshold
+        expression: A
+        refId: C
+        conditions:
+        - evaluator:
+            type: gt
+            params:
+            - 0
+    noDataState: OK
+    execErrState: Error
+    for: 3m
+    labels:
+      severity: warning
+      scope: app
+    annotations:
+      summary: Java DB 연결 풀에서 3분 넘게 기다리는 요청이 있음
+  - uid: relayops-job-stale
+    title: 하루 실행 마지막 성공 오래됨
+    condition: C
+    data:
+    - refId: A
+      relativeTimeRange:
+        from: 600
+        to: 0
+      datasourceUid: prom
+      model:
+        expr: max by (job_key) (relayops_job_last_success_age_seconds) > 93600 and on() (max(relayops_crm_scheduler_enabled) == 1)
+        instant: true
+        refId: A
+    - refId: C
+      datasourceUid: __expr__
+      model:
+        type: threshold
+        expression: A
+        refId: C
+        conditions:
+        - evaluator:
+            type: gt
+            params:
+            - 93600
+    noDataState: OK
+    execErrState: Error
+    for: 10m
+    labels:
+      severity: critical
+      scope: app
+    annotations:
+      summary: 예약 실행이 켜졌는데 작업의 마지막 성공이 26시간 넘음(예약이 꺼진 환경은 울리지 않음)
+  - uid: relayops-job-lease-expired
+    title: 실행권 만료 실행
+    condition: C
+    data:
+    - refId: A
+      relativeTimeRange:
+        from: 600
+        to: 0
+      datasourceUid: prom
+      model:
+        expr: sum by (job_key) (relayops_job_runs_stale)
+        instant: true
+        refId: A
+    - refId: C
+      datasourceUid: __expr__
+      model:
+        type: threshold
+        expression: A
+        refId: C
+        conditions:
+        - evaluator:
+            type: gt
+            params:
+            - 0
+    noDataState: OK
+    execErrState: Error
+    for: 15m
+    labels:
+      severity: warning
+      scope: app
+    annotations:
+      summary: 실행권이 만료됐는데 RUNNING으로 남은 실행이 있음(다음 실행이 이어받는지 확인)
+  - uid: relayops-unknown-sends
+    title: 결과 미상 발송 남음
+    condition: C
+    data:
+    - refId: A
+      relativeTimeRange:
+        from: 600
+        to: 0
+      datasourceUid: prom
+      model:
+        expr: max(relayops_crm_message_attempts{status="UNKNOWN"}) and on() (max(relayops_crm_dispatch_scan_enabled) == 1)
+        instant: true
+        refId: A
+    - refId: C
+      datasourceUid: __expr__
+      model:
+        type: threshold
+        expression: A
+        refId: C
+        conditions:
+        - evaluator:
+            type: gt
+            params:
+            - 0
+    noDataState: OK
+    execErrState: Error
+    for: 20m
+    labels:
+      severity: warning
+      scope: app
+    annotations:
+      summary: 발송 스캔이 켜졌는데 결과 미상(UNKNOWN)이 20분 넘게 남음(대사는 5분마다)
+  - uid: relayops-backup-failed
+    title: 서버 밖 백업 실패
+    condition: C
+    data:
+    - refId: A
+      relativeTimeRange:
+        from: 600
+        to: 0
+      datasourceUid: prom
+      model:
+        expr: max(relayops_backup_last_exit_code)
+        instant: true
+        refId: A
+    - refId: C
+      datasourceUid: __expr__
+      model:
+        type: threshold
+        expression: A
+        refId: C
+        conditions:
+        - evaluator:
+            type: gt
+            params:
+            - 0
+    noDataState: OK
+    execErrState: Error
+    for: 1m
+    labels:
+      severity: critical
+      scope: app
+    annotations:
+      summary: 마지막 서버 밖 백업이 실패함(backup-offsite.sh)
+  - uid: relayops-backup-stale
+    title: 서버 밖 백업 오래됨
+    condition: C
+    data:
+    - refId: A
+      relativeTimeRange:
+        from: 600
+        to: 0
+      datasourceUid: prom
+      model:
+        expr: time() - max(relayops_backup_last_success_timestamp_seconds)
+        instant: true
+        refId: A
+    - refId: C
+      datasourceUid: __expr__
+      model:
+        type: threshold
+        expression: A
+        refId: C
+        conditions:
+        - evaluator:
+            type: gt
+            params:
+            - 93600
+    noDataState: OK
+    execErrState: Error
+    for: 10m
+    labels:
+      severity: critical
+      scope: app
+    annotations:
+      summary: 마지막 서버 밖 백업 성공이 26시간 넘음(백업 결과 지표가 아예 없으면 이 알림은 판정하지 않음)
+- orgId: 1
+  name: relayops-observability
+  folder: RelayOps
+  interval: 30s
+  rules:
+  - uid: relayops-obs-target-down
+    title: 관측 도구 수집 끊김
+    condition: C
+    data:
+    - refId: A
+      relativeTimeRange:
+        from: 600
+        to: 0
+      datasourceUid: prom
+      model:
+        expr: up{job=~"loki|alloy|zipkin|grafana|node|prometheus"}
+        instant: true
+        refId: A
+    - refId: C
+      datasourceUid: __expr__
+      model:
+        type: threshold
+        expression: A
+        refId: C
+        conditions:
+        - evaluator:
+            type: lt
+            params:
+            - 1
+    noDataState: OK
+    execErrState: Error
+    for: 2m
+    labels:
+      severity: warning
+      scope: observability
+    annotations:
+      summary: 관측 도구 하나가 응답하지 않음. 앱은 영향 없음(같은 서버가 죽으면 이 알림도 같이 멈춤)
+  - uid: relayops-obs-span-drops
+    title: 추적 span 버림
+    condition: C
+    data:
+    - refId: A
+      relativeTimeRange:
+        from: 600
+        to: 0
+      datasourceUid: prom
+      model:
+        expr: (sum(rate(zipkin_reporter_spans_dropped_total[5m])) or vector(0)) + (sum(rate(relayops_ai_zipkin_spans_dropped_total[5m])) or vector(0))
+        instant: true
+        refId: A
+    - refId: C
+      datasourceUid: __expr__
+      model:
+        type: threshold
+        expression: A
+        refId: C
+        conditions:
+        - evaluator:
+            type: gt
+            params:
+            - 0
+    noDataState: OK
+    execErrState: Error
+    for: 5m
+    labels:
+      severity: warning
+      scope: observability
+    annotations:
+      summary: Zipkin이 느리거나 죽어 span을 버리는 중(요청은 막히지 않음)
+  - uid: relayops-obs-log-drops
+    title: 로그 전송 버림
+    condition: C
+    data:
+    - refId: A
+      relativeTimeRange:
+        from: 600
+        to: 0
+      datasourceUid: prom
+      model:
+        expr: sum(rate(loki_write_dropped_entries_total[5m])) or vector(0)
+        instant: true
+        refId: A
+    - refId: C
+      datasourceUid: __expr__
+      model:
+        type: threshold
+        expression: A
+        refId: C
+        conditions:
+        - evaluator:
+            type: gt
+            params:
+            - 0
+    noDataState: OK
+    execErrState: Error
+    for: 5m
+    labels:
+      severity: warning
+      scope: observability
+    annotations:
+      summary: Alloy가 Loki로 못 보내 로그 줄을 버림
+  - uid: relayops-obs-meters-refresh
+    title: 원장 지표 계산 실패
+    condition: C
+    data:
+    - refId: A
+      relativeTimeRange:
+        from: 600
+        to: 0
+      datasourceUid: prom
+      model:
+        expr: max(relayops_crm_meters_refresh_failed)
+        instant: true
+        refId: A
+    - refId: C
+      datasourceUid: __expr__
+      model:
+        type: threshold
+        expression: A
+        refId: C
+        conditions:
+        - evaluator:
+            type: gt
+            params:
+            - 0
+    noDataState: OK
+    execErrState: Error
+    for: 5m
+    labels:
+      severity: warning
+      scope: observability
+    annotations:
+      summary: 발송 상태·작업 마지막 성공 지표를 원장에서 다시 세지 못함(값이 오래됨)
+  - uid: relayops-obs-disk
+    title: 서버 디스크 부족
+    condition: C
+    data:
+    - refId: A
+      relativeTimeRange:
+        from: 600
+        to: 0
+      datasourceUid: prom
+      model:
+        expr: 1 - min(node_filesystem_avail_bytes{mountpoint="/",fstype!~"tmpfs|overlay"} / node_filesystem_size_bytes{mountpoint="/",fstype!~"tmpfs|overlay"})
+        instant: true
+        refId: A
+    - refId: C
+      datasourceUid: __expr__
+      model:
+        type: threshold
+        expression: A
+        refId: C
+        conditions:
+        - evaluator:
+            type: gt
+            params:
+            - 0.85
+    noDataState: OK
+    execErrState: Error
+    for: 10m
+    labels:
+      severity: warning
+      scope: observability
+    annotations:
+      summary: 루트 디스크 사용 85% 초과

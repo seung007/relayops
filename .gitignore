@@ -27,3 +27,6 @@ Claude outputs/
 # 시연 모드 상태·비밀번호(scripts/demo.mjs)
 data/demo/
 deploy/synthetic/.env
+
+# 관측: 서버에서 생기는 백업 결과 지표(node-exporter textfile)
+deploy/observability/textfile/*.prom

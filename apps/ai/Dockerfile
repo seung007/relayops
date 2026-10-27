@@ -12,4 +12,5 @@ RUN groupadd --system app && useradd --system --gid app app && mkdir -p /data &&
 USER app
 ENV PATH="/app/.venv/bin:$PATH" AI_PROVIDER=local RELAYOPS_POLICY_INDEX_PATH=/data/policy-index.db
 EXPOSE 8000
-CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
+# 접근 로그는 앱이 한 줄 JSON으로 남긴다(원래 주소·질의 문자열을 남기지 않게 uvicorn 기본 접근 로그는 끔)
+CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--no-access-log"]

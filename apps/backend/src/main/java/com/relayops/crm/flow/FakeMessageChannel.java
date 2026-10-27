@@ -1,6 +1,7 @@
 package com.relayops.crm.flow;
 
 import com.relayops.crm.state.CrmProfile;
+import com.relayops.observability.CrmMeters;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Profile;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -146,6 +147,7 @@ public class FakeMessageChannel {
     }
 
     private void record(long organizationId, String key, long customerId, int call, Instant now, String response, String providerId) {
+        CrmMeters.fakeCall(response);
         db.update("""
                 INSERT INTO crm_fake_channel_requests(organization_id, idempotency_key, customer_id, call_no, called_at, response, provider_request_id)
                 VALUES (?, ?, ?, ?, ?, ?, ?)""", organizationId, key, customerId, call, Timestamp.from(now), response, providerId);

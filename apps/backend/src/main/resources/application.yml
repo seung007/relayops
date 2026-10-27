@@ -20,16 +20,39 @@ server:
   port: ${RELAYOPS_BACKEND_PORT:8080}
 
 # 배포 상태 확인용. health만 공개하고 세부 정보는 숨긴다(DB 연결 포함 판정).
+# 관측(R5): prometheus는 RELAYOPS_MANAGEMENT_EXPOSE=health,prometheus와 별도 관리 포트(MANAGEMENT_SERVER_PORT)를 함께 줄 때만 연다.
+# 업무 포트에 지표를 열면 시작을 멈춘다(ManagementPortGuard). 관리 포트는 내부 네트워크에만 둔다(docs/DEPLOYMENT.md 관측 절).
 management:
   endpoints:
     web:
       exposure:
-        include: health
+        include: ${RELAYOPS_MANAGEMENT_EXPOSE:health}
   endpoint:
     health:
       probes:
         enabled: true
       show-details: never
+  metrics:
+    tags:
+      application: relayops-backend
+    # p95를 계산할 수 있게 고정 구간만 둔다(자동 구간 70여 개 대신 9개로 시계열 수를 줄임)
+    distribution:
+      slo:
+        http.server.requests: 25ms,50ms,100ms,250ms,500ms,1s,2500ms,5s,10s
+        http.client.requests: 25ms,50ms,100ms,250ms,500ms,1s,2500ms,5s,10s
+        relayops.job.run: 1s,10s,60s,300s,900s,1800s,3600s
+  # Java→Python 호출 추적. 기본은 끔(로컬·시험에서 보고 시도 없음). 켜면 W3C traceparent로 Python에 넘기고 Zipkin에 비동기로 보고한다.
+  tracing:
+    enabled: ${RELAYOPS_TRACING_ENABLED:false}
+    sampling:
+      probability: ${RELAYOPS_TRACING_SAMPLING:0.1}
+  zipkin:
+    tracing:
+      endpoint: ${RELAYOPS_ZIPKIN_ENDPOINT:http://localhost:9411/api/v2/spans}
+  # 보안 필터 단계마다 생기는 span은 끈다(요청 span·Python 호출 span만 남김)
+  observations:
+    enable:
+      spring.security: false
 
 relayops:
   ai:

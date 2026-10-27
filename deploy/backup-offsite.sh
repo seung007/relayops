@@ -7,6 +7,7 @@
 # 설정은 .env에서만 읽는다(값을 출력하지 않음): OFFSITE_S3_ENDPOINT, OFFSITE_S3_REGION, OFFSITE_S3_BUCKET, OFFSITE_S3_ACCESS_KEY_ID,
 #   OFFSITE_S3_SECRET_ACCESS_KEY, 선택 OFFSITE_PREFIX(기본 relayops-db), KEEP_DAYS(기본 7).
 # 도구: 서버에 rclone이 있으면 그것을 쓰고, 없으면 rclone 공식 이미지(x86·ARM 둘 다 있음)를 그때만 띄운다.
+# 관측(R5): 백업을 만들 때마다 결과를 observability/textfile/relayops_backup.prom에 남기고 node-exporter가 읽는다(성공·실패·마지막 성공 시각·크기).
 set -euo pipefail
 cd "$(dirname "$0")"
 ENV_FILE=.env
@@ -22,7 +23,33 @@ KEEP_DAYS="$(val KEEP_DAYS)"; KEEP_DAYS="${KEEP_DAYS:-7}"
 REMOTE="offsite:$(val OFFSITE_S3_BUCKET)/$PREFIX"
 mkdir -p backups
 # 비밀값은 환경 변수로만 넘긴다(명령줄·로그에 남지 않게 env 파일을 따로 만들고 바로 지움)
-RENV=$(mktemp); trap 'rm -f "$RENV"' EXIT; chmod 600 "$RENV"
+RENV=$(mktemp); chmod 600 "$RENV"
+MODE=backup; local_size=""
+PROM_DIR="${BACKUP_METRICS_DIR:-observability/textfile}"
+# 백업 결과 지표(실패하면 마지막 성공 시각은 그대로 두고 종료 코드만 바꾼다). 바꿔 쓰기는 임시 파일 → 이름 바꾸기로 한 번에.
+write_metric() {
+  mkdir -p "$PROM_DIR" 2>/dev/null || return 0
+  local file="$PROM_DIR/relayops_backup.prom" last
+  last=$(awk '$1 == "relayops_backup_last_success_timestamp_seconds" {print $2}' "$file" 2>/dev/null || true)
+  [ "$1" = 0 ] && last=$(date +%s)
+  {
+    echo "# HELP relayops_backup_last_exit_code 마지막 서버 밖 백업의 종료 코드(0=성공)"; echo "# TYPE relayops_backup_last_exit_code gauge"
+    echo "relayops_backup_last_exit_code $1"
+    echo "# HELP relayops_backup_last_run_timestamp_seconds 마지막 백업 시도 시각"; echo "# TYPE relayops_backup_last_run_timestamp_seconds gauge"
+    echo "relayops_backup_last_run_timestamp_seconds $(date +%s)"
+    if [ -n "$last" ]; then
+      echo "# HELP relayops_backup_last_success_timestamp_seconds 마지막 성공 시각"; echo "# TYPE relayops_backup_last_success_timestamp_seconds gauge"
+      echo "relayops_backup_last_success_timestamp_seconds $last"
+    fi
+    if [ "$1" = 0 ] && [ -n "$local_size" ]; then
+      echo "# HELP relayops_backup_last_size_bytes 마지막 성공 백업 크기"; echo "# TYPE relayops_backup_last_size_bytes gauge"
+      echo "relayops_backup_last_size_bytes $local_size"
+    fi
+  } > "$file.tmp" && mv "$file.tmp" "$file"
+}
+trap 'rc=$?; rm -f "$RENV"; [ "$MODE" = backup ] && write_metric "$rc"; exit $rc' EXIT
+# 시간 제한(timeout)·중지로 끝나도 실패를 남긴다
+trap 'exit 143' TERM INT
 {
   echo "RCLONE_CONFIG_OFFSITE_TYPE=s3"; echo "RCLONE_CONFIG_OFFSITE_PROVIDER=Other"
   echo "RCLONE_CONFIG_OFFSITE_ENDPOINT=$(val OFFSITE_S3_ENDPOINT)"; echo "RCLONE_CONFIG_OFFSITE_REGION=$(val OFFSITE_S3_REGION)"
@@ -39,6 +66,9 @@ else
 fi
 log() { echo "$(date -u +%FT%TZ) offsite $*" | tee -a deploy-history.log; }
 
+case "${1:-}" in
+  --list|--fetch) MODE=other ;;
+esac
 case "${1:-}" in
   --list) rclone lsl "$REMOTE/"; exit 0 ;;
   --fetch)

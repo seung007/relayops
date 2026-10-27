@@ -142,6 +142,9 @@ jobs:
             "import json,sys; s=json.load(sys.stdin)['services']; p={n:[(x.get('host_ip',''),str(x['published'])) for x in v.get('ports',[])] for n,v in s.items() if v.get('ports')}; assert list(p)==['caddy'], p; assert sorted(p['caddy'])==[('','443'),('','80'),('127.0.0.1','8081')], p"
           # 릴리스 문턱: 지정 SHA의 CI 워크플로 마지막 시도에서 필수 작업 6개 성공만 통과(가짜 gh로 10가지 경우)
           bash deploy/tests/release-ci-gate-test.sh
+          # 관측 구성(R5): digest 고정, 밖에 여는 포트는 Grafana의 127.0.0.1뿐, 앱은 관리 포트만 긁음, 대시보드·알림 규칙 형식
+          python3 -c "import yaml" 2>/dev/null || pip install --quiet pyyaml
+          bash deploy/tests/observability-config-test.sh
           d=sha256:$(printf '0%.0s' $(seq 64))
           SHA=$(git rev-parse HEAD) IMAGE_BASE=ghcr.io/example BACKEND=$d AI=$d WEB=$d CUSTOMER=$d python3 deploy/release-record.py | python3 -c \
             "import json,sys; r=json.load(sys.stdin); assert all('@sha256:' in v for v in r['images'].values()) and r['database']['schemaVersion'] > 0 and r['platforms'] == ['linux/amd64']"

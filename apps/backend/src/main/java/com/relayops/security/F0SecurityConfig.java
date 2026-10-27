@@ -1,6 +1,7 @@
 package com.relayops.security;
 
 import jakarta.servlet.DispatcherType;
+import com.relayops.observability.ManagementPort;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
@@ -65,9 +66,9 @@ public class F0SecurityConfig {
 
     @Bean
     SecurityFilterChain f0Security(HttpSecurity http, StaffSessions sessions, CsrfTokenRepository csrfTokens,
-                                   ObjectProvider<OpenedRoute> openedRoutes) throws Exception {
+                                   ObjectProvider<OpenedRoute> openedRoutes, ManagementPort management) throws Exception {
         java.util.List<OpenedRoute> routes = openedRoutes.orderedStream().toList();
-        F0AccessFilter access = new F0AccessFilter(sessions, routes);
+        F0AccessFilter access = new F0AccessFilter(sessions, routes, management);
         java.util.List<OpenedRoute> tokenRoutes = routes.stream().filter(OpenedRoute::customerToken).toList();
         return http
                 .addFilterBefore(access, CsrfFilter.class)

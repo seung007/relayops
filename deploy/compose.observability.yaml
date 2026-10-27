@@ -1,0 +1,158 @@
+# RelayOps 관측 묶음(무료 배포 최종 보강 R5, docs/DEPLOYMENT.md 14장). 앱 묶음(compose.prod.yaml 또는 compose.synthetic.yaml)과
+# 따로 올리고 내리는 별도 Compose 프로젝트다. 앱의 내부망에 붙어 지표를 긁고 로그를 모으며, 앱은 이 묶음 없이도 그대로 돈다.
+#   docker compose -p relayops-obs -f compose.observability.yaml --env-file .env up -d
+# 데이터 흐름(구현한 것만): Prometheus가 관리 포트의 지표를 긁음(30초) · Alloy가 Docker 로그를 읽어 Loki로 보냄 ·
+#   Java·Python이 span을 Zipkin으로 보냄(비동기, 넘치면 버리고 셈) · Grafana가 Prometheus·Loki·Zipkin을 조회하고 알림을 판정해 내부 수신기로 보냄.
+#   원격 쓰기·별도 수집기(OTel Collector)·Tempo·Jaeger·바깥 메일/Slack 발송은 없다.
+# 포트: 밖에 여는 포트는 없다. Grafana만 서버 안 127.0.0.1:${OBS_GRAFANA_PORT}에 열고 SSH 터널로 본다(익명 접속 끔, 관리자 로그인만).
+# 이미지: 태그 + digest 고정(latest 없음). Docker Hub가 막힌 곳은 OBS_REGISTRY=mirror.gcr.io/ 처럼 같은 digest를 주는 미러 앞자리만 바꾼다.
+# 보존: 지표 7일(최대 2GB), 로그 3일, Zipkin은 메모리 보관(재기동하면 지워짐, 최근 5만 span).
+name: relayops-obs
+
+x-common: &common
+  restart: unless-stopped
+  logging:
+    driver: json-file
+    options: {max-size: "10m", max-file: "3"}
+
+services:
+  prometheus:
+    <<: *common
+    image: ${OBS_REGISTRY:-docker.io/}prom/prometheus:v3.5.0@sha256:63805ebb8d2b3920190daf1cb14a60871b16fd38bed42b857a3182bc621f4996
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=${OBS_METRICS_RETENTION:-7d}
+      - --storage.tsdb.retention.size=2GB
+    volumes:
+      - ./observability/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - promdata:/prometheus
+    networks: [app, data, obs]
+    mem_limit: 512m
+
+  loki:
+    <<: *common
+    image: ${OBS_REGISTRY:-docker.io/}grafana/loki:3.5.5@sha256:31628519045e7f28692a7ae73b4a3fd293dccb425585ed5d16ceea3b5c9592e6
+    command: ["-config.file=/etc/loki/loki.yaml"]
+    volumes:
+      - ./observability/loki.yaml:/etc/loki/loki.yaml:ro
+      - lokidata:/loki
+    networks: [obs]
+    mem_limit: 384m
+
+  alloy:
+    <<: *common
+    image: ${OBS_REGISTRY:-docker.io/}grafana/alloy:v1.10.2@sha256:bcf27f18c4402869af112fb39e35e1db3804a404686f4caa20bdf77814219223
+    command: ["run", "--server.http.listen-addr=0.0.0.0:12345", "--storage.path=/var/lib/alloy/data", "/etc/alloy/config.alloy"]
+    environment:
+      # 이 앱 묶음의 컨테이너 로그만 모은다(compose 프로젝트 이름)
+      OBS_APP_PROJECT: ${OBS_APP_PROJECT:-relayops}
+    volumes:
+      - ./observability/config.alloy:/etc/alloy/config.alloy:ro
+      # Docker 로그를 읽으려고 소켓을 읽기 전용으로 붙인다. 이 컨테이너는 바깥 포트·바깥 연결이 없다(obs 내부망만)
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - alloydata:/var/lib/alloy/data
+    networks: [obs]
+    mem_limit: 256m
+
+  zipkin:
+    <<: *common
+    image: ${OBS_REGISTRY:-docker.io/}openzipkin/zipkin:3.5.1@sha256:bb570eb45c2994eaf32da783cc098b3d51d1095b73ec92919863d73d0a9eaafb
+    environment:
+      STORAGE_TYPE: mem
+      MEM_MAX_SPANS: "50000"
+      JAVA_OPTS: -Xms64m -Xmx192m
+    # Java·Python이 app 망에서 보낸다. 조회는 Grafana(obs 망)
+    networks: [app, obs]
+    # 이미지 기본 확인은 `hostname -i`가 주소 하나라고 가정해 망 두 개에서 실패한다. 자기 자신(127.0.0.1)을 부른다
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:9411/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    mem_limit: 320m
+
+  grafana:
+    <<: *common
+    image: ${OBS_REGISTRY:-docker.io/}grafana/grafana:12.1.1@sha256:a1701c2180249361737a99a01bc770db39381640e4d631825d38ff4535efa47d
+    environment:
+      GF_SECURITY_ADMIN_USER: ${OBS_GRAFANA_ADMIN_USER:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${OBS_GRAFANA_ADMIN_PASSWORD:?OBS_GRAFANA_ADMIN_PASSWORD 필요(관리자만 로그인)}
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+      GF_AUTH_BASIC_ENABLED: "true"
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_SECURITY_DISABLE_GRAVATAR: "true"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"
+      GF_PLUGINS_PREINSTALL_DISABLED: "true"
+      GF_NEWS_NEWS_FEED_ENABLED: "false"
+      OBS_ALERT_WEBHOOK_URL: ${OBS_ALERT_WEBHOOK_URL:-http://alert-receiver:9000/alerts}
+    volumes:
+      - ./observability/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./observability/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafanadata:/var/lib/grafana
+    ports:
+      - "127.0.0.1:${OBS_GRAFANA_PORT:-3300}:3000"
+    networks: [obs, obsedge]
+    mem_limit: 320m
+
+  # 알림 수신기: 바깥 메일·Slack 없이 받은 알림을 볼륨 파일과 표준 출력(→ Loki)에 남긴다. 바깥 채널은 사용자가 정한 뒤 OBS_ALERT_WEBHOOK_URL로 바꾼다.
+  alert-receiver:
+    <<: *common
+    image: ${OBS_REGISTRY:-docker.io/}library/python:3.12-slim@sha256:12316debbfb86890f6b2d825820612741ba527ad5a44e3902759141d572bfe8f
+    command: ["python", "-u", "/app/alert_receiver.py", "/var/tmp/alerts.jsonl"]
+    # 루트가 아닌 사용자로 돈다. 새 볼륨은 이미지의 /var/tmp 권한(누구나 쓰기, sticky)을 이어받는다
+    user: "65534:65534"
+    volumes:
+      - ./observability/alert_receiver.py:/app/alert_receiver.py:ro
+      - alertinbox:/var/tmp
+    networks: [obs]
+    mem_limit: 64m
+
+  node-exporter:
+    <<: *common
+    image: ${OBS_REGISTRY:-docker.io/}prom/node-exporter:v1.9.1@sha256:d00a542e409ee618a4edc67da14dd48c5da66726bbd5537ab2af9c1dfc442c8a
+    command:
+      - --path.rootfs=/host
+      - --collector.textfile.directory=/textfile
+      - --no-collector.wifi
+      - --no-collector.hwmon
+    pid: host
+    volumes:
+      - /:/host:ro,rslave
+      # 서버 밖 백업 결과(backup-offsite.sh가 쓰는 relayops_backup_*.prom)
+      - ./observability/textfile:/textfile:ro
+    networks: [obs]
+    mem_limit: 64m
+
+  # DB 지표는 pg_monitor 권한만 가진 전용 계정으로 읽는다(observability/monitor-role.sh로 한 번 만듦). 업무 표는 읽지 않는다.
+  postgres-exporter:
+    <<: *common
+    image: ${OBS_REGISTRY:-docker.io/}prometheuscommunity/postgres-exporter:v0.17.1@sha256:38606faa38c54787525fb0ff2fd6b41b4cfb75d455c1df294927c5f611699b17
+    environment:
+      DATA_SOURCE_URI: postgres:5432/relayops?sslmode=disable
+      DATA_SOURCE_USER: relayops_monitor
+      DATA_SOURCE_PASS: ${OBS_PG_MONITOR_PASSWORD:?OBS_PG_MONITOR_PASSWORD 필요}
+    networks: [data, obs]
+    mem_limit: 64m
+
+networks:
+  # 앱 묶음의 내부망(이름은 앱 compose 프로젝트 이름_망). 합성 환경은 OBS_APP_NETWORK=relayops-synthetic_app 처럼 바꾼다.
+  app:
+    external: true
+    name: ${OBS_APP_NETWORK:-relayops_app}
+  data:
+    external: true
+    name: ${OBS_DATA_NETWORK:-relayops_data}
+  obs:
+    internal: true
+  # Grafana의 127.0.0.1 포트만을 위한 망(내부망에는 포트를 열 수 없다)
+  obsedge: {}
+
+volumes:
+  promdata:
+  lokidata:
+  alloydata:
+  grafanadata:
+  alertinbox:

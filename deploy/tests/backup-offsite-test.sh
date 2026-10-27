@@ -39,6 +39,9 @@ want=$(DC exec -T postgres psql -U relayops -d relayops -Atc "SELECT md5(string_
 (cd "$SRV" && COMPOSE_FILE_PATH=compose.test.yaml ./backup-offsite.sh) > "$W/run.txt" 2>&1; rc=$?
 check '[ $rc = 0 ] && grep -q "올림·대조 성공" "$SRV/deploy-history.log"' "백업·올림·대조 성공"
 check '! grep -q "$SECRET" "$W/run.txt" "$SRV/deploy-history.log"' "비밀값이 출력·기록에 없음"
+M="$SRV/observability/textfile/relayops_backup.prom"
+check 'grep -qx "relayops_backup_last_exit_code 0" "$M" && grep -q "^relayops_backup_last_success_timestamp_seconds [0-9]" "$M" && grep -q "^relayops_backup_last_size_bytes [1-9]" "$M"' "백업 결과 지표(성공·시각·크기)"
+first_ok=$(awk '$1 == "relayops_backup_last_success_timestamp_seconds" {print $2}' "$M")
 name=$(ls "$SRV/backups" | head -1)
 (cd "$SRV" && COMPOSE_FILE_PATH=compose.test.yaml ./backup-offsite.sh --list) > "$W/list.txt" 2>&1
 check 'grep -q "$name" "$W/list.txt"' "원격 목록에 보임"
@@ -51,6 +54,10 @@ got=$(DC exec -T postgres psql -U relayops -d restored -Atc "SELECT md5(string_a
 check '[ -n "$want" ] && [ "$got" = "$want" ]' "다른 DB에 복원한 내용 해시 = 원본"
 (cd "$SRV" && COMPOSE_FILE_PATH=compose.test.yaml ./backup-offsite.sh --fetch '../etc/passwd') > /dev/null 2>&1
 check '[ $? != 0 ]' "이상한 이름은 받지 않음"
+sed -i 's|^OFFSITE_S3_ENDPOINT=.*|OFFSITE_S3_ENDPOINT=http://127.0.0.1:19999|' "$SRV/.env"
+(cd "$SRV" && RCLONE_RETRIES=1 RCLONE_LOW_LEVEL_RETRIES=1 COMPOSE_FILE_PATH=compose.test.yaml timeout 120 ./backup-offsite.sh) > /dev/null 2>&1; rc=$?
+check '[ $rc != 0 ] && ! grep -qx "relayops_backup_last_exit_code 0" "$M" && grep -qx "relayops_backup_last_success_timestamp_seconds $first_ok" "$M"' "올리기 실패 → 지표 실패, 마지막 성공 시각은 그대로"
+check '! grep -rq "$SECRET" "$SRV/observability"' "지표 파일에 비밀값 없음"
 sed -i '/^OFFSITE_S3_BUCKET=/d' "$SRV/.env"
 (cd "$SRV" && COMPOSE_FILE_PATH=compose.test.yaml ./backup-offsite.sh) > /dev/null 2>&1
 check '[ $? != 0 ]' "설정이 빠지면 실패"

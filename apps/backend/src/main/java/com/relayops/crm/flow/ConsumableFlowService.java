@@ -8,6 +8,7 @@ import com.relayops.crm.risk.RiskModel;
 import com.relayops.crm.state.CrmProfile;
 import com.relayops.crm.state.CustomerStateDailyRun;
 import com.relayops.crm.state.CustomerStateService;
+import com.relayops.observability.CrmMeters;
 import org.springframework.context.annotation.Profile;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
@@ -518,7 +519,10 @@ public class ConsumableFlowService {
             return;
         }
         // 회사 발송 한도(부록 B-9, 기본 분당 60건): 넘으면 보내지 않고 예약으로 두어 발송 스캔이 다음에 보낸다
-        if (channel.callsBetween(organizationId, now.minus(Duration.ofMinutes(1)), now) >= perCompanyPerMinute) return;
+        if (channel.callsBetween(organizationId, now.minus(Duration.ofMinutes(1)), now) >= perCompanyPerMinute) {
+            CrmMeters.dispatch("BUDGET_DEFERRED");
+            return;
+        }
         FakeMessageChannel.Response response = channel.send(organizationId, customerId, key, now);
         int made = calls + 1;
         switch (response.kind()) {
@@ -543,6 +547,7 @@ public class ConsumableFlowService {
     /** 명확한 미접수·429 뒤: 재시도가 남았으면 다음 시각에 예약, 3회를 다 썼으면 FAILED. */
     private void retryOrFail(long organizationId, String key, String template, int made, Instant now, Duration retryAfter, String code) {
         if (made > RETRY_DELAYS.size()) {
+            CrmMeters.dispatch("RETRY_EXHAUSTED");
             db.update("""
                     UPDATE crm_message_attempts SET status = 'FAILED', reason = 'RETRY_EXHAUSTED', template_key = ?, attempted_at = ?, attempts = ?,
                         last_response = ?, row_version = row_version + 1, updated_at = now() WHERE organization_id = ? AND idempotency_key = ?""",
@@ -553,6 +558,7 @@ public class ConsumableFlowService {
                 UPDATE crm_message_attempts SET status = 'SCHEDULED', reason = NULL, template_key = ?, attempted_at = ?, attempts = ?, scheduled_at = ?,
                     last_response = ?, row_version = row_version + 1, updated_at = now() WHERE organization_id = ? AND idempotency_key = ?""",
                 template, Timestamp.from(now), made, Timestamp.from(nextRetry(key, made, now, retryAfter)), code, organizationId, key);
+        CrmMeters.dispatch("RETRY_SCHEDULED");
     }
 
     /**
@@ -595,6 +601,7 @@ public class ConsumableFlowService {
                     db.update("""
                             UPDATE crm_message_attempts SET status = 'ACCEPTED', reason = NULL, provider_request_id = ?, last_response = 'RECONCILED_ACCEPTED',
                                 row_version = row_version + 1, updated_at = now() WHERE organization_id = ? AND idempotency_key = ?""", accepted.get(), organizationId, key);
+                    CrmMeters.dispatch("RECONCILED_ACCEPTED");
                 } else {
                     retryOrFail(organizationId, key, (String) current.get("template_key"), ((Number) current.get("attempts")).intValue(), now, null,
                             "RECONCILED_NOT_ACCEPTED");
@@ -642,6 +649,7 @@ public class ConsumableFlowService {
     }
 
     private void finish(long organizationId, String key, String status, String reason, Instant now) {
+        CrmMeters.dispatch(reason);
         db.update("UPDATE crm_message_attempts SET status = ?, reason = ?, row_version = row_version + 1, updated_at = ? WHERE organization_id = ? AND idempotency_key = ?",
                 status, reason, Timestamp.from(now), organizationId, key);
     }

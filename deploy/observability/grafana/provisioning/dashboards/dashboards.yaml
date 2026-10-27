@@ -1,0 +1,10 @@
+# 대시보드는 저장소의 JSON이 원본이다(화면에서 고쳐도 저장되지 않음). 해시는 배포 구성 보관본에 함께 남는다.
+apiVersion: 1
+providers:
+  - name: relayops
+    folder: RelayOps
+    type: file
+    disableDeletion: true
+    allowUiUpdates: false
+    options:
+      path: /var/lib/grafana/dashboards

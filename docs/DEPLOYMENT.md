@@ -21,6 +21,8 @@ PR·push
   인터넷 → Caddy :443 (자동 HTTPS·기본 인증) → web:3000 → backend:8080 → postgres:5432
   인터넷 → Caddy :443 customer.<이름> (자동 HTTPS·기본 인증) → customer:3001 (고객 화면 앱, ADR-055) → backend:8080
                                                           └→ ai:8000 (Local Baseline)
+  관측 묶음(따로 올림, 14장): Prometheus가 backend:9464·ai:9465(관리 포트)를 긁고, Alloy가 Docker 로그를 Loki로,
+  Java·Python이 span을 Zipkin으로 보냄. Grafana는 서버 안 127.0.0.1:3300만(SSH 터널). 바깥 포트 없음
 ```
 
 외부에 열리는 포트는 Caddy의 80·443뿐이다. 고객 화면 앱은 `CUSTOMER_SITE_ADDRESS`(예 `customer.<IP>.sslip.io`)로 443에서 받고, 이름이 없을 때의 예전 입구 8081은 기본이 서버 안(127.0.0.1)만이다(`CUSTOMER_PORT_PUBLISH=8081`로 예전처럼 열 수 있음). 네트워크는 셋으로 나눈다: edge(Caddy·두 화면), app(두 화면·Java·Python, 바깥 연결 없음, 172.30.0.0/16), data(Java·PostgreSQL, 바깥 연결 없음). Python은 data 네트워크에 없고 DB 자격증명도 없다. Caddy(172.31.0.10)와 두 화면 서버(app 172.30.0.20·.21)는 고정 주소이고, Java는 이 세 주소에서 온 X-Forwarded-For만 믿어 로그인 실패 제한을 실제 접속자별로 센다. 한 장 구조와 선택 필요 항목은 설계서 6부 3장.
@@ -241,7 +243,7 @@ npm run demo:down                         # 끝낼 때(데이터 유지). 처음
 2. 필요한 이름(값은 각 보관소에만): 저장소 비밀값 `SERVER_HOST`·`SERVER_SSH_KEY`·`DEMO_PASSWORD`(·`SERVER_USER`, 예전 이름 `EC2_*`도 받음), 변수 `VISITOR_ORGANIZATION_ID`, 환경 `production`. 서버 `.env`: `RELAYOPS_DB_PASSWORD`·`RELAYOPS_IDENTITY_HASH_KEY`·`RELAYOPS_AI_SERVICE_TOKEN`·`RELAYOPS_AUTH_KEY_HASH_SECRET`·`RELAYOPS_VISITOR_CODE_SECRET`·`BASIC_AUTH_USER`·`BASIC_AUTH_HASH`·`SITE_ADDRESS`·`CUSTOMER_SITE_ADDRESS`·`GHCR_OWNER`·`RELAYOPS_PROFILES`(사람이 적음), 서버 밖 백업을 쓰면 `OFFSITE_S3_*` 다섯 개.
 3. 실행: Actions → Release → SHA 40자리, deploy 체크 → 문턱(필수 CI 작업 6개)·이미지·`release.json` → `production` 승인 → 서버에서 `deploy.sh releases/<SHA>.json`. 서버에서 직접 할 때는 5장 수동 행.
 4. 기존 DB에 V44~V46이 아직 없으면 `deploy.sh`가 쓰기를 멈추고 마이그레이션 전용 실행·대사를 한다. 대사가 틀리면 Java를 멈춘 채 끝나므로 `deploy-history.log`를 보고 5장 대조 쿼리로 원인을 찾는다.
-5. 배포 뒤 확인 순서: `deploy-history.log` 마지막 줄 "배포 성공"과 스키마 판 → `docker compose ps` 6개 healthy → `https://<SITE_ADDRESS>` 기본 인증 → 직원 로그인(직책별 메뉴) → 회사 선택·고객 찾기·고객 기록 → 고객 화면(`https://<CUSTOMER_SITE_ADDRESS>`, 이름이 없으면 서버 안 `:8081`) 방문자 문의 → Python `/health`의 모델 판·해시가 `release.json`과 같음(서버 안에서 `docker compose exec ai python -c …`, 바깥에서는 열리지 않음) → 하루 실행은 사람이 켤 때까지 꺼 둠(설계서 6부 3장 "하루 실행 주체").
+5. 배포 뒤 확인 순서: `deploy-history.log` 마지막 줄 "배포 성공"과 스키마 판 → `docker compose ps` 앱 6개 healthy(관측을 켰으면 `docker compose -p relayops-obs … ps` 8개는 따로, 14장) → `https://<SITE_ADDRESS>` 기본 인증 → 직원 로그인(직책별 메뉴) → 회사 선택·고객 찾기·고객 기록 → 고객 화면(`https://<CUSTOMER_SITE_ADDRESS>`, 이름이 없으면 서버 안 `:8081`) 방문자 문의 → Python `/health`의 모델 판·해시가 `release.json`과 같음(서버 안에서 `docker compose exec ai python -c …`, 바깥에서는 열리지 않음) → 하루 실행은 사람이 켤 때까지 꺼 둠(설계서 6부 3장 "하루 실행 주체").
 6. 복구: 같은 스키마 실패는 보관 구성이 맞을 때 자동 되돌림. 스키마가 바뀐 실패·불명은 Java를 멈추고 남긴 백업으로 6장 "스키마가 바뀐 배포가 실패했을 때"를 따른다. 복원 리허설 수치(합성 고객 10만 명, 백업 19초·복원 47초, 행 수·핵심 표 해시 차이 0)는 설계서 6부 1장 D8.
 
 ## 13. 무료 단일 VM (Oracle Always Free A1, 2026-10-28 R4 준비, 배포 보류 중)
@@ -269,3 +271,27 @@ npm run demo:down                         # 끝낼 때(데이터 유지). 처음
 - 서버 밖 백업 시험: `deploy/tests/backup-offsite-test.sh`(로컬 S3 호환 서버 moto로 백업 → 올림 → 내용 대조 → 목록 → 받기 → 다른 DB 복원 해시 일치, 비밀값 출력 없음, 이상한 이름·설정 누락 거절. 2026-10-28 7건 통과). rclone 공식 이미지를 쓰는 길은 이 작업 환경에서 Docker Hub 요청 한도로 받지 못해 서버의 rclone으로만 시험했다.
 
 ARM 확인: 이 작업 환경(x86)에서 qemu 에뮬레이션으로 네 이미지를 arm64로 빌드·기동한 결과는 CHANGELOG "무료 단일 VM 준비" 항목. 에뮬레이션 속도는 실기 성능이 아니다.
+
+## 14. 관측 묶음 (2026-10-28 R5, 배포 보류 중)
+
+앱 묶음(`relayops`)과 따로 올리는 Compose 프로젝트 `relayops-obs`다(설계서 6부 3장 "관측"). 앱은 이 묶음 없이도 그대로 돈다. 바깥에 여는 포트는 없고 Grafana만 서버 안 `127.0.0.1:3300`에 열어 SSH 터널로 본다.
+
+| 단계 | 누가 | 할 일 |
+|---|---|---|
+| 1 | 서버(SSH) | `.env`에 `OBS_ENABLED=1`, `OBS_GRAFANA_ADMIN_PASSWORD=<임의 32자>`, `OBS_PG_MONITOR_PASSWORD=<영숫자 16자 이상>`을 적음(값은 서버에만). 추적을 켜려면 `OBS_TRACING_ENABLED=true`(표본 비율 `OBS_TRACE_SAMPLING`, 기본 0.1) |
+| 2 | 서버(SSH) | DB 지표 전용 계정: `./observability/monitor-role.sh`(pg_monitor 권한만, 이미 있으면 비밀번호만 맞춤) |
+| 3 | 배포 | 다음 배포에서 `deploy.sh`가 앱 확인 뒤 관측 묶음을 올린다. 관측이 실패해도 앱 배포는 성공으로 두고 `관측 실패: …(앱은 정상)`을 따로 기록한다. 손으로는 `docker compose -p relayops-obs -f compose.observability.yaml --env-file .env up -d` |
+| 4 | 사람 | 확인: `ssh -L 3300:127.0.0.1:3300 <서버>` → 브라우저 `http://127.0.0.1:3300`(관리자 로그인, 익명 접속은 로그인 화면으로). Alerting → 규칙 15개, Dashboards → RelayOps 3개. Prometheus 대상 상태는 대시보드 "수집 대상 상태" |
+| 5 | 서버(SSH) | 알림 수신 확인: `docker exec relayops-obs-alert-receiver-1 tail /var/tmp/alerts.jsonl`. 바깥 채널(메일·Slack)은 정한 뒤 `OBS_ALERT_WEBHOOK_URL`로 바꿈 |
+| 6 | 서버(SSH) | 서버 밖 백업 결과는 `backup-offsite.sh`가 `observability/textfile/relayops_backup.prom`에 남기고 node-exporter가 읽는다(따로 할 일 없음) |
+
+규칙:
+- 이미지는 태그+digest로 고정한다. Docker Hub가 막힌 곳은 `.env`의 `OBS_REGISTRY=mirror.gcr.io/`처럼 앞자리만 바꾼다(같은 digest만 받음).
+- 지표는 Java 관리 포트 9464·Python 9465에서만 나온다. 업무 포트에 지표를 열거나 health·prometheus 밖의 관리 주소를 열면 Java가 시작하지 않는다. 앱 compose의 상태 확인도 관리 포트를 부른다.
+- 보존: 지표 7일(최대 2GB), 로그 3일, Zipkin은 메모리(재기동하면 지워짐). 관측 볼륨 `relayops-obs_promdata`·`_lokidata`·`_grafanadata`·`_alertinbox`는 앱 백업 대상이 아니다(잃어도 앱 원장과 무관).
+- 대시보드·알림 규칙은 저장소 파일이 원본이다(화면에서 고쳐도 저장되지 않음). 성공 릴리스의 구성 보관본(`releases/<SHA>.config/`)과 해시에 `compose.observability.yaml`·`observability/`가 함께 들어간다.
+- 같은 서버가 죽으면 관측도 같이 멈춘다. 서버 밖의 살아 있음 확인은 아직 없다(설계서 6부 3장 선택 필요).
+
+되돌리기: 관측 이전 이미지로 되돌려도 앱은 같은 상태 확인(관리 포트)으로 뜬다. 이때 backend 지표 주소가 없어 "앱 지표 수집 끊김" 알림이 울린다(예상된 동작). 관측 묶음만 내리려면 `docker compose -p relayops-obs -f compose.observability.yaml --env-file .env down`(볼륨은 남김), 다시 켜지 않게 `.env`의 `OBS_ENABLED`를 지운다.
+
+검사: `deploy/tests/observability-config-test.sh`(CI 배포 구성 검사에 포함: digest 고정, 밖에 여는 포트, 수집 대상, 대시보드·규칙 형식, 앱 compose의 관리 포트). 실제 기동·수집·로그·추적·알림 발화/해소 실측 결과는 설계서 6부 3장 "관측"과 CHANGELOG.

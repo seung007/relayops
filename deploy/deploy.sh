@@ -121,13 +121,19 @@ reconcile() {
   [ "$bad" = 0 ] || { echo "대사 불일치 $bad건"; return 1; }
 }
 
-config_hash() { (cd "$1" && sha256sum compose.prod.yaml Caddyfile deploy.sh images.env schema 2>/dev/null) ; }
+# 관측 구성(compose.observability.yaml, observability/ 설정·대시보드·알림 규칙)이 있으면 함께 해시한다. 예전 보관본에는 없어 해시가 그대로 맞는다.
+config_hash() { (cd "$1" && sha256sum compose.prod.yaml Caddyfile deploy.sh images.env schema 2>/dev/null
+  [ -d observability ] && find compose.observability.yaml observability -type f ! -name '*.prom' 2>/dev/null | LC_ALL=C sort | xargs -r sha256sum) ; }
 
 # 성공한 릴리스의 구성(비밀값 제외)·이미지·스키마를 보관한다. 되돌릴 때는 이 보관본의 구성으로만 띄운다.
 save_config() {
   local dir="releases/$SHA.config"
   rm -rf "$dir.tmp"; mkdir -p "$dir.tmp"
   cp "$COMPOSE_FILE_PATH" "$dir.tmp/compose.prod.yaml"; cp Caddyfile "$dir.tmp/Caddyfile"; cp deploy.sh "$dir.tmp/deploy.sh"
+  if [ -f compose.observability.yaml ] && [ -d observability ]; then
+    cp compose.observability.yaml "$dir.tmp/"; mkdir -p "$dir.tmp/observability"
+    tar cf - --exclude='*.prom' -C observability . | tar xf - -C "$dir.tmp/observability"
+  fi
   for svc in $SERVICES; do echo "$svc=$(field "$REL" images "$svc")"; done > "$dir.tmp/images.env"
   echo "$NEW_SCHEMA" > "$dir.tmp/schema"
   config_hash "$dir.tmp" > "$dir.tmp/SHA256SUMS"
@@ -146,6 +152,17 @@ rollback_allowed() {
   local prev_schema now; prev_schema=$(field "$prev" database schemaVersion); now=$(db_state)
   [ "$(cat "$dir/schema")" = "$prev_schema" ] || { echo "보관본 스키마와 이전 기록 불일치"; return 1; }
   [ "$now" = "EXISTING $prev_schema" ] || { echo "DB 스키마($now)가 이전 릴리스 판($prev_schema)과 다름"; return 1; }
+}
+
+# 관측 묶음(따로 된 Compose 프로젝트)을 올린다. .env의 OBS_ENABLED=1일 때만. 실패해도 앱 배포는 성공으로 두고 따로 남긴다(앱 정상 ≠ 관측 정상).
+start_observability() {
+  [ "$(grep -E '^OBS_ENABLED=' "$ENV_FILE" | tail -1 | cut -d= -f2-)" = 1 ] || { log "관측 묶음 꺼짐(OBS_ENABLED≠1)"; return 0; }
+  [ -f compose.observability.yaml ] || { log "관측 실패: compose.observability.yaml 없음(앱은 정상)"; return 0; }
+  if docker compose -p relayops-obs -f compose.observability.yaml --env-file "$ENV_FILE" up -d --remove-orphans >/dev/null 2>&1; then
+    log "관측 묶음 기동(앱과 별도): $(docker compose -p relayops-obs -f compose.observability.yaml --env-file "$ENV_FILE" ps --format '{{.Service}}={{.State}}' 2>/dev/null | tr '\n' ' ')"
+  else
+    log "관측 실패: 관측 묶음을 올리지 못함(앱은 정상). docs/DEPLOYMENT.md 14장"
+  fi
 }
 
 # 되돌린 뒤 확인: 상태 확인 통과, 실제로 도는 이미지가 이전 기록의 digest, DB 판 그대로.
@@ -229,6 +246,7 @@ if wait_healthy "$DC" && [ "$(db_state)" = "EXISTING $NEW_SCHEMA" ]; then
   save_config
   echo "$REL" > releases/CURRENT
   log "배포 성공 $SHA (스키마 $NEW_SCHEMA, 구성 보관 releases/$SHA.config)"
+  start_observability
   docker image prune -f >/dev/null 2>&1 || true
   exit 0
 fi

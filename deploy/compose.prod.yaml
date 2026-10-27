@@ -32,6 +32,10 @@ services:
       RELAYOPS_POLICY_INDEX_PATH: /data/policy-index.db
       # Java만 부를 수 있는 서비스 토큰(값은 .env에서만, 저장소·이미지·로그에 넣지 않음)
       RELAYOPS_AI_INTERNAL_CREDENTIALS: ${RELAYOPS_AI_SERVICE_TOKEN:?RELAYOPS_AI_SERVICE_TOKEN 필요}=*
+      # 관측(R5): 지표는 내부 포트 9465에서만. 추적은 Java와 같은 스위치
+      RELAYOPS_AI_METRICS_PORT: "9465"
+      RELAYOPS_TRACING_ENABLED: ${OBS_TRACING_ENABLED:-false}
+      RELAYOPS_ZIPKIN_ENDPOINT: http://zipkin:9411/api/v2/spans
     volumes:
       - aidata:/data
     networks: [app]
@@ -62,9 +66,18 @@ services:
       RELAYOPS_VISITOR_CODE_SECRET: ${RELAYOPS_VISITOR_CODE_SECRET:?RELAYOPS_VISITOR_CODE_SECRET 필요}
       # 입구(Caddy)와 두 화면 서버의 고정 주소만 X-Forwarded-For를 믿는다(로그인 실패 제한을 실제 접속자별로). 대역 전체는 믿지 않는다.
       RELAYOPS_AUTH_TRUSTED_PROXIES: 172.31.0.10,172.30.0.20,172.30.0.21
+      # 관측(R5, docs/DEPLOYMENT.md 14장): 지표·상태 확인은 업무 포트와 다른 관리 포트에서만, 포트는 밖에 열지 않는다.
+      MANAGEMENT_SERVER_PORT: "9464"
+      RELAYOPS_MANAGEMENT_EXPOSE: health,prometheus
+      # 로그는 한 줄 JSON(requestId·runId·traceId 포함). Java→Python 호출 추적은 관측 묶음을 켤 때만(OBS_TRACING_ENABLED=true)
+      LOGGING_STRUCTURED_FORMAT_CONSOLE: ecs
+      RELAYOPS_TRACING_ENABLED: ${OBS_TRACING_ENABLED:-false}
+      RELAYOPS_TRACING_SAMPLING: ${OBS_TRACE_SAMPLING:-0.1}
+      RELAYOPS_ZIPKIN_ENDPOINT: http://zipkin:9411/api/v2/spans
     networks: [app, data]
     healthcheck:
-      test: ["CMD-SHELL", "curl -fsS http://localhost:8080/actuator/health/readiness || exit 1"]
+      # 상태 확인은 관리 포트(9464, 내부망만)로 부른다. 예전 이미지도 MANAGEMENT_SERVER_PORT를 따르므로 되돌리기에도 같은 확인이 맞다
+      test: ["CMD-SHELL", "curl -fsS http://localhost:9464/actuator/health/readiness || exit 1"]
       interval: 10s
       timeout: 5s
       start_period: 40s

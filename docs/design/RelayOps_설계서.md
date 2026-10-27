@@ -1524,7 +1524,7 @@ flowchart LR
   end
   Staff[직원 브라우저] --> Caddy
   Cust[고객·방문자 브라우저] --> Caddy
-  subgraph Host[서버 1대 · Docker Compose · 지금 6개 서비스]
+  subgraph Host[서버 1대 · Docker Compose · 앱 6개 서비스(관측 묶음 8개는 아래 관측 절)]
     subgraph edge[edge 네트워크]
       Caddy[Caddy 입구: 직원·고객 주소 분리, XFF 다시 씀]
       Web[직원 Next.js]
@@ -1558,7 +1558,7 @@ flowchart LR
 | Python | 정책 색인·검색, 유형 모델 그림자 추론. 서비스 토큰 필수, DB 네트워크 없음, 바깥 연결 없음 | app 내부 | 제안·검색 실패(사람 판단·사용 중 판 유지) | 이번 반영(네트워크·토큰·모델 묶음) |
 | PostgreSQL | 원장·사건·판 | data 내부 | 전체 중단 | 지금 |
 | Java 작업자 분리 | 하루 실행을 같은 이미지의 별도 실행으로 | — | — | 선택 필요(S6 실측 뒤) |
-| 관측 도구 | 지표·로그 수집 | — | — | 선택 필요 |
+| 관측 묶음 | 지표·로그·호출 추적·대시보드·알림(아래 관측 절) | 내부망만, Grafana는 서버 안 127.0.0.1 | 앱은 영향 없음(관측만 멈춤). 같은 서버가 죽으면 관측도 같이 멈춤 | 이번 반영(R5), 배포 보류 |
 
 지금 수치(코드 사실): 하루 실행은 고객 100명 단위로 커밋하고 실행권(lease)은 5분이다(`DailyCustomerRuns`). 부록 B-9의 1,000명 청크는 설계 초안이며 지금 코드가 아니다.
 
@@ -1608,7 +1608,7 @@ flowchart LR
 | 항목 | 추천 | 근거·확인 상태 |
 |---|---|---|
 | 서버 | Oracle Cloud Always Free Ampere A1 VM 1대(arm64), Ubuntu 24.04 | 무료 한도: 전달문은 계정 전체 2 OCPU·12GB로 적음. 2026-06에 4 OCPU·24GB에서 줄었다는 보도가 있음 [요약만, 제3자 글]. 공식 페이지는 이 작업 환경에서 열지 못함 [미확인]. 지역별 A1 용량 부족으로 만들기가 실패할 수 있음 [미확인] |
-| 컨테이너 | 지금 compose 그대로 6개(입구·직원 화면·고객 화면·Java·Python·PostgreSQL) | 이미지 4개를 x86·ARM 두 구조로 만들어 같은 digest로 받음. 배포는 서버 구조용 이미지가 기록에 없거나 받은 이미지 구조가 서버와 다르면 아무것도 바꾸지 않음 |
+| 컨테이너 | 앱 6개(입구·직원 화면·고객 화면·Java·Python·PostgreSQL) + 관측 8개(따로 올리는 묶음, 아래 관측 절) | 이미지 4개를 x86·ARM 두 구조로 만들어 같은 digest로 받음. 배포는 서버 구조용 이미지가 기록에 없거나 받은 이미지 구조가 서버와 다르면 아무것도 바꾸지 않음 |
 | 메모리 | 12GB 안: Java -Xmx2g(10만 명 하루 실행 중 RSS 최대 1.0~1.6GB 실측) + PostgreSQL + Next 2개 + Python + Caddy | 시연 자료는 작은 합성 자료라 10만 명보다 훨씬 작음. x86에서 arm64 에뮬레이션으로 띄운 시드 자료 상태는 합계 약 1.9GB(에뮬레이션 부담 포함, 실기 값 아님). ARM 실기에서 잰 값은 없음 [미측정] |
 | HTTPS | 두 입구 모두 443: 직원 `<IP를 -로 이은 값>.sslip.io`, 고객 `customer.<같은 이름>`. Caddy 자동 인증서 | 유료 도메인 없음. 공인 IP가 바뀌면 주소도 바뀜. 인증서 발급 한도는 sslip.io를 쓰는 다른 사용자와 나눌 수 있음 [미확인] |
 | 열린 포트 | 클라우드 보안 목록에서 22·80·443만. 호스트 iptables는 준비 스크립트가 80·443만 엶 | 고객 화면 예전 입구 8081은 기본이 서버 안(127.0.0.1)만 |
@@ -1636,6 +1636,97 @@ flowchart LR
 | 백업 보관 | 서버 밖 S3 호환 저장소에 매일 1개·7일 보관(무료 안은 같은 계정 Object Storage, 유료 안은 S3) | 서버 디스크와 함께 잃지 않음. 무료 저장 한도는 계정에서 확인 |
 | 도메인 | sslip.io(무료, 공인 IP 기반)로 시작 | IP가 바뀌면 주소도 바뀜. 자체 도메인은 연 비용 |
 | 상담 목록 계약 | 구현됨(2026-10-28 전달문 R1): 기본 20건·최대 100건 + 다음 쪽 표시, 큐별 수는 첫 쪽에만. 앞서 이 표에 적은 추천(최근 순 200건)을 대체한 구현 기준이며, 결정 장부의 승인된 결정으로 소급하지 않음 | 화면은 "더 보기"로 20건씩 이어 봄. 첫 쪽 큐별 수 집계가 10만 명 규모에서 0.3~0.4초라 상담 목록 응답만 p95 0.5초를 넘음(줄이려면 수 집계 주기를 따로 정해야 함) |
+
+### 관측 (2026-10-28, 무료 배포 최종 보강 R5)
+
+앱 묶음과 따로 올리고 내리는 관측 묶음(Compose 프로젝트 `relayops-obs`, `deploy/compose.observability.yaml`)이다. 앱은 관측 묶음 없이도 그대로 돈다. 그림의 화살표는 구현하고 실제로 돌려 본 것만 그렸다. 원격 쓰기·별도 수집기(OTel Collector)·Tempo·Jaeger·바깥 메일/Slack은 없다.
+
+```mermaid
+flowchart LR
+  subgraph App[앱 묶음 relayops · 6개]
+    Java[Java 업무 8080 / 관리 9464: health·prometheus]
+    Py[Python 업무 8000 / 지표 9465]
+    PG[(PostgreSQL)]
+    Others[Caddy·직원 화면·고객 화면]
+    Java -- traceparent·X-Request-Id --> Py
+  end
+  subgraph Obs[관측 묶음 relayops-obs · 8개, 밖에 여는 포트 없음]
+    Prom[Prometheus 30초 수집 · 7일·2GB]
+    Loki[(Loki · 3일)]
+    Alloy[Alloy: Docker 로그 읽기·가림]
+    Zip[Zipkin 메모리 5만 span]
+    Graf[Grafana: 관리자 로그인만 · 127.0.0.1:3300]
+    NodeX[node-exporter: 서버 자원 + 백업 결과 파일]
+    PgX[postgres-exporter: pg_monitor 전용 계정]
+    Rcv[알림 수신기: 파일·표준 출력]
+  end
+  Prom -- 긁음 --> Java
+  Prom -- 긁음 --> Py
+  Prom -- 긁음 --> NodeX
+  Prom -- 긁음 --> PgX
+  PgX --> PG
+  Alloy -- Docker 로그 --> Loki
+  Java -. span 비동기, 넘치면 버리고 셈 .-> Zip
+  Py -. span 비동기, 넘치면 버리고 셈 .-> Zip
+  Graf --> Prom
+  Graf --> Loki
+  Graf --> Zip
+  Graf -- 알림 webhook --> Rcv
+```
+
+| 구성 | 이미지(태그+digest 고정) | 맡는 일 | 메모리 상한 |
+|---|---|---|---|
+| Prometheus | `prom/prometheus:v3.5.0` | 30초마다 관리 포트만 긁음. 지표 7일·최대 2GB | 512MB |
+| Loki | `grafana/loki:3.5.5` | 로그 3일 보관(압축기가 지움) | 384MB |
+| Grafana Alloy | `grafana/alloy:v1.10.2` | 앱·관측 컨테이너 로그를 Loki로. Promtail(2026-03-02 지원 종료) 대신. 이메일·전화·토큰·비밀번호 값·세션 쿠키를 한 번 더 가림 | 256MB |
+| Zipkin | `openzipkin/zipkin:3.5.1` | Java→Python 호출 추적(메모리 보관, 재기동하면 지워짐) | 320MB |
+| Grafana OSS | `grafana/grafana:12.1.1` | 데이터 소스·대시보드 3개·알림 규칙 15개를 저장소 파일로 준비. 익명·가입 끔 | 320MB |
+| node-exporter | `prom/node-exporter:v1.9.1` | 서버 CPU·메모리·디스크 + 서버 밖 백업 결과(`relayops_backup_*`) | 64MB |
+| postgres-exporter | `prometheuscommunity/postgres-exporter:v0.17.1` | DB 연결·잠금. `pg_monitor`만 가진 `relayops_monitor` 계정(업무 표 권한 없음) | 64MB |
+| 알림 수신기 | `python:3.12-slim` | 바깥으로 보내지 않고 받은 알림을 파일·로그로 남김 | 64MB |
+| k6(상주 아님) | `grafana/k6:1.2.3` | 일회성 대표 부하(`tools/observability/k6-representative.js`) | — |
+
+**계측(코드)**
+
+| 대상 | 무엇 | 지키는 것 |
+|---|---|---|
+| Java 관리 포트 | `MANAGEMENT_SERVER_PORT=9464`에 health·prometheus만. 업무 포트에 지표를 열거나 env·beans 같은 다른 관리 주소를 열면 시작을 멈춤(`ManagementPort`). f0 허용 목록은 관리 포트로 온 `GET /actuator/prometheus`만 더 엶 | 업무 포트의 같은 주소는 401, 관리 포트에 업무 주소 없음, 회사 격리 그대로(`ManagementPortTest`) |
+| 요청 지표 | `http.server.requests`·`http.client.requests` 구간 9개(25ms~10s)로 p95 계산. 오류 코드별 수(`relayops_api_errors_total{code}`)로 업무 거절(4xx)과 서버 오류(5xx)를 나눔 | 이름표는 경로 틀(`/customers/{id}/timeline`)·방법·상태·정해진 코드만 |
+| CRM 지표 | 하루 실행 시간·결과(`relayops_job_run`), 이어 받은 시도, 작업별 마지막 성공 경과, 만료된 실행권, FAKE 응답별 호출, 재시도·회사 한도 미룸·대사, 발송 상태별 건수, 그림자 예측 저장 결과, 정책 판 회사 수·전환 경과, 예약·발송 스캔 켜짐 여부 | 원장 표에서 세는 값은 30초에 한 번. 작업 키는 `job_key`(Prometheus의 `job`과 겹치지 않게) |
+| Python | 별도 지표 포트 9465(prometheus_client): HTTP·추론·정책 검색 시간과 결과, 모델 실림·판, span 보냄·버림 | 경로 틀만, 본문·질의어 없음 |
+| 로그 | Java는 Spring Boot ECS 한 줄 JSON(`requestId`·`runId`·`traceId`), 요청마다 접근 로그 한 줄(경로 틀·상태·시간). Python도 같은 꼴 한 줄 JSON | 원래 주소·질의 문자열·본문·머리글 값 없음. Java가 Python에 같은 요청 번호를 넘김 |
+| 추적 | Micrometer Tracing(Brave) → Zipkin, W3C traceparent로 Python에 이어짐. 표본 비율 기본 0.1(`OBS_TRACE_SAMPLING`) | span에서 원래 주소(`http.url`)를 뺌. 상태 확인·지표 수집·보안 필터 단계는 span을 만들지 않음. 큐 1,000개 넘으면 버리고 `zipkin_reporter_spans_dropped_total`·`relayops_ai_zipkin_spans_dropped_total`로 셈 |
+
+**알림(Grafana, 30초마다 판정 → 내부 수신기)**: 앱 지표 수집 끊김, 서버 오류(5xx) 비율, p95 2.5초 초과, Python 5xx, DB 연결 대기, 하루 실행 마지막 성공 26시간 초과(예약이 켜졌을 때만), 만료된 실행권, 결과 미상 20분 넘게 남음(발송 스캔이 켜졌을 때만), 서버 밖 백업 실패·26시간 초과 / 관측 도구 수집 끊김, span 버림, 로그 전송 버림, 원장 지표 계산 실패, 디스크 85% 초과. "표본 없음"은 정상으로 보고(noData OK), 조회 자체가 실패하면 따로 오류 알림(Error)이 된다.
+
+**실측(합성 compose 환경, 2026-10-27 KST 밤, 이 작업 환경 x86 VM 1대)**: 이미 끝난 D2a·D6 전체 부하는 다시 돌리지 않고, 관측이 실제 요청을 모으는지와 관측 묶음이 더하는 자원만 짧게 쟀다.
+
+| 확인 | 결과 |
+|---|---|
+| 이미지 받기·기동 | 8개 모두 digest로 받음(Docker Hub 429가 난 것은 같은 digest를 주는 `mirror.gcr.io`로, 받은 digest가 compose에 고정한 값과 같음). `compose config` 통과, 8개 기동, Prometheus 대상 9개 UP |
+| 대표 CRM 부하 | 합성 고객 3,000명: 상태 실행 21초·흐름 실행 24초 성공. FAKE 호출 2,505건(접수 2,420·접수 뒤 유실 16·명확한 실패 37·거절 5·429 17·무응답 10), 결과 미상은 모두 대사됨. 같은 값이 대시보드 FAKE·발송 사건·상태별 건수 패널에 그대로 보임 |
+| 대표 HTTP 부하(k6) | 직원 조회 5종 섞기 초당 10건 120초: 1,241건, 실패 0, 입구 기준 p50 14ms·p95 25ms·p99 86ms. 같은 구간 서버 지표 p95 24ms. 성능 목표가 아니라 수집 확인용 |
+| 로그 검색 | 요청 번호 하나로 Java 접근 로그와 Python 접근 로그가 함께 나오고 두 줄의 traceId가 같음. 실행 번호(`runId`)로 하루 실행 로그를 찾음 |
+| 호출 추적 | Zipkin에서 Java 서버 span → Java 호출 span → Python 서버 span이 한 추적으로 이어짐(정책 검색·그림자 예측). 남긴 span에 원래 주소 0건 |
+| 대시보드 | API·인프라 / CRM 작업·발송·회복 / Python·ML·정책 검색 3개 모두 실제 자료로 그려짐. 비어 있던 패널은 "이어 받은 시도" 하나(이번 부하에 실행권 만료가 없었음). 정확도 패널은 두지 않음(정답 자료 전) |
+| 알림 발화·해소 | Python 컨테이너를 멈추자 2분 뒤 "앱 지표 수집 끊김"(ai 하나만 정상→대기→발화)이 수신기에 도착, 다시 띄우자 56초 뒤 해소 도착. 디스크 85% 초과도 실제로 발화해 도착 |
+| 관측 장애가 업무를 막지 않음 | Zipkin을 멈춘 동안 정책 검색 40건 모두 200, p95 25ms(멈추기 전 33ms). 버린 span Java 311·Python 295가 지표에 보이고 "관측 도구 수집 끊김"·"span 버림" 알림이 발화, Zipkin을 다시 띄우자 해소 |
+| 재기동 지속성 | 관측 묶음 전체 재기동 뒤 30분 전 지표 값, 1시간 로그 3,131줄, 대시보드 3·규칙 15, 받은 알림 기록이 그대로. Zipkin은 메모리 보관이라 지워짐(설계대로) |
+| 이름표·민감 정보 | backend·ai 시계열 791개의 이름표에 고객·주문·요청·실행 번호와 원래 주소 0건(경로 틀만). 로그 3시간분에서 이메일·전화번호·Bearer 토큰·세션 쿠키·비밀번호 값·상담 본문·정책 질의어 0건 |
+| 백업 결과 지표 | 실제 `backup-offsite.sh`로 합성 DB를 로컬 S3 호환 서버에 올려 `relayops_backup_last_exit_code 0`·크기 4.8MB가 대시보드에 보임. 올리기 실패 시험에서 종료 코드가 실패로 바뀌고 마지막 성공 시각은 그대로(`backup-offsite-test.sh` 10건) |
+
+**자원(같은 실측, 부하 중 12초 간격 표본)**
+
+| 묶음 | 컨테이너 | CPU 평균 합 | 메모리 최대 합 |
+|---|---|---|---|
+| 앱 | 6 | 약 40%(한 코어 기준) | 약 1,460MB |
+| 관측 | 8 | 약 5% | 약 620MB(Zipkin 273·Grafana 122·Loki 74·Prometheus 63·Alloy 60 MB 등) |
+
+무료 단일 VM(메모리 12GB 가정)에 앱 + 관측을 함께 올려도 메모리 상한 합(관측 약 2GB)을 더해 여유가 남는다. 디스크는 지표 7일·2GB, 로그 3일 상한이다. ARM 실기 값은 없다[미측정].
+
+**되돌리기 호환**: 앱 compose의 상태 확인을 관리 포트(9464)로 옮겼다. 관측 이전 이미지도 Spring Boot가 `MANAGEMENT_SERVER_PORT`를 따르므로 같은 확인으로 뜬다(관측 이전 이미지로 돌린 배포 시나리오 시험). 이전 이미지로 되돌리면 지표 주소가 없어 backend 수집만 끊기고 알림이 그 사실을 알린다. 관측 구성 파일·대시보드·알림 규칙은 성공 릴리스의 구성 보관본과 해시에 함께 들어간다.
+
+**사용자 선택 필요**: 바깥 알림 채널(메일·Slack 등)을 정할 때까지는 서버 안 수신기만 쓴다(`OBS_ALERT_WEBHOOK_URL`). 운영에서 추적 표본 비율(기본 0.1). 같은 서버가 죽으면 관측도 같이 멈추므로, 서버 밖에서 "살아 있음"을 보는 무료 외부 확인을 둘지.
 
 ---
 

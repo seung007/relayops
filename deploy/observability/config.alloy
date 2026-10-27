@@ -1,0 +1,81 @@
+// Grafana Alloy: Docker 로그 → Loki(관측 R5). Promtail(2026-03-02 지원 종료) 대신 쓴다.
+// 앱 묶음과 관측 묶음 컨테이너의 표준 출력만 읽는다. 이름표는 service·project·level만(요청·실행·추적 번호는 본문 JSON에서 찾음).
+// 앱은 상담·고객 본문, 연락처, 세션·인증 토큰, 비밀번호, 키, 프롬프트를 로그에 쓰지 않는다. 아래 가림은 실수에 대비한 두 번째 겹이다.
+// Loki가 느리거나 죽으면 보내기를 다시 시도하며 읽기를 늦춘다(메모리에 무한정 쌓지 않음). 버린 줄은 loki_write_dropped_entries_total로 보인다.
+
+discovery.docker "containers" {
+  host             = "unix:///var/run/docker.sock"
+  refresh_interval = "15s"
+}
+
+discovery.relabel "containers" {
+  targets = []
+  // Docker의 label 거르기는 여러 값을 AND로 묶으므로, 두 프로젝트(앱·관측)는 여기서 남긴다
+  rule {
+    source_labels = ["__meta_docker_container_label_com_docker_compose_project"]
+    regex         = sys.env("OBS_APP_PROJECT") + "|relayops-obs"
+    action        = "keep"
+  }
+  rule {
+    source_labels = ["__meta_docker_container_label_com_docker_compose_service"]
+    target_label  = "service"
+  }
+  rule {
+    source_labels = ["__meta_docker_container_label_com_docker_compose_project"]
+    target_label  = "project"
+  }
+}
+
+loki.source.docker "containers" {
+  host          = "unix:///var/run/docker.sock"
+  targets       = discovery.docker.containers.targets
+  relabel_rules = discovery.relabel.containers.rules
+  forward_to    = [loki.process.redact.receiver]
+}
+
+loki.process "redact" {
+  stage.replace {
+    expression = "([A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,})"
+    replace    = "<email>"
+  }
+  stage.replace {
+    expression = "(01[016789][- ]?[0-9]{3,4}[- ]?[0-9]{4})"
+    replace    = "<phone>"
+  }
+  stage.replace {
+    expression = "(?i)bearer\\s+([A-Za-z0-9._~+/=-]+)"
+    replace    = "<token>"
+  }
+  stage.replace {
+    expression = "(?i)(?:password|passwd|secret|api[_-]?key|token)\"?\\s*[:=]\\s*\"?([^\"\\s,}&]+)"
+    replace    = "<secret>"
+  }
+  stage.replace {
+    expression = "RELAYOPS_SESSION=([^;\\s\"]+)"
+    replace    = "<session>"
+  }
+
+  // 수준: Java(ECS)는 {"log":{"level":…}}, Python은 level. 둘 다 없으면 unknown
+  stage.json {
+    expressions = {ecs_level = "log.level", py_level = "level"}
+  }
+  stage.template {
+    source   = "level"
+    template = "{{ if .ecs_level }}{{ .ecs_level }}{{ else if .py_level }}{{ .py_level }}{{ else }}unknown{{ end }}"
+  }
+  stage.template {
+    source   = "level"
+    template = "{{ ToUpper .Value }}"
+  }
+  stage.labels {
+    values = {level = ""}
+  }
+
+  forward_to = [loki.write.local.receiver]
+}
+
+loki.write "local" {
+  endpoint {
+    url = "http://loki:3100/loki/api/v1/push"
+  }
+}

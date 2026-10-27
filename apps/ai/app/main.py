@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import time
 from functools import lru_cache
 
 from fastapi import Depends, FastAPI, HTTPException, Request
@@ -7,6 +8,7 @@ from fastapi.responses import JSONResponse
 from langchain_core.exceptions import OutputParserException
 from pydantic import ValidationError
 
+from app import observability
 from app.analysis.checks import CheckFailure
 from app.analysis.providers import build_provider
 from app.contracts import (AnalyzeRequest, AnalysisResponse, PolicyGenerationRequest, PolicyGenerationResponse, PolicySearchHit, PolicySearchRequest,
@@ -24,6 +26,9 @@ from app.cstype.contracts import ClassifyRequest, ClassifyResponse, TypeScore
 from app.cstype.model import Bundle, input_hash, load_bundle, suggest
 
 app = FastAPI(title="RelayOps AI", version="0.1.0")
+# 관측(R5): 지표는 별도 내부 포트, 접근 로그는 한 줄 JSON, Java가 보낸 traceparent를 이어 Zipkin에 보고(환경 변수가 있을 때만)
+app.add_middleware(observability.ObservabilityMiddleware)
+observability.start()
 
 
 @app.exception_handler(CheckFailure)
@@ -47,13 +52,18 @@ def workflow(index: PolicyIndex = Depends(policy_index)) -> AnalysisWorkflow:
 @lru_cache
 def cstype_bundle() -> Bundle:
     # 프로그램 시작 뒤 처음 쓸 때 한 번 읽는다. 해시가 안 맞으면 키워드 규칙으로 돌아가고 모든 제안을 기각으로 표시한다.
-    return load_bundle()
+    bundle = load_bundle()
+    observability.model_loaded(bundle.version, bundle.model is not None)
+    return bundle
 
 
 @app.post("/ai/classify", response_model=ClassifyResponse, response_model_by_alias=True)
 def classify(request: ClassifyRequest, bundle: Bundle = Depends(cstype_bundle)) -> ClassifyResponse:
     """설계서 5부 3장 "첫 구현". 상담 유형 제안만 한다. 기각이어도 200이며, 처리 경로·권한·자동 발송은 Java 규칙 그대로다."""
+    started = time.perf_counter()
     result = suggest(bundle, request.texts, request.allowed_model_versions, request.taxonomy_version, request.deadline)
+    observability.INFERENCE_SECONDS.labels(task="cstype").observe(time.perf_counter() - started)
+    observability.INFERENCES.labels(task="cstype", result="rejected" if result.rejected else "suggested", model_version=bundle.version).inc()
     return ClassifyResponse(
         request_id=request.request_id, suggested_type=result.suggested_type,
         scores=[TypeScore(type=label, score=score) for label, score in result.scores], rejected=result.rejected,
@@ -95,11 +105,17 @@ def policy_search(request: PolicySearchRequest, caller: ServiceCaller = Depends(
                   index: PolicyIndex = Depends(policy_index)) -> PolicySearchResponse:
     """판 지정 검색과 관련성 판단(부록 B-8 "정책 내용 검증 첫 구현"). 기각한 조각은 근거에 넣지 않고 수만 알린다."""
     if not caller.allows(request.organization_id):
+        observability.POLICY_SEARCHES.labels(result="ORGANIZATION_NOT_ALLOWED").inc()
         raise HTTPException(status_code=403, detail={"error": {"code": "ORGANIZATION_NOT_ALLOWED"}})
+    started = time.perf_counter()
     try:
         relevant, rejected = index.judged_search(request.organization_id, request.generation_id, request.query, request.limit)
     except GenerationUnavailable:
+        observability.POLICY_SEARCHES.labels(result="INDEX_GENERATION_UNAVAILABLE").inc()
         raise HTTPException(status_code=409, detail={"error": {"code": "INDEX_GENERATION_UNAVAILABLE"}})
+    finally:
+        observability.POLICY_SEARCH_SECONDS.observe(time.perf_counter() - started)
+    observability.POLICY_SEARCHES.labels(result="EVIDENCE" if relevant else "NO_EVIDENCE").inc()
     return PolicySearchResponse(
         generation_id=request.generation_id,
         evidence=[PolicySearchHit(policy_id=h.evidence.policy_id, policy_version_id=h.evidence.policy_version_id, version=h.evidence.version,

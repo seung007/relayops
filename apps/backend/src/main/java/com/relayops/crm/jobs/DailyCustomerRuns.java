@@ -2,8 +2,10 @@ package com.relayops.crm.jobs;
 
 import com.relayops.crm.state.CrmProfile;
 import com.relayops.crm.state.CustomerStateService;
+import com.relayops.observability.CrmMeters;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.slf4j.MDC;
 import org.springframework.context.annotation.Profile;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
@@ -89,9 +91,17 @@ public class DailyCustomerRuns {
         Object claimed = transaction.execute(status -> claim(job.key(), organizationId, basis, now, owner, actorUserId));
         if (claimed instanceof Run decided) return decided;
         Claim claim = (Claim) claimed;
+        // 구조화 로그에서 실행 하나를 찾게 실행 번호를 로그 문맥에 넣고, 걸린 시간·결과를 지표로 남긴다(관측 R5)
+        MDC.put("runId", Long.toString(claim.runId()));
+        long started = System.nanoTime();
+        String result = "FAILED";
         try {
-            return attempt(job, organizationId, actorUserId, basis, owner, claim);
+            Run run = attempt(job, organizationId, actorUserId, basis, owner, claim);
+            result = run.errorCode() == null ? run.status() : run.errorCode();
+            return run;
         } finally {
+            CrmMeters.jobRun(job.key(), result, claim.attemptNo(), Duration.ofNanos(System.nanoTime() - started));
+            MDC.remove("runId");
             try {
                 job.end(organizationId, claim.runId());
             } catch (RuntimeException failure) {

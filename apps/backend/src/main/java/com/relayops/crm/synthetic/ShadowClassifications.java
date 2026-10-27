@@ -1,6 +1,7 @@
 package com.relayops.crm.synthetic;
 
 import com.relayops.crm.cstype.TypeSuggestions;
+import io.micrometer.core.instrument.Metrics;
 import org.springframework.context.annotation.Profile;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
@@ -38,7 +39,10 @@ public class ShadowClassifications {
                 ORDER BY c.id LIMIT ?""", Long.class, organizationId, LIMIT);
         Map<TypeSuggestions.Result, Integer> counts = new EnumMap<>(TypeSuggestions.Result.class);
         for (Long conversation : conversations) {
-            counts.merge(suggestions.suggest(organizationId, conversation, python).result(), 1, Integer::sum);
+            TypeSuggestions.Result result = suggestions.suggest(organizationId, conversation, python).result();
+            counts.merge(result, 1, Integer::sum);
+            // 그림자 예측 저장 결과(STORED·CLASSIFIER_FAILED 등, 정해진 값만). 정답 자료가 없어 정확도는 내지 않는다(관측 R5)
+            Metrics.counter("relayops.ml.shadow.results", "result", result.name()).increment();
         }
         return counts;
     }

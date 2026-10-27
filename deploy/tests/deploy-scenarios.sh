@@ -42,7 +42,8 @@ to_previous_schema() { # 최신 판이 만든 것을 지우고 기록을 한 판
 reset_all() {
   DC down -v --remove-orphans >/dev/null 2>&1 || true
   rm -rf "$SRV"; mkdir -p "$SRV/releases"
-  cp "$ROOT/deploy/compose.prod.yaml" "$ROOT/deploy/Caddyfile" "$ROOT/deploy/deploy.sh" "$SRV/"
+  cp "$ROOT/deploy/compose.prod.yaml" "$ROOT/deploy/Caddyfile" "$ROOT/deploy/deploy.sh" "$ROOT/deploy/compose.observability.yaml" "$SRV/"
+  cp -r "$ROOT/deploy/observability" "$SRV/"
   local hash; hash=$(printf '%s\n' "deploytest-$RANDOM" | docker run --rm -i caddy:2-alpine caddy hash-password)
   umask 077
   { for k in RELAYOPS_DB_PASSWORD RELAYOPS_IDENTITY_HASH_KEY RELAYOPS_AI_SERVICE_TOKEN RELAYOPS_AUTH_KEY_HASH_SECRET RELAYOPS_VISITOR_CODE_SECRET; do echo "$k=$(openssl rand -hex 24)"; done
@@ -71,13 +72,16 @@ check '[ $rc = 0 ]' "성공"
 check '[ "$(schema)" = "$LATEST" ]' "실제 스키마 판 = 기록 $LATEST"
 check '[ -f "$SRV/${GOOD%.json}.config/SHA256SUMS" ]' "구성 보관본 저장"
 check '[ "$(cat "$SRV/releases/CURRENT")" = "$GOOD" ]' "CURRENT 갱신"
+check 'grep -q "observability/grafana/dashboards/relayops-crm-jobs.json" "$SRV/${GOOD%.json}.config/SHA256SUMS" && grep -q "compose.observability.yaml" "$SRV/${GOOD%.json}.config/SHA256SUMS"' "관측 구성(대시보드·알림 규칙) 해시가 구성 보관본에 들어감"
+check 'last_log 3 | grep -q "관측 묶음 꺼짐"' "관측을 켜지 않으면 관측 기동 없이 앱만"
+check '[ "$(DC exec -T backend curl -s -o /dev/null -w "%{http_code}" http://localhost:8080/actuator/prometheus)" != 200 ]' "업무 포트에는 지표 주소 없음"
 
 echo "== 3. 같은 스키마 실패 → 조건 확인 후 자동 되돌림 → 되돌린 뒤 확인"
 deploy "$BAD_SAME"; rc=$?
 check '[ $rc != 0 ]' "실패로 끝남(되돌려도 이번 배포는 실패)"
 check 'last_log 3 | grep -q "되돌림 성공·확인"' "되돌림 성공·확인 기록"
 check '[ "$(image_of backend)" = "$GOOD_BACKEND" ]' "실행 중 backend 이미지 = 이전 기록 digest"
-check '[ "$(DC exec -T backend curl -fsS -o /dev/null -w "%{http_code}" http://localhost:8080/actuator/health/readiness)" = 200 ]' "되돌린 뒤 backend 준비 200"
+check '[ "$(DC exec -T backend curl -fsS -o /dev/null -w "%{http_code}" http://localhost:9464/actuator/health/readiness)" = 200 ]' "되돌린 뒤 backend 준비 200"
 check '[ "$(cat "$SRV/releases/CURRENT")" = "$GOOD" ]' "CURRENT는 이전 성공 그대로"
 
 echo "== 4. 구성 보관본이 바뀌었으면 되돌리지 않고 멈춤"
@@ -153,4 +157,13 @@ deploy "$ARM_ONLY"; rc=$?
 check '[ $rc != 0 ] && last_log 1 | grep -q "이 서버 구조(linux/amd64)용 이미지가 기록(linux/arm64)에 없음"' "구조가 맞지 않아 거부"
 check '[ -z "$(DC ps -q backend)" ] && cmp -s "$SRV/.env" "$W/env-before"' "앱을 띄우지 않고 .env 그대로"
 
+DC down -v --remove-orphans >/dev/null 2>&1
+echo "== 12. 관측 묶음이 실패해도 앱 배포는 성공, 기록은 따로"
+echo "OBS_ENABLED=1" >> "$SRV/.env"   # OBS_GRAFANA_ADMIN_PASSWORD 등이 없어 관측 묶음은 뜨지 못한다
+deploy "$GOOD2"; rc=$?
+check '[ $rc = 0 ]' "앱 배포 성공"
+check 'last_log 3 | grep -q "관측 실패: 관측 묶음을 올리지 못함(앱은 정상)"' "관측 실패를 앱 성공과 따로 기록"
+sed -i '/^OBS_ENABLED=/d' "$SRV/.env"
+
+DC down -v --remove-orphans >/dev/null 2>&1
 echo "통과 $pass, 실패 $fail"; [ "$fail" = 0 ]

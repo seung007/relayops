@@ -4,6 +4,9 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.relayops.ax.PolicyEvidenceVerifier;
 import com.relayops.ax.PolicyIndexGenerations;
 import com.relayops.crm.cstype.TypeSuggestions;
+import com.relayops.security.RequestIdFilter;
+import org.slf4j.MDC;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Profile;
 import org.springframework.http.MediaType;
@@ -27,12 +30,24 @@ public class LocalPythonClient implements PolicyIndexGenerations.Builder, TypeSu
     static final String TOKEN_HEADER = "X-RelayOps-Service-Token";
     private final RestClient client;
 
+    public LocalPythonClient(String baseUrl, String token, SyntheticEnvironmentGuard guard) {
+        this(baseUrl, token, guard, RestClient.builder());
+    }
+
+    /** 서버의 RestClient.Builder를 받아 호출 지표(http.client.requests)와 추적 머리글(traceparent)이 붙게 한다(관측 R5). */
+    @Autowired
     public LocalPythonClient(@Value("${relayops.ai.base-url:http://localhost:8000}") String baseUrl,
-                             @Value("${relayops.ai.service-token:}") String token, SyntheticEnvironmentGuard guard) {
+                             @Value("${relayops.ai.service-token:}") String token, SyntheticEnvironmentGuard guard, RestClient.Builder builder) {
         SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
         factory.setConnectTimeout(Duration.ofSeconds(3));
         factory.setReadTimeout(Duration.ofSeconds(5));
-        this.client = RestClient.builder().baseUrl(baseUrl).requestFactory(factory).defaultHeader(TOKEN_HEADER, token).build();
+        this.client = builder.baseUrl(baseUrl).requestFactory(factory).defaultHeader(TOKEN_HEADER, token)
+                // 같은 요청 번호를 Python 접근 로그에도 남겨 두 서비스 로그를 requestId 하나로 찾게 한다(관측 R5)
+                .requestInterceptor((request, body, execution) -> {
+                    String requestId = MDC.get(RequestIdFilter.MDC_KEY);
+                    if (requestId != null) request.getHeaders().set(RequestIdFilter.HEADER, requestId);
+                    return execution.execute(request, body);
+                }).build();
     }
 
     @Override

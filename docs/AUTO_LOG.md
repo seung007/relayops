@@ -195,3 +195,17 @@
 - 2026-10-27T17:11:43.584Z · changed · `tools/perf-s6/d6r.sh`
 - 2026-10-27T17:33:04.657Z · changed · `deploy/backup-offsite.sh`
 - 2026-10-27T18:55:38.916Z · changed · `/tmp/claude-0/-home-user-relayops/9a00dfb9-f0c2-5771-8a95-42184dc2186b/scratchpad/s7-chain.js`
+- 2026-10-27T20:56:36.198Z · changed · `apps/backend/src/main/resources/application.yml`
+- 2026-10-27T20:56:36.342Z · changed · `apps/backend/src/main/resources/application.yml`
+- 2026-10-27T20:56:57.209Z · changed · `apps/backend/src/main/java/com/relayops/observability/ManagementPort.java`
+- 2026-10-27T20:57:02.646Z · changed · `apps/backend/src/main/java/com/relayops/security/F0AccessFilter.java`
+- 2026-10-27T20:57:04.811Z · changed · `apps/backend/src/main/java/com/relayops/security/F0SecurityConfig.java`
+- 2026-10-27T20:58:03.536Z · changed · `apps/backend/src/main/java/com/relayops/observability/ZipkinReporting.java`
+- 2026-10-27T20:58:12.187Z · changed · `apps/backend/src/main/java/com/relayops/crm/synthetic/LocalPythonClient.java`
+- 2026-10-27T20:58:52.931Z · changed · `apps/backend/src/main/java/com/relayops/observability/CrmMeters.java`
+- 2026-10-27T21:00:58.620Z · changed · `apps/ai/app/observability.py`
+- 2026-10-27T21:02:00.235Z · changed · `apps/ai/tests/test_observability.py`
+- 2026-10-27T21:02:09.947Z · changed · `apps/backend/src/main/java/com/relayops/crm/synthetic/LocalPythonClient.java`
+- 2026-10-27T21:02:44.206Z · changed · `apps/backend/src/test/java/com/relayops/observability/ManagementPortTest.java`
+- 2026-10-27T21:09:22.717Z · changed · `deploy/compose.observability.yaml`
+- 2026-10-27T21:51:08.630Z · changed · `apps/backend/src/main/java/com/relayops/observability/TraceTagFilter.java`
