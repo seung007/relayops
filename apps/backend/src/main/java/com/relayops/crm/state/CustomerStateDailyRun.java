@@ -123,6 +123,11 @@ public class CustomerStateDailyRun implements DailyCustomerRuns.Job {
                 ON CONFLICT (organization_id, basis_date) DO NOTHING""", organizationId, Date.valueOf(basis), runId);
     }
 
+    @Override
+    public void end(long organizationId, long jobRunId) {
+        states.releaseSharedPurchaseDates(organizationId);
+    }
+
     private long stateRun(long organizationId, long jobRunId) {
         return db.queryForObject("SELECT id FROM customer_state_runs WHERE organization_id = ? AND job_run_id = ?", Long.class, organizationId, jobRunId);
     }

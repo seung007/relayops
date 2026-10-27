@@ -138,6 +138,24 @@ class StateEventBoundaryTest {
         var cycle = states.state(orgB, late, second, after).result().storeCycle();
         assertThat(cycle.source().name()).isEqualTo("STORE");
         assertThat(cycle.cycleDays()).isEqualTo(10);
+
+        // 같은 경계라도 기준 시각이 다르면 따로 읽는다: 두 번째 주문들보다 앞선 기준 시각이면 간격이 없다.
+        LocalDate third = today.minusDays(2998);
+        long early2 = customer(orgB);
+        order(orgB, early2, third.minusDays(3).atTime(12, 0).atZone(SEOUL).toInstant());
+        CustomerStateService.StateInput sameSeq = new CustomerStateService.StateInput(second.minusDays(95).atStartOfDay(SEOUL).toInstant(),
+                states.committedInputSeq(orgB), 0, states.settings(orgB));
+        assertThat(states.state(orgB, early2, third, sameSeq).result().storeCycle().source().name()).isEqualTo("DEFAULT");
+        // 다른 회사는 다른 몫: 회사 A의 같은 날짜에는 회사 B의 간격이 들어가지 않는다.
+        LocalDate fourth = today.minusDays(2997);
+        long otherCompany = customer(orgA);
+        order(orgA, otherCompany, fourth.minusDays(2).atTime(12, 0).atZone(SEOUL).toInstant());
+        CustomerStateService.StateInput companyA = new CustomerStateService.StateInput(Instant.now(), states.committedInputSeq(orgA), 0, states.settings(orgA));
+        assertThat(states.state(orgA, otherCompany, fourth, companyA).result().storeCycle().source().name()).isEqualTo("DEFAULT");
+        assertThat(states.sharedPurchaseDateCompanies()).isEqualTo(2);
+        states.releaseSharedPurchaseDates(orgA);
+        states.releaseSharedPurchaseDates(orgB);
+        assertThat(states.sharedPurchaseDateCompanies()).isZero();
     }
 
     @Test
@@ -197,6 +215,7 @@ class StateEventBoundaryTest {
                 stopFailing();
             }
             assertThat(failed.status()).isEqualTo("FAILED");
+            assertThat(states.sharedPurchaseDateCompanies()).as("실패한 시도도 끝나면 공유 구매일을 놓음").isZero();
             long stateRun = scheduledStateRun();
             long boundary = states.runInput(orgA, stateRun).inputEventSeq();
             try (PreparedStatement insert = t1.prepareStatement("""
@@ -220,8 +239,10 @@ class StateEventBoundaryTest {
             assertThat(replay(stateRun, c)).as("같은 경계로 다시 계산하면 저장된 결과와 같음").isEqualTo(stored(stateRun, c));
             assertThat(states.state(orgA, c, today).result().facts().orderCount()).as("지금 원장에는 있음").isEqualTo(3);
 
+            assertThat(states.sharedPurchaseDateCompanies()).as("성공한 시도도 끝나면 놓음").isZero();
             CustomerStateCorrections.Batch batch = corrections.start(orgA, today, "늦게 커밋된 주문 반영", false, admin);
             assertThat(batch.status()).isEqualTo("SUCCEEDED");
+            assertThat(states.sharedPurchaseDateCompanies()).as("정정 날짜가 끝나면 놓음").isZero();
             long correctionRun = db.queryForObject("SELECT state_run_id FROM crm_state_active_runs WHERE organization_id = ? AND basis_date = ?", Long.class,
                     orgA, Date.valueOf(today));
             assertThat(correctionRun).isNotEqualTo(stateRun);

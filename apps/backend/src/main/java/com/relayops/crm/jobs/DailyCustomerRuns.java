@@ -68,6 +68,10 @@ public class DailyCustomerRuns {
         /** SUCCEEDED로 바꾸는 같은 트랜잭션 안에서 결과를 발행. 실패하면 run은 FAILED로 남는다. */
         default void publish(long organizationId, long jobRunId, LocalDate basis) {
         }
+
+        /** 이 시도가 끝날 때(성공·실패·실행권 상실 모두) 한 번. 시도 동안만 쓰는 메모리 정리 등. 실패해도 실행 결과는 바꾸지 않는다. */
+        default void end(long organizationId, long jobRunId) {
+        }
     }
 
     public record Run(long id, LocalDate basisDate, String status, int attemptNo, int processedCount, Long lastCustomerId, boolean skipped,
@@ -84,6 +88,18 @@ public class DailyCustomerRuns {
         Object claimed = transaction.execute(status -> claim(job.key(), organizationId, basis, now, owner, actorUserId));
         if (claimed instanceof Run decided) return decided;
         Claim claim = (Claim) claimed;
+        try {
+            return attempt(job, organizationId, actorUserId, basis, owner, claim);
+        } finally {
+            try {
+                job.end(organizationId, claim.runId());
+            } catch (RuntimeException failure) {
+                log.warn("Daily run {} end hook failed", claim.runId(), failure);
+            }
+        }
+    }
+
+    private Run attempt(Job job, long organizationId, long actorUserId, LocalDate basis, String owner, Claim claim) {
         try {
             transaction.executeWithoutResult(tx -> job.begin(organizationId, claim.runId(), basis));
         } catch (RuntimeException failure) {

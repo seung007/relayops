@@ -49,6 +49,7 @@ public class CustomerStateService {
     /**
      * 실행 입력이 고정된(사건 경계가 있는) 계산에서 회사 전체 구매일을 회사마다 한 벌만 둔다. 같은 입력(경계·기준 시각·설정 판·시간대)이면
      * 결과가 같으므로 고객마다 다시 읽지 않는다(S6 D1 실측: 고객마다 다시 읽어 2천 명에 434초). 입력이 다르면 새로 읽어 바꾼다.
+     * 실행(정기 상태 실행의 시도, 정정 날짜 하나)이 끝나면 {@link #releaseSharedPurchaseDates}로 해제한다.
      */
     private final Map<Long, SharedDates> sharedDates = new ConcurrentHashMap<>();
 
@@ -296,6 +297,16 @@ public class CustomerStateService {
             db.update("UPDATE crm_store_cycle_daily SET is_active = TRUE WHERE organization_id = ? AND cycle_date = ? AND revision = ?",
                     organizationId, date, revision);
         }
+    }
+
+    /** 실행이 끝나면 그 회사의 공유 구매일을 놓는다. 같은 회사의 다른 실행이 아직 쓰고 있으면 그 실행은 다음 고객에서 다시 읽는다(결과는 같음). */
+    public void releaseSharedPurchaseDates(long organizationId) {
+        sharedDates.remove(organizationId);
+    }
+
+    /** 지금 공유 구매일을 들고 있는 회사 수(시험·관측용). */
+    public int sharedPurchaseDateCompanies() {
+        return sharedDates.size();
     }
 
     /** 회사 전체 고객의 유효 구매일(같은 입력 경계·기준 시각). */

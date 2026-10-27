@@ -103,7 +103,11 @@ public class CustomerStateCorrections {
                         Long.class, organizationId, JOB_KEY, Date.valueOf(basis), revision);
             });
             try {
-                transaction.executeWithoutResult(tx -> correctDate(organizationId, correctionId, jobRunId, basis, revision, actorUserId));
+                try {
+                    transaction.executeWithoutResult(tx -> correctDate(organizationId, correctionId, jobRunId, basis, revision, actorUserId));
+                } finally {
+                    states.releaseSharedPurchaseDates(organizationId);
+                }
             } catch (RuntimeException failure) {
                 log.error("state correction {} failed at {}; resume continues with the same run {}", correctionId, basis, jobRunId, failure);
                 transaction.executeWithoutResult(tx -> {
