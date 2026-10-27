@@ -56,7 +56,8 @@ class FlowEvaluationRuns implements DailyCustomerRuns.Job {
         return db.queryForList("""
                 SELECT c.id FROM customers c WHERE c.organization_id = ? AND c.id > ?
                   AND ((EXISTS (SELECT 1 FROM crm_flows f WHERE f.organization_id = c.organization_id AND f.flow_key = ? AND f.enabled)
-                        AND EXISTS (SELECT 1 FROM orders o JOIN order_items oi ON oi.order_id = o.id
+                        -- 품목은 회사 조건까지 이어야 V51 색인(order_items(organization_id, order_id, id))을 쓴다(없으면 고객 100명마다 품목 전체를 훑음, R2 실측 13.9초 → 1ms)
+                        AND EXISTS (SELECT 1 FROM orders o JOIN order_items oi ON oi.order_id = o.id AND oi.organization_id = o.organization_id
                                     WHERE o.organization_id = c.organization_id AND o.customer_id = c.id AND oi.product_id IS NOT NULL AND o.ordered_at >= ?))
                     OR EXISTS (SELECT 1 FROM crm_flow_enrollments e WHERE e.organization_id = c.organization_id AND e.customer_id = c.id
                                AND e.status IN ('ACTIVE', 'PAUSED')))

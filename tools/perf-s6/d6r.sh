@@ -97,12 +97,15 @@ SELECT id AS admin FROM users WHERE email_normalized = 'f0-admin@f0.relayops.tes
 -- 기존 S6 상품 주기는 끈다(새 상품 하나만 대상이 되게, 새 판으로 남김)
 INSERT INTO crm_product_cycles(organization_id, product_id, version, enabled, cycle_days, reason, set_by)
 SELECT :org, p.id, (SELECT max(version) FROM crm_product_cycles c WHERE c.organization_id = :org AND c.product_id = p.id) + 1, FALSE, 30, 'R2 측정: 새 상품만', :admin
-FROM products p WHERE p.organization_id = :org AND p.sku LIKE 'S6-%' AND EXISTS (SELECT 1 FROM crm_product_cycles c WHERE c.organization_id = :org AND c.product_id = p.id);
+FROM products p WHERE p.organization_id = :org AND p.sku LIKE 'S6-%' AND p.sku <> 'S6-R2'
+  AND (SELECT c.enabled FROM crm_product_cycles c WHERE c.organization_id = :org AND c.product_id = p.id ORDER BY c.version DESC LIMIT 1) AND EXISTS (SELECT 1 FROM crm_product_cycles c WHERE c.organization_id = :org AND c.product_id = p.id);
 INSERT INTO products(organization_id, sku, name, category) SELECT :org, 'S6-R2', 'R2 합성 소모품', 'HOME_APPLIANCE'
 WHERE NOT EXISTS (SELECT 1 FROM products WHERE organization_id = :org AND sku = 'S6-R2');
 SELECT id AS product FROM products WHERE organization_id = :org AND sku = 'S6-R2' \gset
-INSERT INTO crm_product_cycles(organization_id, product_id, version, enabled, cycle_days, reason, set_by) SELECT :org, :product, 1, TRUE, 30, 'R2 측정', :admin
-WHERE NOT EXISTS (SELECT 1 FROM crm_product_cycles WHERE organization_id = :org AND product_id = :product);
+-- 새 상품 주기 30일(켜짐). 앞선 실행이 꺼 두었으면 켠 새 판을 더한다
+INSERT INTO crm_product_cycles(organization_id, product_id, version, enabled, cycle_days, reason, set_by)
+SELECT :org, :product, COALESCE((SELECT max(version) FROM crm_product_cycles WHERE organization_id = :org AND product_id = :product), 0) + 1, TRUE, 30, 'R2 측정', :admin
+WHERE NOT COALESCE((SELECT enabled FROM crm_product_cycles WHERE organization_id = :org AND product_id = :product ORDER BY version DESC LIMIT 1), FALSE);
 -- 기준 구매: 1단계 27일 전 12:00 KST(주기 30일 - 3일). 원천 사건 순번 행을 한 거래에서 오래 붙잡지 않게 1,000명씩 따로 커밋한다
 -- (한 거래에 주문을 많이 넣으면 순번 갱신이 거래 크기의 제곱으로 느려지는 알려진 문제, 설계서 6부 1장 D1)
 SELECT format($f$WITH o AS (INSERT INTO orders(organization_id, customer_id, order_number, status, amount, ordered_at)
@@ -116,27 +119,28 @@ FROM generate_series(0, (SELECT max(rn) FROM s6_customers), 1000) g \gexec
 INSERT INTO crm_consent_events(organization_id, customer_id, channel, purpose, status, source, source_event_id, source_occurred_at, evidence_ref, is_fake)
 SELECT :org, id, 'EMAIL', 'ADVERTISING', CASE WHEN s6_rand(rn, 0, 41) < 0.92 THEN 'GRANTED' ELSE 'REVOKED' END, 'S6_R2', 's6r2-consent-' || rn,
        :'step1'::timestamptz - interval '60 days', 'synthetic:s6r2', TRUE
-FROM s6_customers WHERE s6_rand(rn, 0, 41) < 0.95;
+FROM s6_customers WHERE s6_rand(rn, 0, 41) < 0.95 ON CONFLICT DO NOTHING;
 INSERT INTO crm_fake_channel_behaviors(organization_id, customer_id, behavior, fail_times, retry_after_seconds)
 SELECT :org, id, b.behavior, b.fail_times, b.retry_after FROM (
   SELECT id, CASE WHEN r < 0.010 THEN 'RATE_LIMITED' WHEN r < 0.020 THEN 'FAILED_RETRYABLE' WHEN r < 0.023 THEN 'FAILED_RETRYABLE'
                   WHEN r < 0.028 THEN 'LOST_AFTER_ACCEPT' WHEN r < 0.033 THEN 'TIMEOUT' WHEN r < 0.035 THEN 'REJECTED' END AS behavior,
          CASE WHEN r < 0.020 OR (r >= 0.023 AND r < 0.033) THEN 1 END AS fail_times, CASE WHEN r < 0.010 THEN 0 END AS retry_after
-  FROM (SELECT id, s6_rand(rn, 0, 42) AS r FROM s6_customers) x) b WHERE b.behavior IS NOT NULL;
+  FROM (SELECT id, s6_rand(rn, 0, 42) AS r FROM s6_customers) x) b WHERE b.behavior IS NOT NULL ON CONFLICT DO NOTHING;
 SELECT 'setup orders='||(SELECT count(*) FROM orders WHERE order_number LIKE 's6r2-%')||' consent_granted='||(SELECT count(*) FROM crm_consent_events WHERE source = 'S6_R2' AND status = 'GRANTED')
   ||' behaviors '||(SELECT string_agg(behavior||'='||n, ' ') FROM (SELECT behavior, count(*) n FROM crm_fake_channel_behaviors WHERE organization_id = :org GROUP BY 1) b);
 SQL
-cat "$OUT/setup.txt" >> "$OUT/env.txt"
+grep "^setup" "$OUT/setup.txt" >> "$OUT/env.txt"
 $PSQL -c "VACUUM ANALYZE" >/dev/null
 
-# 3) 업무 시각 = 1단계 + 1시간
+# 3) 업무 시각 = 1단계 + STEP1_SHIFT_HOURS(기본 1시간, 단계 유효 48시간 안이어야 함)
 offset() { python3 - "$1" <<'PY'
 import sys, datetime
 target = datetime.datetime.fromisoformat(sys.argv[1]); now = datetime.datetime.now(datetime.timezone.utc)
 print(f"PT{int((target - now).total_seconds())}S")
 PY
 }
-OFF1=$(offset "$(python3 -c "import datetime;print((datetime.datetime.fromisoformat('$STEP1')+datetime.timedelta(hours=1)).isoformat())")")
+OFF1=$(offset "$(python3 -c "import datetime;print((datetime.datetime.fromisoformat('$STEP1')+datetime.timedelta(hours=${STEP1_SHIFT_HOURS:-1})).isoformat())")")
+echo "step1_shift_hours=${STEP1_SHIFT_HOURS:-1}" >> "$OUT/env.txt"
 echo "offset_step1=$OFF1" >> "$OUT/env.txt"
 start "$OFF1" step1
 runs step1; counts step1-after-run
