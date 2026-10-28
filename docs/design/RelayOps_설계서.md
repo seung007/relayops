@@ -1651,6 +1651,21 @@ flowchart LR
 | 도메인 | sslip.io(무료, 공인 IP 기반)로 시작 | IP가 바뀌면 주소도 바뀜. 자체 도메인은 연 비용 |
 | 상담 목록 계약 | 구현됨(2026-10-28 전달문 R1): 기본 20건·최대 100건 + 다음 쪽 표시, 큐별 수는 첫 쪽에만. 앞서 이 표에 적은 추천(최근 순 200건)을 대체한 구현 기준이며, 결정 장부의 승인된 결정으로 소급하지 않음 | 화면은 "더 보기"로 20건씩 이어 봄. 첫 쪽 큐별 수 집계가 10만 명 규모에서 0.3~0.4초라 상담 목록 응답만 p95 0.5초를 넘음(줄이려면 수 집계 주기를 따로 정해야 함) |
 
+### 화면을 Vercel에 둘 때 (2026-10-28, 공개 데모 정정)
+
+공개 데모는 실제 CRM 두 앱(직원 `apps/web`, 고객·방문자 `apps/customer`)을 Vercel에 올린다. 설명용 정적 페이지(`apps/portfolio`)는 이 배포의 필수 대상이 아니다. Vercel은 화면만 맡고, Java·PostgreSQL·Python은 위 무료 단일 VM에 그대로 둔다. Java를 Vercel에 맞춰 다시 쓰지 않는다.
+
+| 항목 | 정한 것 | 근거·확인 상태 |
+|---|---|---|
+| 연결 | 브라우저 → Vercel 주소의 `/backend/console/*`·`/backend/customer/*` → Vercel이 빌드 때 정한 `RELAYOPS_BACKEND_URL`로 넘김(rewrites) → VM 입구의 Java API 주소(`API_SITE_ADDRESS`, 예 `api.<IP>.sslip.io`, 자동 HTTPS) → Java | 두 앱의 `next.config.ts`. 같은 주소로 부르므로 CORS 설정 없음. 세션 쿠키는 Vercel 주소에 붙음 |
+| Java API 입구 | `/api/console/*`·`/api/customer/*`만 넘기고 나머지는 404. 옛 신원 머리글(`X-Actor-Id`·`X-Customer-Id`)을 지움. 받은 X-Forwarded-For는 실제 연결 주소로 다시 씀 | `deploy/Caddyfile`. 관리 포트·Python·DB는 밖에 열지 않음 |
+| 빌드 보호 | Vercel 빌드에서 `RELAYOPS_BACKEND_URL`이 https 주소가 아니거나, 고객 앱의 방문자 회사 번호가 없거나, 시험 고객 선택기를 켜면 빌드 실패 | 로컬 기본값(127.0.0.1)으로 배포돼 화면만 뜨는 상태를 막음 |
+| 그대로인 것 | 로그인 세션·CSRF·회사 선택·직책 권한·회사 격리(Java), 합성 가드, Java↔Python 서비스 토큰(서버 안) | 코드 변경 없음 |
+| 로그인 실패 제한 | 주소 기준은 Vercel 서버의 송신 주소가 됨(방문자 실제 주소 아님). 이메일 기준 제한은 그대로 | Vercel 송신 주소 대역을 신뢰 목록에 넣지 않음(넣으면 위조 머리글을 믿게 됨) [추론] |
+| 기본 인증 | Java API 입구에는 걸지 않음(Vercel이 붙여 보내지 못함). VM의 화면 입구는 기본 인증 유지 | 공개 데모 |
+| 확인 못 한 것 | Vercel 외부 rewrite가 `Set-Cookie`를 그대로 넘기는지, 시간 제한, 캐시 동작 | 공식 문서를 이 작업 환경에서 열지 못함 [미확인]. 외부 rewrite는 원 서버의 Cache-Control을 따른다는 검색 요약 [요약만]. 배포 뒤 실제 로그인으로 확인 |
+| 시연 자료 | 작은 합성 자료(위 무료 안 그대로). 10만 명 성능 실측 환경과 다름 | 성능 수치는 측정 환경의 값만 씀 |
+
 ### 관측 (2026-10-28, 무료 배포 최종 보강 R5)
 
 앱 묶음과 따로 올리고 내리는 관측 묶음(Compose 프로젝트 `relayops-obs`, `deploy/compose.observability.yaml`)이다. 앱은 관측 묶음 없이도 그대로 돈다. 그림의 화살표는 구현하고 실제로 돌려 본 것만 그렸다. 원격 쓰기·별도 수집기(OTel Collector)·Tempo·Jaeger·바깥 메일/Slack은 없다.

@@ -1,6 +1,6 @@
 # RelayOps AI 인수인계
 
-마지막 갱신: 2026-10-28 (Codex 검토 R1·R2·R3 수정 반영, 목표 변경: 포트폴리오 전용, 실제 클라우드 게시 제외. S1~S3 진행, 아래 E 장부)
+마지막 갱신: 2026-10-28 (Vercel 공개 대상 정정: 실제 CRM 두 앱, Codex 검토 R1·R2·R3 수정 반영, 목표 변경: 포트폴리오 전용, 실제 클라우드 게시 제외. S1~S3 진행, 아래 E 장부)
 현재 단계: **2026-10-28 목표 변경 반영: 실제 클라우드 가입·자원·게시는 완료 조건에서 뺌(사용자 결정, 포트폴리오 전용 지시서). 최우선은 CRM 구현·재현 환경 검증. S1(PR #46)·S2(PR #47)·S3 일부(PR #48) 초안, Codex 검토·사용자 승인 전. 다음: S3 마무리·Codex 검토 묶음·자료 인계·Vercel 공개 페이지(별도 PR, 게시는 사용자 계정 환경).**
 
 ## 0. 판단 근거
@@ -40,7 +40,7 @@
 1. S3 나머지: 10만 명 상담 목록 HTTP는 원본 볼륨을 읽기 전용 아래층으로 둔 사본에서 V59 전후를 다시 잼(p95 434ms → 123ms, 아래 E19). 다섯 가지 섞음 + 같은 시각 상태 실행(원래 조건)은 디스크 부족으로 미실행. 그 조건을 다시 재려면 디스크 약 3.6GB(원본 복사) 또는 기존 측정 DB 변경 승인이 필요.
 2. Codex 검토 묶음(PR #46~#49 head/base SHA, 변경·시험 근거)을 사용자에게 넘김.
 3. 자료 담당 인계(후보 SHA·화면·측정 원출력 위치·인프라 변경점·재현 방법).
-4. Vercel 공개 포트폴리오 페이지를 별도 PR로 만들고 빌드 검증. 계정 연결·게시는 사용자 크롬 환경에서.
+4. (2026-10-28 정정) Vercel 공개 데모 대상은 실제 CRM 두 앱(`apps/web`·`apps/customer`)이다. 설명용 정적 페이지(`apps/portfolio`, PR #49)는 보존하되 필수 배포 대상이 아님. 배포 설정은 `deploy/vercel-crm`(Java API 입구·Vercel 빌드 보호, 배포 문서 16장). Java가 바깥에서 닿는 서버는 아직 없음(무료 VM은 사용자 계정 작업 전). Vercel 연결·외부 확인은 코워크, PPT·설명서·영상·구조도는 자료 담당.
 
 재개 명령: `git fetch origin perf/list-and-restore && git checkout perf/list-and-restore`, 백엔드 `cd apps/backend && ./gradlew test --no-daemon`, 합성 재현 `deploy/synthetic/local-repro.sh up`(이 작업 환경은 프록시 인증서 때문에 이미지는 따로 빌드 후 `REPRO_PREBUILT=1`), `npm run docs:all`.
 

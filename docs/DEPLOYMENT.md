@@ -25,7 +25,7 @@ PR·push
   Java·Python이 span을 Zipkin으로 보냄. Grafana는 서버 안 127.0.0.1:3300만(SSH 터널). 바깥 포트 없음
 ```
 
-외부에 열리는 포트는 Caddy의 80·443뿐이다. 고객 화면 앱은 `CUSTOMER_SITE_ADDRESS`(예 `customer.<IP>.sslip.io`)로 443에서 받고, 이름이 없을 때의 예전 입구 8081은 기본이 서버 안(127.0.0.1)만이다(`CUSTOMER_PORT_PUBLISH=8081`로 예전처럼 열 수 있음). 네트워크는 셋으로 나눈다: edge(Caddy·두 화면), app(두 화면·Java·Python, 바깥 연결 없음, 172.30.0.0/16), data(Java·PostgreSQL, 바깥 연결 없음). Python은 data 네트워크에 없고 DB 자격증명도 없다. Caddy(172.31.0.10)와 두 화면 서버(app 172.30.0.20·.21)는 고정 주소이고, Java는 이 세 주소에서 온 X-Forwarded-For만 믿어 로그인 실패 제한을 실제 접속자별로 센다. 한 장 구조와 선택 필요 항목은 설계서 6부 3장.
+외부에 열리는 포트는 Caddy의 80·443뿐이다. 고객 화면 앱은 `CUSTOMER_SITE_ADDRESS`(예 `customer.<IP>.sslip.io`)로 443에서 받고, 이름이 없을 때의 예전 입구 8081은 기본이 서버 안(127.0.0.1)만이다(`CUSTOMER_PORT_PUBLISH=8081`로 예전처럼 열 수 있음). 네트워크는 셋으로 나눈다: edge(Caddy·두 화면), app(두 화면·Java·Python, 바깥 연결 없음, 172.30.0.0/16), data(Java·PostgreSQL, 바깥 연결 없음). Python은 data 네트워크에 없고 DB 자격증명도 없다. Caddy(edge 172.31.0.10, app 172.30.0.10)와 두 화면 서버(app 172.30.0.20·.21)는 고정 주소이고, Java는 이 주소들에서 온 X-Forwarded-For만 믿어 로그인 실패 제한을 실제 접속자별로 센다. Caddy의 app 주소는 화면을 Vercel에 둘 때의 Java API 입구(16장)가 Java에 닿는 길이다. 한 장 구조와 선택 필요 항목은 설계서 6부 3장.
 
 ## 2. 서버 만들기 (AWS 콘솔, 한 번)
 
@@ -344,3 +344,36 @@ ARM 확인: 이 작업 환경(x86)에서 qemu 에뮬레이션으로 네 이미�
 
 아직 안 한 것: 레지스트리 digest 이미지로 같은 확인, 실제 ARM 서버에서 같은 확인, 입구(Caddy)·화면을 거친 브라우저 확인. 근거 원본은 반출 묶음의 `n6/`.
 
+
+## 16. 화면을 Vercel에 둘 때 (공개 데모, 2026-10-28 준비, 배포 보류 중)
+
+실제 CRM 두 앱을 Vercel에 올리고 Java·PostgreSQL·Python은 13장의 VM에 둔다. 구조와 제약은 설계서 6부 3장 "화면을 Vercel에 둘 때". Java API가 바깥에서 닿기 전에는 Vercel에 올려도 로그인·업무가 되지 않으므로 아래 1~3을 먼저 한다.
+
+| 단계 | 누가 | 할 일 |
+|---|---|---|
+| 1 | 사용자 | 13장 1~4(계정·VM·보안 목록 22·80·443·저장소 비밀값) |
+| 2 | 서버(SSH) | 13장 5~6, 15장 합성 데모 값(`RELAYOPS_PROFILES=f0,crm,crm-synthetic`, `RELAYOPS_SYNTHETIC_ACKNOWLEDGED=true`). `.env`에 `API_SITE_ADDRESS=api.<IP를-로-이은값>.sslip.io` 추가 |
+| 3 | 사람 | 13장 8(Release·배포). 확인: `curl -s -o /dev/null -w '%{http_code}' https://<API_SITE_ADDRESS>/api/console/me` → 401, `…/actuator/health` → 404, `…/` → 404 |
+| 4 | 서버(SSH) | 방문자 회사 번호 읽기: `docker compose -f compose.prod.yaml --env-file .env exec -T postgres psql -U relayops -d relayops -Atc "SELECT id FROM organizations WHERE name = 'F0 시험 회사 A'"`(값을 2로 가정하지 않음) |
+| 5 | 코워크 | Vercel 프로젝트 두 개 만들기(아래 표). 기존 계정 Hobby, 다른 프로젝트는 건드리지 않음 |
+| 6 | 코워크 | 외부 확인(아래 순서) |
+
+| Vercel 설정 | 직원 화면 | 고객·방문자 화면 |
+|---|---|---|
+| 저장소 | `seung007/relayops`(비공개, Vercel GitHub 앱에 이 저장소 접근 허용) | 같음 |
+| Root Directory | `apps/web` | `apps/customer` |
+| Framework | Next.js(자동) | Next.js(자동) |
+| Install / Build | `npm ci` / `npm run build`(기본값과 같음) | 같음 |
+| Node.js | 20.x 이상(Next 16) | 같음 |
+| `RELAYOPS_BACKEND_URL` | `https://<API_SITE_ADDRESS>`(끝에 `/` 없이). 빌드 때 rewrites에 박히므로 값을 바꾸면 다시 배포 | 같음 |
+| `NEXT_PUBLIC_VISITOR_ORGANIZATION_ID` | 쓰지 않음 | 4단계에서 읽은 숫자. 빌드 때 화면 코드에 들어감(공개 값) |
+| 넣지 않는 값 | 비밀값 일체(DB·서비스 토큰·시드 비밀번호) | `ENABLE_TEST_CUSTOMER_SELECTOR`(넣으면 빌드 실패)·`DEMO_CUSTOMER_IDS` |
+
+빌드 보호: Vercel 빌드(`VERCEL=1`)에서 `RELAYOPS_BACKEND_URL`이 없거나 https가 아니면 두 앱 모두 빌드가 실패한다. 고객 앱은 방문자 회사 번호가 없을 때도 실패한다. 로컬·Docker 빌드는 예전 그대로다.
+
+외부 확인 순서(코워크, 비로그인 창과 휴대폰 폭):
+1. 직원 화면 주소 → 로그인 화면. 합성 직원 계정으로 로그인(비밀번호는 서버 `.env`의 `RELAYOPS_F0_SEED_PASSWORD`, 채팅·문서에 적지 않음). 응답 쿠키 `RELAYOPS_SESSION`이 Vercel 주소에 붙는지(HttpOnly·SameSite=Lax).
+2. 회사 선택 → 내 업무·고객·상담 목록이 뜨는지. 다른 직책 계정(상담사)으로 권한 밖 화면이 막히는지.
+3. 로그아웃 뒤 같은 화면을 새로 고치면 로그인으로 돌아가는지.
+4. 고객 화면 주소 → 방문자 문의를 보내 접수 확인이 오는지(합성 회사, 실제 발송 없음). 직원 화면에서 그 문의가 보이는지.
+5. 실패 기록: 로그인 뒤 401이 반복되면 Vercel이 `Set-Cookie`를 넘기지 않는 경우다(설계서 미확인 항목). 문의 접수가 끊기면 Vercel의 외부 전달 시간 제한을 의심한다. 둘 다 Vercel 설정만으로 숨기지 말고 그대로 적는다.

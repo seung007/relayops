@@ -78,7 +78,8 @@ services:
       RELAYOPS_CRM_SYNTHETIC_SCHEDULER_ENABLED: "false"
       RELAYOPS_CRM_FLOW_DISPATCH_SCAN_ENABLED: "false"
       # 입구(Caddy)와 두 화면 서버의 고정 주소만 X-Forwarded-For를 믿는다(로그인 실패 제한을 실제 접속자별로). 대역 전체는 믿지 않는다.
-      RELAYOPS_AUTH_TRUSTED_PROXIES: 172.31.0.10,172.30.0.20,172.30.0.21
+      # 입구(edge .10·app .10)와 두 화면 서버. 화면을 Vercel에 둘 때는 입구(app .10)가 Vercel에서 받은 연결 주소를 X-Forwarded-For로 넘긴다
+      RELAYOPS_AUTH_TRUSTED_PROXIES: 172.31.0.10,172.30.0.10,172.30.0.20,172.30.0.21
       # 관측(R5, docs/DEPLOYMENT.md 14장): 지표·상태 확인은 업무 포트와 다른 관리 포트에서만, 포트는 밖에 열지 않는다.
       MANAGEMENT_SERVER_PORT: "9464"
       RELAYOPS_MANAGEMENT_EXPOSE: health,prometheus
@@ -149,6 +150,8 @@ services:
     environment:
       SITE_ADDRESS: ${SITE_ADDRESS:-:80}          # 예: 3-35-1-2.sslip.io → 자동 HTTPS
       CUSTOMER_SITE_ADDRESS: ${CUSTOMER_SITE_ADDRESS:-:8081}   # 고객 화면 앱 입구(ADR-055)
+      # 화면을 Vercel에 둘 때 Java API 입구(예 api.<IP>.sslip.io, 자동 HTTPS). 비우면 바깥에 열지 않은 8090에만 뜬다
+      API_SITE_ADDRESS: ${API_SITE_ADDRESS:-http://:8090}
       BASIC_AUTH_USER: ${BASIC_AUTH_USER:-demo}
       BASIC_AUTH_HASH: ${BASIC_AUTH_HASH:?BASIC_AUTH_HASH 필요 (caddy hash-password로 생성)}
     volumes:
@@ -156,6 +159,8 @@ services:
       - caddydata:/data
     networks:
       edge: {ipv4_address: 172.31.0.10}
+      # Java API 입구(API_SITE_ADDRESS)가 Java에 닿는 길. app은 바깥 연결이 없는 내부 네트워크 그대로다
+      app: {ipv4_address: 172.30.0.10}
 
 networks:
   edge:

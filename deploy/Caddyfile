@@ -20,3 +20,22 @@
 		header_up X-Forwarded-For {remote_host}
 	}
 }
+
+# 화면을 Vercel에 둘 때의 Java API 입구(공개 데모). Vercel의 두 앱이 /backend/… 요청을 이 주소로 넘긴다(rewrites).
+# Java의 직원·고객 API 경로만 넘기고 나머지(관리 주소·상태 확인 등)는 404. Vercel 서버는 기본 인증을 붙여 보내지 못하므로 이 입구에는 걸지 않는다.
+# 직원 API는 Java 로그인 세션·CSRF가, 고객 API는 방문자 확인이 막는다. 옛 신원 머리글은 Java(f0)가 무시하지만 입구에서도 지운다.
+# API_SITE_ADDRESS가 없으면 바깥에 열지 않은 컨테이너 포트(8090)에만 떠 있다(compose ports에 없음).
+{$API_SITE_ADDRESS:http://:8090} {
+	encode gzip
+	@api path /api/console/* /api/customer/*
+	handle @api {
+		request_header -X-Actor-Id
+		request_header -X-Customer-Id
+		reverse_proxy backend:8080 {
+			header_up X-Forwarded-For {remote_host}
+		}
+	}
+	handle {
+		respond 404
+	}
+}

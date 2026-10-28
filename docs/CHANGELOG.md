@@ -4,6 +4,15 @@
 
 ## Unreleased
 
+### 실제 CRM 두 앱의 Vercel 공개 데모 배포 준비 (2026-10-28, 브랜치 `deploy/vercel-crm`, base `perf/list-and-restore`)
+
+- 이유: 사용자 정정. Vercel에는 설명용 정적 페이지가 아니라 실제 CRM 직원 화면(`apps/web`)과 고객·방문자 화면(`apps/customer`)을 올린다. Java·PostgreSQL·Python은 무료 단일 VM에 둔다.
+- `deploy/Caddyfile`: Java API 입구(`API_SITE_ADDRESS`). `/api/console/*`·`/api/customer/*`만 Java로 넘기고 나머지는 404, 옛 신원 머리글 제거, X-Forwarded-For를 연결 주소로 다시 씀. 값이 없으면 밖에 열지 않은 8090에만 뜸.
+- `deploy/compose.prod.yaml`: 입구(Caddy)를 내부 `app` 네트워크(172.30.0.10)에도 연결하고 Java 신뢰 프록시 목록에 추가. 밖에 여는 포트는 그대로(80·443, 8081은 127.0.0.1).
+- 두 앱 `next.config.ts`: Vercel 빌드(`VERCEL=1`)에서 `RELAYOPS_BACKEND_URL`이 https 주소가 아니면 빌드 실패. 고객 앱은 방문자 회사 번호가 없거나 시험 고객 선택기를 켜면 실패. 로컬·Docker 빌드는 그대로.
+- 문서: 설계서 6부 3장 "화면을 Vercel에 둘 때", 배포 문서 1장(신뢰 주소)·16장(Vercel 설정·서버 값·외부 확인 순서).
+- 검증: Caddyfile 두 경우(API 입구 있음·없음) `caddy validate` 통과, CI의 compose 검사(설정·밖에 여는 포트) 통과, 관측·합성 데모·비밀값 교체 구성 시험 통과. 실제 Vercel·실제 서버 배포는 안 함.
+
 ### Codex 검토 수정 R3 (2026-10-28, 브랜치 `perf/list-and-restore`)
 
 - R3: 상담 목록 첫 쪽 큐별 수의 빠른 길이 열린 상담·닫힌 상담의 미결 행·닫힌 수를 세 SQL로 나눠 읽어, 사이에 다른 거래가 상담을 닫으면 같은 상담을 두 번 셀 수 있었음(기본 READ COMMITTED). 세 집계를 한 SQL 문장으로 합쳐 한 스냅샷에서 계산. 식과 색인은 그대로, 앱 전체 격리 수준은 바꾸지 않음.
