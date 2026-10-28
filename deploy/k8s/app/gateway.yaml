@@ -1,0 +1,33 @@
+# 제한 API 입구: 기존 Caddy 규칙 그대로(입구 비밀값이 맞는 /api/console·/api/customer만, 나머지 404). 클러스터 밖에서는 NodePort 30890 하나로만 닿고,
+# kind 설정이 그 포트를 PC의 127.0.0.1:18892에만 연다. Quick Tunnel은 이 주소만 잇는다.
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: gateway, labels: {app: gateway}}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: gateway}}
+  template:
+    metadata:
+      labels: {app: gateway}
+    spec:
+      containers:
+        - name: caddy
+          image: docker.io/library/caddy:2-alpine
+          imagePullPolicy: IfNotPresent
+          args: ["caddy", "run", "--config", "/etc/caddy/Caddyfile", "--adapter", "caddyfile"]
+          ports: [{name: edge, containerPort: 18890}]
+          env:
+            - {name: GATEWAY_UPSTREAM, value: "api:8080"}
+            - {name: RELAYOPS_EDGE_SECRET, valueFrom: {secretKeyRef: {name: relayops-secrets, key: RELAYOPS_EDGE_SECRET}}}
+          resources: {requests: {cpu: 50m, memory: 32Mi}, limits: {memory: 128Mi}}
+          readinessProbe: {tcpSocket: {port: 18890}, periodSeconds: 5}
+          volumeMounts: [{name: caddyfile, mountPath: /etc/caddy}]
+      volumes: [{name: caddyfile, configMap: {name: gateway-caddyfile}}]
+---
+apiVersion: v1
+kind: Service
+metadata: {name: gateway}
+spec:
+  type: NodePort
+  selector: {app: gateway}
+  ports: [{name: edge, port: 18890, targetPort: 18890, nodePort: 30890}]

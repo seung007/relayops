@@ -1,0 +1,22 @@
+# RelayOps Kubernetes 확장(설계서 6부 3장 "Kubernetes 확장 배치 계약"). 기존 Compose를 바꾸지 않는 별도 실행 환경이다.
+# 이미지·DB 주소는 deploy/k8s/scripts/deploy.sh가 실행 때 덮어쓴다(이 파일의 태그는 자리표시). 비밀값은 저장소에 없다(scripts/secrets.sh).
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: relayops
+resources:
+  - namespace.yaml
+  - config.yaml
+  - external.yaml
+  - ai.yaml
+  - api.yaml
+  - worker.yaml
+  - gateway.yaml
+  - network-policies.yaml
+configMapGenerator:
+  - name: gateway-caddyfile
+    files: [Caddyfile]
+images:
+  - name: relayops-backend
+    newTag: local
+  - name: relayops-ai
+    newTag: local

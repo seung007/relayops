@@ -1,0 +1,29 @@
+# 관측 묶음(클러스터 밖 Prometheus·Alloy)이 쓰는 읽기 전용 계정: Pod·노드 목록, Pod 관리 포트 프록시(지표), Pod 로그, 노드 cAdvisor.
+apiVersion: v1
+kind: ServiceAccount
+metadata: {name: relayops-observer, namespace: kube-system}
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: relayops-observer-token
+  namespace: kube-system
+  annotations: {kubernetes.io/service-account.name: relayops-observer}
+type: kubernetes.io/service-account-token
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata: {name: relayops-observer}
+rules:
+  - apiGroups: [""]
+    resources: [pods, nodes, endpoints, services, namespaces]
+    verbs: [get, list, watch]
+  - apiGroups: [""]
+    resources: [pods/proxy, pods/log, nodes/proxy, nodes/metrics]
+    verbs: [get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata: {name: relayops-observer}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: relayops-observer}
+subjects: [{kind: ServiceAccount, name: relayops-observer, namespace: kube-system}]

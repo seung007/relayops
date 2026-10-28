@@ -1,0 +1,44 @@
+# Python: 1개. 고정 모델은 이미지 안, 회사별 정책 색인(SQLite)은 PVC. local-path PVC는 처음 뜬 노드에 묶이므로 zone b에 고정한다
+# (그 노드가 내려가면 Python도 멈춘다: 한계로 기록). 업무 DB로 나가는 연결은 NetworkPolicy가 막는다.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata: {name: ai-policy-index}
+spec:
+  accessModes: [ReadWriteOnce]
+  resources: {requests: {storage: 1Gi}}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: ai, labels: {app: ai}}
+spec:
+  replicas: 1
+  strategy: {type: Recreate}   # 같은 색인 파일을 두 프로세스가 동시에 열지 않게
+  selector: {matchLabels: {app: ai}}
+  template:
+    metadata: {labels: {app: ai, relayops.io/metrics: "9465"}}
+    spec:
+      nodeSelector: {relayops.io/zone: b}
+      containers:
+        - name: ai
+          image: relayops-ai
+          imagePullPolicy: IfNotPresent
+          ports: [{name: http, containerPort: 8000}, {name: metrics, containerPort: 9465}]
+          env:
+            - {name: AI_PROVIDER, value: local}
+            - {name: RELAYOPS_POLICY_INDEX_PATH, value: /data/policy-index.db}
+            - {name: RELAYOPS_AI_METRICS_PORT, value: "9465"}
+            - {name: RELAYOPS_TRACING_ENABLED, value: "true"}
+            - {name: RELAYOPS_ZIPKIN_ENDPOINT, value: http://zipkin:9411/api/v2/spans}
+            - {name: RELAYOPS_AI_INTERNAL_CREDENTIALS, valueFrom: {secretKeyRef: {name: relayops-secrets, key: AI_INTERNAL_CREDENTIALS}}}
+          resources: {requests: {cpu: 100m, memory: 384Mi}, limits: {memory: 1Gi}}
+          readinessProbe: {httpGet: {path: /health, port: 8000}, periodSeconds: 10}
+          livenessProbe: {httpGet: {path: /health, port: 8000}, initialDelaySeconds: 30, periodSeconds: 20, failureThreshold: 3}
+          volumeMounts: [{name: data, mountPath: /data}]
+      volumes: [{name: data, persistentVolumeClaim: {claimName: ai-policy-index}}]
+---
+apiVersion: v1
+kind: Service
+metadata: {name: ai}
+spec:
+  selector: {app: ai}
+  ports: [{name: http, port: 8000, targetPort: 8000}]

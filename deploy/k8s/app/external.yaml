@@ -1,0 +1,31 @@
+# 클러스터 밖 의존성: PostgreSQL(별도 실험 DB 컨테이너)·Zipkin(관측 묶음). 선택자 없는 Service + EndpointSlice로 이름만 클러스터 안에 둔다.
+# 주소(문서용 192.0.2.10·192.0.2.11 자리표시)는 deploy.sh가 kind Docker 네트워크의 실제 고정 주소로 바꿔 적용한다.
+apiVersion: v1
+kind: Service
+metadata: {name: postgres}
+spec:
+  ports: [{name: pg, port: 5432, targetPort: 5432}]
+---
+apiVersion: discovery.k8s.io/v1
+kind: EndpointSlice
+metadata:
+  name: postgres-external
+  labels: {kubernetes.io/service-name: postgres, endpointslice.kubernetes.io/managed-by: relayops-deploy}
+addressType: IPv4
+ports: [{name: pg, port: 5432, protocol: TCP}]
+endpoints: [{addresses: ["192.0.2.10"]}]
+---
+apiVersion: v1
+kind: Service
+metadata: {name: zipkin}
+spec:
+  ports: [{name: http, port: 9411, targetPort: 9411}]
+---
+apiVersion: discovery.k8s.io/v1
+kind: EndpointSlice
+metadata:
+  name: zipkin-external
+  labels: {kubernetes.io/service-name: zipkin, endpointslice.kubernetes.io/managed-by: relayops-deploy}
+addressType: IPv4
+ports: [{name: http, port: 9411, protocol: TCP}]
+endpoints: [{addresses: ["192.0.2.11"]}]

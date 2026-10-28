@@ -1,0 +1,19 @@
+# RelayOps Kubernetes 확장 클러스터(설계서 6부 3장 "Kubernetes 확장 배치 계약"): 컨트롤 플레인 1 + 워커 2. 같은 PC 안의 컨테이너 노드다.
+# API 서버는 127.0.0.1에만 열고, 바깥으로는 입구 NodePort 30890 하나를 PC의 127.0.0.1:18892에만 연다.
+# 노드 이미지는 kind v0.27.0 기본값(digest 고정). scripts/cluster-up.sh가 이 파일로 만든다.
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+name: relayops
+networking:
+  apiServerAddress: "127.0.0.1"
+nodes:
+  - role: control-plane
+    image: kindest/node:v1.32.2@sha256:f226345927d7e348497136874b6d207e0b32cc52154ad8323129352923a3142f
+    extraPortMappings:
+      - {containerPort: 30890, hostPort: 18892, listenAddress: "127.0.0.1", protocol: TCP}
+  - role: worker
+    image: kindest/node:v1.32.2@sha256:f226345927d7e348497136874b6d207e0b32cc52154ad8323129352923a3142f
+    labels: {relayops.io/zone: a}
+  - role: worker
+    image: kindest/node:v1.32.2@sha256:f226345927d7e348497136874b6d207e0b32cc52154ad8323129352923a3142f
+    labels: {relayops.io/zone: b}

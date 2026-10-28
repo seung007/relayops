@@ -1,0 +1,38 @@
+# Java 작업자: 같은 이미지, 역할 worker. 넘겨 받은 긴 작업(DB의 실행권 선점), 하루 예약 실행, 발송 스캔, 정책 색인 발행, 기동 보정, 합성 시드를 맡는다.
+# 평상시 1개. Recreate라 배포 때 두 개가 겹치지 않는다(겹쳐도 실행권 울타리로 중복 쓰기는 막힘, K03). 업무 포트로 들어오는 요청은 정책이 막는다.
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: worker, labels: {app: worker}}
+spec:
+  replicas: 1
+  revisionHistoryLimit: 5
+  strategy: {type: Recreate}
+  selector: {matchLabels: {app: worker}}
+  template:
+    metadata: {labels: {app: worker, relayops.io/role: java, relayops.io/metrics: "9464"}}
+    spec:
+      terminationGracePeriodSeconds: 40
+      affinity:
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms: [{matchExpressions: [{key: relayops.io/zone, operator: In, values: [a, b]}]}]
+      containers:
+        - name: worker
+          image: relayops-backend
+          imagePullPolicy: IfNotPresent
+          ports: [{name: management, containerPort: 9464}]
+          envFrom: [{configMapRef: {name: relayops-config}}]
+          env:
+            - {name: RELAYOPS_RUNTIME_ROLE, value: worker}
+            - {name: RELAYOPS_F0_SEED_PASSWORD_SYNC, value: "true"}
+            - {name: RELAYOPS_POD_NAME, valueFrom: {fieldRef: {fieldPath: metadata.name}}}
+            - {name: RELAYOPS_NODE_NAME, valueFrom: {fieldRef: {fieldPath: spec.nodeName}}}
+            - {name: RELAYOPS_DB_PASSWORD, valueFrom: {secretKeyRef: {name: relayops-secrets, key: RELAYOPS_DB_PASSWORD}}}
+            - {name: RELAYOPS_AI_SERVICE_TOKEN, valueFrom: {secretKeyRef: {name: relayops-secrets, key: RELAYOPS_AI_SERVICE_TOKEN}}}
+            - {name: RELAYOPS_VISITOR_CODE_SECRET, valueFrom: {secretKeyRef: {name: relayops-secrets, key: RELAYOPS_VISITOR_CODE_SECRET}}}
+            - {name: RELAYOPS_AUTH_KEY_HASH_SECRET, valueFrom: {secretKeyRef: {name: relayops-secrets, key: RELAYOPS_AUTH_KEY_HASH_SECRET}}}
+            - {name: RELAYOPS_F0_SEED_PASSWORD, valueFrom: {secretKeyRef: {name: relayops-secrets, key: RELAYOPS_F0_SEED_PASSWORD}}}
+          resources: {requests: {cpu: 200m, memory: 640Mi}, limits: {cpu: "1", memory: 1Gi}}
+          startupProbe: {httpGet: {path: /actuator/health/liveness, port: 9464}, periodSeconds: 5, failureThreshold: 36}
+          readinessProbe: {httpGet: {path: /actuator/health/readiness, port: 9464}, periodSeconds: 10}
+          livenessProbe: {httpGet: {path: /actuator/health/liveness, port: 9464}, periodSeconds: 10, failureThreshold: 3}

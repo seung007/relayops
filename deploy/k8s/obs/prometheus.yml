@@ -1,0 +1,61 @@
+# Kubernetes 확장용 수집 설정. Pod는 API 서버가 알려 준 목록(kubernetes_sd)으로 찾고, API 서버 프록시로 관리 포트를 긁는다.
+# 이름표: job(backend·ai는 기존 알림 규칙과 같은 이름), pod, node, role(api·worker). 회사·고객·요청 번호는 이름표로 붙이지 않는다.
+global: {scrape_interval: 15s, scrape_timeout: 10s, evaluation_interval: 15s}
+
+scrape_configs:
+  - job_name: backend
+    scheme: https
+    authorization: &auth {credentials_file: /k8s/token}
+    tls_config: &tls {ca_file: /k8s/ca.crt}
+    kubernetes_sd_configs:
+      - {role: pod, api_server: "https://relayops-control-plane:6443", namespaces: {names: [relayops]}, authorization: {credentials_file: /k8s/token}, tls_config: {ca_file: /k8s/ca.crt}}
+    relabel_configs:
+      - {source_labels: [__meta_kubernetes_pod_label_relayops_io_role], regex: java, action: keep}
+      - {source_labels: [__meta_kubernetes_pod_phase], regex: Running, action: keep}
+      - {target_label: __address__, replacement: "relayops-control-plane:6443"}
+      - {source_labels: [__meta_kubernetes_namespace, __meta_kubernetes_pod_name], regex: "(.+);(.+)", target_label: __metrics_path__, replacement: "/api/v1/namespaces/$1/pods/$2:9464/proxy/actuator/prometheus"}
+      - {source_labels: [__meta_kubernetes_pod_name], target_label: pod}
+      - {source_labels: [__meta_kubernetes_pod_name], target_label: instance}
+      - {source_labels: [__meta_kubernetes_pod_node_name], target_label: node}
+      - {source_labels: [__meta_kubernetes_pod_label_app], target_label: role}
+  - job_name: ai
+    scheme: https
+    authorization: *auth
+    tls_config: *tls
+    kubernetes_sd_configs:
+      - {role: pod, api_server: "https://relayops-control-plane:6443", namespaces: {names: [relayops]}, authorization: {credentials_file: /k8s/token}, tls_config: {ca_file: /k8s/ca.crt}}
+    relabel_configs:
+      - {source_labels: [__meta_kubernetes_pod_label_app], regex: ai, action: keep}
+      - {source_labels: [__meta_kubernetes_pod_phase], regex: Running, action: keep}
+      - {target_label: __address__, replacement: "relayops-control-plane:6443"}
+      - {source_labels: [__meta_kubernetes_namespace, __meta_kubernetes_pod_name], regex: "(.+);(.+)", target_label: __metrics_path__, replacement: "/api/v1/namespaces/$1/pods/$2:9465/proxy/metrics"}
+      - {source_labels: [__meta_kubernetes_pod_name], target_label: pod}
+      - {source_labels: [__meta_kubernetes_pod_name], target_label: instance}
+      - {source_labels: [__meta_kubernetes_pod_node_name], target_label: node}
+  # 노드별 컨테이너 자원(kubelet cAdvisor): Pod별 CPU·메모리. 노드 = kind 컨테이너 노드
+  - job_name: cadvisor
+    scheme: https
+    authorization: *auth
+    tls_config: *tls
+    kubernetes_sd_configs:
+      - {role: node, api_server: "https://relayops-control-plane:6443", authorization: {credentials_file: /k8s/token}, tls_config: {ca_file: /k8s/ca.crt}}
+    relabel_configs:
+      - {target_label: __address__, replacement: "relayops-control-plane:6443"}
+      - {source_labels: [__meta_kubernetes_node_name], regex: "(.+)", target_label: __metrics_path__, replacement: "/api/v1/nodes/$1/proxy/metrics/cadvisor"}
+      - {source_labels: [__meta_kubernetes_node_name], target_label: node}
+    metric_relabel_configs:
+      - {source_labels: [namespace], regex: relayops, action: keep}
+      - {source_labels: [__name__], regex: "container_cpu_usage_seconds_total|container_memory_working_set_bytes|container_cpu_cfs_throttled_periods_total", action: keep}
+  - job_name: postgres
+    static_configs: [{targets: ["postgres-exporter:9187"]}]
+  - job_name: node
+    static_configs: [{targets: ["node-exporter:9100"], labels: {host: docker-host}}]
+  - job_name: prometheus
+    static_configs: [{targets: ["localhost:9090"]}]
+  - job_name: loki
+    static_configs: [{targets: ["loki:3100"]}]
+  - job_name: alloy
+    static_configs: [{targets: ["alloy:12345"]}]
+  - job_name: zipkin
+    metrics_path: /prometheus
+    static_configs: [{targets: ["zipkin:9411"]}]

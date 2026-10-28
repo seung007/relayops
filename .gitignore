@@ -33,3 +33,7 @@ deploy/observability/textfile/*.prom
 
 # PC 실행: IntelliJ용 환경 파일(비밀값 포함)
 deploy/pc/intellij.env
+
+# Kubernetes 확장: 비밀값·관측 계정 토큰(저장소 제외)
+deploy/k8s/.env
+deploy/k8s/obs/.k8s/

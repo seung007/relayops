@@ -1,0 +1,97 @@
+// Kubernetes 확장용 로그 수집(배포 문서 18장): API 서버로 relayops 이름공간 Pod의 표준 출력을 받아 Loki로 보낸다(노드 파일을 마운트하지 않음).
+// 이름표는 service(app)·pod·node·level. 가림 규칙은 기존 관측 묶음(deploy/observability/config.alloy)과 같은 것을 그대로 쓴다.
+discovery.kubernetes "pods" {
+  role       = "pod"
+  api_server = "https://relayops-control-plane:6443"
+  bearer_token_file = "/k8s/token"
+  tls_config {
+    ca_file = "/k8s/ca.crt"
+  }
+  namespaces {
+    names = ["relayops"]
+  }
+}
+
+discovery.relabel "pods" {
+  targets = discovery.kubernetes.pods.targets
+  rule {
+    source_labels = ["__meta_kubernetes_pod_phase"]
+    regex         = "Pending|Succeeded|Failed"
+    action        = "drop"
+  }
+  rule {
+    source_labels = ["__meta_kubernetes_pod_label_app"]
+    target_label  = "service"
+  }
+  rule {
+    source_labels = ["__meta_kubernetes_pod_name"]
+    target_label  = "pod"
+  }
+  rule {
+    source_labels = ["__meta_kubernetes_pod_node_name"]
+    target_label  = "node"
+  }
+  rule {
+    replacement  = "relayops-k8s"
+    target_label = "project"
+  }
+}
+
+loki.source.kubernetes "pods" {
+  targets    = discovery.relabel.pods.output
+  forward_to = [loki.process.redact.receiver]
+  client {
+    api_server        = "https://relayops-control-plane:6443"
+    bearer_token_file = "/k8s/token"
+    tls_config {
+      ca_file = "/k8s/ca.crt"
+    }
+  }
+}
+
+loki.process "redact" {
+  stage.replace {
+    expression = "([A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,})"
+    replace    = "<email>"
+  }
+  stage.replace {
+    expression = "(01[016789][- ]?[0-9]{3,4}[- ]?[0-9]{4})"
+    replace    = "<phone>"
+  }
+  stage.replace {
+    expression = "(?i)bearer\\s+([A-Za-z0-9._~+/=-]+)"
+    replace    = "<token>"
+  }
+  stage.replace {
+    expression = "(?i)(?:password|passwd|secret|api[_-]?key|token)\"?\\s*[:=]\\s*\"?([^\"\\s,}&]+)"
+    replace    = "<secret>"
+  }
+  stage.replace {
+    expression = "RELAYOPS_SESSION=([^;\\s\"]+)"
+    replace    = "<session>"
+  }
+
+  // 수준: Java(ECS)는 {"log":{"level":…}}, Python은 level. 둘 다 없으면 unknown
+  stage.json {
+    expressions = {ecs_level = "log.level", py_level = "level"}
+  }
+  stage.template {
+    source   = "level"
+    template = "{{ if .ecs_level }}{{ .ecs_level }}{{ else if .py_level }}{{ .py_level }}{{ else }}unknown{{ end }}"
+  }
+  stage.template {
+    source   = "level"
+    template = "{{ ToUpper .Value }}"
+  }
+  stage.labels {
+    values = {level = ""}
+  }
+
+  forward_to = [loki.write.local.receiver]
+}
+
+loki.write "local" {
+  endpoint {
+    url = "http://loki:3100/loki/api/v1/push"
+  }
+}

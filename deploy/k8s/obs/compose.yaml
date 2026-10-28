@@ -1,0 +1,119 @@
+# Kubernetes 확장용 관측 묶음(배포 문서 18장). 기존 관측 묶음(relayops-obs)과 같은 이미지·같은 Grafana 알림 규칙을 쓰고, 수집 대상만 Kubernetes에 맞춘다.
+#   bash deploy/k8s/scripts/obs.sh up
+# 클러스터 밖(kind Docker 네트워크)에 둔다. Prometheus는 API 서버에서 Pod 목록을 받아(kubernetes_sd) API 서버 프록시로 각 Pod의 관리 포트를 긁는다
+# (정적 대상 backend:9464 없음, Pod·노드 이름표가 붙음). Alloy는 API 서버로 Pod 로그를 받아 Loki로 보낸다. Pod의 span은 고정 주소의 Zipkin으로.
+# node-exporter가 보는 것은 kind 노드들이 돌고 있는 Docker 호스트(이 PC의 WSL2 VM 또는 검증 환경 VM)이지 Windows 물리 PC 전체가 아니다.
+# 밖에 여는 포트는 Grafana의 127.0.0.1 하나뿐.
+name: relayops-k8s-obs
+
+x-common: &common
+  restart: unless-stopped
+  logging:
+    driver: json-file
+    options: {max-size: "10m", max-file: "3"}
+
+services:
+  prometheus:
+    <<: *common
+    image: ${OBS_REGISTRY:-docker.io/}prom/prometheus:v3.5.0@sha256:63805ebb8d2b3920190daf1cb14a60871b16fd38bed42b857a3182bc621f4996
+    command: [--config.file=/etc/prometheus/prometheus.yml, --storage.tsdb.path=/prometheus, --storage.tsdb.retention.time=3d, --storage.tsdb.retention.size=1GB]
+    volumes:
+      - ./prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./.k8s:/k8s:ro
+      - promdata:/prometheus
+    networks: [obs, kind]
+    mem_limit: 512m
+
+  loki:
+    <<: *common
+    image: ${OBS_REGISTRY:-docker.io/}grafana/loki:3.5.5@sha256:31628519045e7f28692a7ae73b4a3fd293dccb425585ed5d16ceea3b5c9592e6
+    command: ["-config.file=/etc/loki/loki.yaml"]
+    volumes:
+      - ../../observability/loki.yaml:/etc/loki/loki.yaml:ro
+      - lokidata:/loki
+    networks: [obs]
+    mem_limit: 256m
+
+  alloy:
+    <<: *common
+    image: ${OBS_REGISTRY:-docker.io/}grafana/alloy:v1.10.2@sha256:bcf27f18c4402869af112fb39e35e1db3804a404686f4caa20bdf77814219223
+    command: ["run", "--server.http.listen-addr=0.0.0.0:12345", "--storage.path=/var/lib/alloy/data", "/etc/alloy/config.alloy"]
+    volumes:
+      - ./config.alloy:/etc/alloy/config.alloy:ro
+      - ./.k8s:/k8s:ro
+      - alloydata:/var/lib/alloy/data
+    networks: [obs, kind]
+    mem_limit: 256m
+
+  zipkin:
+    <<: *common
+    image: ${OBS_REGISTRY:-docker.io/}openzipkin/zipkin:3.5.1@sha256:bb570eb45c2994eaf32da783cc098b3d51d1095b73ec92919863d73d0a9eaafb
+    environment: {STORAGE_TYPE: mem, MEM_MAX_SPANS: "50000", JAVA_OPTS: -Xms64m -Xmx192m}
+    networks:
+      obs: {}
+      kind: {ipv4_address: "${ZIPKIN_IP:?ZIPKIN_IP는 obs.sh가 넣음}"}
+    healthcheck: {test: ["CMD", "wget", "-qO-", "http://127.0.0.1:9411/health"], interval: 15s, timeout: 5s, retries: 5}
+    mem_limit: 320m
+
+  grafana:
+    <<: *common
+    image: ${OBS_REGISTRY:-docker.io/}grafana/grafana:12.1.1@sha256:a1701c2180249361737a99a01bc770db39381640e4d631825d38ff4535efa47d
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: ${OBS_GRAFANA_ADMIN_PASSWORD:?OBS_GRAFANA_ADMIN_PASSWORD 필요}
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"
+      GF_PLUGINS_PREINSTALL_DISABLED: "true"
+      GF_NEWS_NEWS_FEED_ENABLED: "false"
+      OBS_ALERT_WEBHOOK_URL: http://alert-receiver:9000/alerts
+    volumes:
+      - ../../observability/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ../../observability/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafanadata:/var/lib/grafana
+    ports: ["127.0.0.1:${OBS_GRAFANA_PORT:-13300}:3000"]
+    networks: [obs]
+    mem_limit: 320m
+
+  alert-receiver:
+    <<: *common
+    image: ${OBS_REGISTRY:-docker.io/}library/python:3.12-slim@sha256:12316debbfb86890f6b2d825820612741ba527ad5a44e3902759141d572bfe8f
+    command: ["python", "-u", "/app/alert_receiver.py", "/var/tmp/alerts.jsonl"]
+    user: "65534:65534"
+    volumes:
+      - ../../observability/alert_receiver.py:/app/alert_receiver.py:ro
+      - alertinbox:/var/tmp
+    networks: [obs]
+    mem_limit: 64m
+
+  node-exporter:
+    <<: *common
+    image: ${OBS_REGISTRY:-docker.io/}prom/node-exporter:v1.9.1@sha256:d00a542e409ee618a4edc67da14dd48c5da66726bbd5537ab2af9c1dfc442c8a
+    command: [--path.rootfs=/host, --no-collector.wifi, --no-collector.hwmon]
+    pid: host
+    volumes: ["/:/host:ro,rslave"]
+    networks: [obs]
+    mem_limit: 64m
+
+  postgres-exporter:
+    <<: *common
+    image: ${OBS_REGISTRY:-docker.io/}prometheuscommunity/postgres-exporter:v0.17.1@sha256:38606faa38c54787525fb0ff2fd6b41b4cfb75d455c1df294927c5f611699b17
+    environment:
+      DATA_SOURCE_URI: relayops-k8s-postgres:5432/relayops?sslmode=disable
+      DATA_SOURCE_USER: relayops_monitor
+      DATA_SOURCE_PASS: ${OBS_PG_MONITOR_PASSWORD:?OBS_PG_MONITOR_PASSWORD 필요}
+    networks: [obs, kind]
+    mem_limit: 64m
+
+networks:
+  obs: {internal: true}
+  kind: {external: true}
+
+volumes:
+  promdata:
+  lokidata:
+  alloydata:
+  grafanadata:
+  alertinbox:

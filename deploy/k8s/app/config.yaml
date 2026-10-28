@@ -1,0 +1,27 @@
+# 비밀이 아닌 공통 설정. 비밀값(DB 비밀번호·서비스 토큰·키·입구 비밀값·직원 비밀번호)은 Secret relayops-secrets에서 온다.
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: relayops-config}
+data:
+  SPRING_PROFILES_ACTIVE: f0,crm,crm-synthetic
+  RELAYOPS_DB_URL: jdbc:postgresql://postgres:5432/relayops
+  RELAYOPS_DB_USERNAME: relayops
+  RELAYOPS_AI_BASE_URL: http://ai:8000
+  RELAYOPS_CRM_SYNTHETIC_ACKNOWLEDGED: "true"
+  RELAYOPS_CRM_SYNTHETIC_INTERNAL_AI_HOSTS: ai
+  RELAYOPS_VISITOR_FAKE_CODE_VISIBLE: "true"
+  # Pod 주소는 바뀌므로 고정 IP 대신 Pod 대역을 믿는다. Java 업무 포트(8080)에 들어올 수 있는 Pod는 NetworkPolicy로 입구(gateway)만이라
+  # 다른 Pod가 X-Forwarded-For를 위조해 들어오는 길이 없다(network-policies.yaml, K02에서 실제 호출로 확인).
+  RELAYOPS_AUTH_TRUSTED_PROXIES: 10.244.0.0/16
+  MANAGEMENT_SERVER_PORT: "9464"
+  RELAYOPS_MANAGEMENT_EXPOSE: health,prometheus
+  LOGGING_STRUCTURED_FORMAT_CONSOLE: ecs
+  RELAYOPS_TRACING_ENABLED: "true"
+  RELAYOPS_TRACING_SAMPLING: "0.1"
+  RELAYOPS_ZIPKIN_ENDPOINT: http://zipkin:9411/api/v2/spans
+  # 복제본마다 DB 연결 상한. API 최대 3(HPA)+배포 여유 1+작업자 2(경합 시험)+마이그레이션 = 약 62 < PostgreSQL 기본 100
+  SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE: "10"
+  # 끌 때 받은 요청을 끝내고 내려간다(roll·drain 때 오류를 줄임)
+  SERVER_SHUTDOWN: graceful
+  SPRING_LIFECYCLE_TIMEOUT_PER_SHUTDOWN_PHASE: 20s
+  JAVA_TOOL_OPTIONS: -XX:MaxRAMPercentage=65
