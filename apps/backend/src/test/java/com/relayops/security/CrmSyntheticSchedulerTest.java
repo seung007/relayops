@@ -61,7 +61,7 @@ class CrmSyntheticSchedulerTest {
 
     @Test
     void theScheduleIsRegisteredAndATickUsesTheSameDailyRunAsManualCalls() {
-        assertThat(holders.stream().mapToInt(h -> h.getScheduledTasks().size()).sum()).as("합성 설정에서만 예약 1개").isEqualTo(1);
+        assertThat(holders.stream().mapToInt(h -> h.getScheduledTasks().size()).sum()).as("합성 설정에서만 예약 3개(하루 실행·정책 색인 발행·제안 범위 분류)").isEqualTo(3);
         customerWithConversation();
         scheduler.tick();
         int organizations = db.queryForObject("SELECT count(*) FROM organizations", Integer.class);

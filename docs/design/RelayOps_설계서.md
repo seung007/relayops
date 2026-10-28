@@ -1033,7 +1033,12 @@ CS 팀 대기열은 원문 없는 요약만 보여요. 가져가기는 같은 �
 | 새로 | 흐름 기간 보고 | `GET /api/console/reports/flow-period?from&to` | 마케팅 담당자·대표·운영 관리자 |
 | 새로 | 상품 주기 조정 제안 보기·계산 요청·결정 | `GET /api/console/cycle-proposals?status`, `POST /api/console/products/{id}/cycle-proposals`, `POST /api/console/cycle-proposals/{id}/decision` | 보기 마케팅 담당자·대표·운영 관리자, 계산 요청·결정 마케팅 담당자 |
 | 새로 | A/B 실험 보기·목록, 시작 | `GET /api/console/experiments`·`/{id}`, `POST /api/console/experiments` | 보기 마케팅 담당자·대표·운영 관리자, 시작 마케팅 담당자 |
-| 새로 | 단계 이동표, 회복 메시지 추가 효과 | `GET /api/console/metrics/stage-transitions`, `.../metrics/recovery-message-effect` | 3부 1장 성과 권한 범위 |
+| 새로 | 단계 이동표, 회복 메시지 추가 효과 | `GET /api/console/metrics/stage-transitions`, `.../metrics/recovery-message-effect`. 이동표 구현 주소는 `GET /api/console/crm/metrics/stage-transitions?from&to`(부록 B-8 "첫 범위 빠진 연결") | 3부 1장 성과 권한 범위 |
+| 새로 | 흐름 기준 조정 보기·문의 층 제안·효과 검토·결정 | `GET /api/console/crm/flow-adjustments(/review)`, `POST .../inquiry`, `POST .../effect-review`, `POST .../{id}/decision` | 보기 마케팅 담당자·대표·운영 관리자·팀장(문의 쪽만), 문의 층 제안 팀장, 효과 검토·결정 마케팅 담당자 |
+| 새로 | 승인함 "내가 낸 요청" | `GET /api/console/crm/my-requests?state` | 직원 6역할, 자기 요청만 |
+| 새로 | 정책 목록·상세·등록·새 판·결정·폐기, 정책 승인함, 색인 상태 | `GET/POST /api/console/crm/policies`, `GET .../{id}`, `POST .../{id}/versions`, `POST .../{id}/versions/{v}/decision`, `POST .../{id}/retire`, `GET /api/console/crm/policy-approvals`, `GET /api/console/crm/policy-index` | 보기·등록 운영 관리자·팀장·대표, 결정·폐기 유형별 승인자(사업 정책 대표, 상담 운영 정책 팀장, 자기 작성 제외) |
+| 새로(합성 설정만) | 상담 유형 모델 제안 범위 보기·바꾸기 | `GET/POST /api/console/crm/ml/suggest-scope` | 운영 관리자. 합성·시연 회사만 있는 DB에서만 있는 주소 |
+| 서버 사이(새로) | 사용 중 상담 유형 모델의 저장된 합성 평가 요약 | `GET /ai/cstype/evaluation` | Java → Python, 서비스 자격증명. 저장값 그대로(다시 계산하지 않음) |
 | 새로 | 모델이 제안한 상담 유형 확정·수정 | `POST /api/console/conversations/{id}/type-decision` | 상담 담당자(근거)·팀장 |
 | 새로 | 수신 동의 받기·보기 | `POST /api/console/consents/events`, `GET /customers/{id}/consents` | 시스템이 받음, 범위 안에서 봄 |
 | 새로 | 방문자 문의 시작·보기·더 적기 | `POST /api/customer/visitor-conversations`, `GET .../{id}`, `POST .../{id}/messages` | 회사 범위 방문자 세션(`X-Visitor-Token` 머리글, 쿠키·CSRF 없음) |
@@ -1066,6 +1071,9 @@ CS 팀 대기열은 원문 없는 요약만 보여요. 가져가기는 같은 �
 | 판단 설명 기록 | `decision_records` | 새로 | 추가만 | 3부 4장 |
 | 모델 예측·모델 판 | `ml_predictions`, `ml_model_versions` | 새로 | 회사·원천·원천 판·모델 판마다 하나 | 5부 3장 |
 | 정책 색인 판 | `policy_index_generations` | 새로 | 회사·판마다 하나, 사용 중 하나 | 3부 7장 회사 정책 색인 |
+| 정책 업무·색인 발행 요청 | `policy_documents.policy_kind`·작성자, `policy_versions` 작성·결정·폐기 칸과 `REJECTED`, `policy_index_requests` | 고침·새로(V57) | 정책마다 초안 하나, 결정자 ≠ 작성자, 반려는 사유 필수, 요청은 승인·폐기와 같은 트랜잭션 | 3부 7장 1번, 부록 B-8 "첫 범위 빠진 연결" |
+| 흐름 기준 조정 | `crm_flow_adjustments`, `crm_flow_step_settings`, 진입의 `step_count`·`step_setting_version` | 새로(V56) | 회사·흐름마다 열린 제안 하나, 결정자 ≠ 요청자, 단계 설정은 추가만, 진입 때 단계 수 고정 | 흐름 파일 ⑨, 부록 B-8 "첫 범위 빠진 연결" |
+| 모델 회사 단위 제안 범위 | `ml_model_org_stage_events` | 새로(V58) | 추가만, 마지막 행이 지금 범위, 전체 모델 단계는 그대로 | 5부 3장, 부록 B-8 "첫 범위 빠진 연결" |
 | 작업 실행·시도 | `job_runs`, `job_attempts` | 새로 | 회사·작업·기준일·목적·판마다 하나 | 부록 B-7 인증·입력·작업 |
 | 방문자·주문 증명·고객 확인 | `visitor_sessions`, `order_verification_challenges`, `customer_order_claims`(V50), `recovery_confirmation_events` | 새로 | 회사·세션·주문 범위, 만료·일회성·근거 revision. 원문 연락처·코드 비저장 | 2부 7장·2부 4장 |
 | 보낼 일 목록 | `outbox_events` | 그대로 | 아직 안 보낸 것 찾기 색인 있음 [코드 확인] | — |
@@ -2640,6 +2648,21 @@ teams·team_members(용량·응대 상태·마지막 배정), saved_views(검증
 | 실행 | 승인되면 같은 트랜잭션에서 FAKE 실행 1회(키 `compensation:{id}:FAKE`, 결과는 FAKE 채널 결과 표를 따름). 실제 쿠폰·환불은 실행하지 않음. 결과 미상이면 `EXECUTION_UNKNOWN`으로 두고 완료로 표시하지 않음 |
 | 조회 | `GET /api/console/compensation-requests?status=`: MANAGER·OWNER 전체, AGENT 자기 요청. 업무 금액은 이 업무 담당자에게 보임 |
 | 상태 | REQUESTED → APPROVED → EXECUTED / EXECUTION_UNKNOWN, 또는 REJECTED. `row_version` 비교, 모든 변경에 감사 기록 |
+
+#### 첫 범위 빠진 연결 (2026-10-28, 통합 완료 명령 S1, `feature/first-scope-closure`)
+
+정한 이유: 소스가 있는 것과 직원이 사이트에서 업무를 끝내는 것이 달랐음. 단계 이동표·문의 결과의 기준 조정·내가 낸 요청·정책 최소 업무·직원 화면 모델 제안·고객 기본 진입이 비어 있거나 수동 API 호출로 대신했음. 새 엔진을 만들지 않고 기존 원장·판·전환 규칙을 다시 씀.
+
+| 항목 | 구현 |
+|---|---|
+| 단계 이동표 | 기간 시작일·끝날의 활성 결과(정정이 있으면 높은 revision)를 고객별로 맞대 "지난 단계 → 이번 단계" 고객 수만 셈. 그날 발행이 없으면 그 이전 가장 가까운 결과와 실제로 읽은 기준일을 함께 돌려줌. 시작 결과가 없으면 `NO_START_SNAPSHOT`, 두 날짜가 같은 결과면 `SAME_SNAPSHOT`, 한쪽에만 있는 고객은 `NONE`. 기간 최대 366일. 성과 화면 표 |
+| 흐름 기준 조정 | 문의 층: 팀장이 단계별 "문의함" 비율(지금 보내는 단계 중 하나라도 접수 고객 30명 이상)을 보고 의견을 붙여 "1번만 보내기" 또는 "다른 문구 A/B"를 제안. 흐름 효과 층: 마케팅 담당자가 검토를 누르면 대조군 비교가 표본 부족이면 관측 중, 차이가 없거나 발송군 수신 거부 비율이 더 높으면 시스템이 "1번만 보내기"를 제안. 결정은 마케팅 담당자(자기 요청 제외). 승인하면 새 단계 설정 판(새 진입부터 1단계, 측정 끝은 같은 정의) 또는 기존 A/B 시작. 이미 진입한 고객의 2단계와 대조군은 그대로. 근거 지표를 제안에 고정하고 결정은 감사 기록 |
+| 내가 낸 요청 | 지금 회사에서 로그인한 직원이 낸 회복 보상·거래(취소) 승인·개선 제안 승인 요청·흐름 기준 조정을 각 원장 상태 그대로 모음(결정 대기·결정됨). 결정만 한 사람에게는 요청이 아님 |
+| 정책 최소 업무 | 텍스트 원문만 등록(PDF·이미지 후속). 유형별 승인자는 3부 1장 그대로(사업 정책 대표, 상담 운영 정책 팀장, 운영 관리자는 등록만, 자기 작성 결정 금지, 다른 승인자가 없으면 대기). 기존 정책 문서의 유형은 사업 정책으로 둠(대표 승인). 승인하면 앞 승인 판은 새 판 시행 시각에 끝남. 승인·폐기와 같은 트랜잭션에 색인 발행 요청을 남기고, 시행·만료 시각이 지나 유효 집합이 사용 중 판과 달라지면 예약 검사(합성 설정, 30초)가 요청을 만듦. 처리는 기존 판 빌드·직전 판 비교 전환 그대로. 실패하면 사용 중 판 유지, 같은 차이는 5분 뒤 다시 요청. 화면은 "검색됨/색인 늦음"을 정책 없음과 구분하고, 승인함에서 전후 원문·시행 범위를 나란히 봄. 검색 엔진이 없는 설정에서는 요청이 대기로 남고 늦음으로 보임 |
+| 직원 화면 모델 제안 | 합성 설정에서만 운영 관리자가 회사 하나를 사유와 함께 `SUGGEST`로 바꿈. 전체 모델 단계는 `SHADOW` 그대로. 바꿀 때 서버가 Python 묶음의 저장된 합성 평가 요약(시험 1,120건, 정확도 0.567, macro-F1 0.4803, 문턱 0.7 이상 제안 93건·범위 0.083·수용 정확도 0.9462·틀림 5건)을 받아 함께 남김. 그 회사의 새 고객 글은 10초 안에 분류하고, 늦은 예측·확정·STALE 규칙은 기존 그대로. 화면은 기각을 미리 고르지 않고 직접 분류로 안내, 합성 실험 표시와 수치를 함께 보임. 확정 전에는 위험 점수·환불·권한·자동 발송이 바뀌지 않음. 다른 회사는 그림자 그대로 |
+| 고객 기본 진입 | 고객 앱 `/`는 비회원 문의(`NEXT_PUBLIC_VISITOR_ORGANIZATION_ID`). 옛 시험 고객 선택은 `/test-customer`로 옮기고 `ENABLE_TEST_CUSTOMER_SELECTOR=1`일 때만 엶 |
+
+근거: `apps/backend/src/main/java/com/relayops/crm/session/StageTransitionController.java`·`MyRequestsController.java`, `crm/flow/FlowAdjustments.java`, `crm/policy/PolicyWorkflow.java`, `crm/synthetic/PolicyIndexPublisher.java`·`SyntheticSuggestScope.java`·`SuggestDemoScanner.java`, `apps/ai/app/cstype/model.py`, 시험 `StageTransitionApiTest`·`FlowAdjustmentTest`·`FlowAdjustmentApiTest`·`MyRequestsApiTest`·`PolicyWorkflowApiTest`·`LocalPythonIntegrationTest`, `apps/ai/tests/test_cstype_evaluation.py` [코드 확인]
 
 #### 회복 평가 하루 실행 첫 구현 (2026-10-26, 야간 위임 P2 여섯 번째 조각)
 

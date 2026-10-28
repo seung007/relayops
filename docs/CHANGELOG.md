@@ -4,6 +4,17 @@
 
 ## Unreleased
 
+### 첫 범위 빠진 연결: 이동표·문의 결과 기준 조정·내가 낸 요청·정책 최소 업무·직원 화면 모델 제안·고객 기본 진입 (2026-10-28, 브랜치 `feature/first-scope-closure`, base `feature/synthetic-demo-release`)
+
+- 이유: 통합 완료 명령 S1. 소스가 있어도 직원이 화면에서 업무를 끝내지 못하던 곳(연결 전 상자·수동 API 호출)을 닫음. 새 엔진 없이 기존 원장·판·전환 규칙을 다시 씀(설계서 부록 B-8 "첫 범위 빠진 연결").
+- 단계 이동표: `GET /api/console/crm/metrics/stage-transitions?from&to`(대표·운영 관리자·팀장·마케팅·기획). 두 기준일의 활성 결과(정정 revision 반영)를 고객별로 맞댄 합계, 성과 화면 표.
+- 흐름 기준 조정(V56): 팀장이 단계별 문의 비율(접수 30명 이상)을 보고 의견을 붙여 제안, 마케팅 담당자가 대조군 비교로 시스템 제안을 만들고 결정(자기 요청 금지). 승인하면 새 진입부터 1단계 판 또는 기존 A/B 시작. 진행 중 진입·대조군은 그대로. 흐름 화면 카드.
+- 내가 낸 요청: `GET /api/console/crm/my-requests`(직원 6역할, 자기 요청만, 보상·거래 승인·개선 제안·흐름 조정). 승인함 카드.
+- 정책 최소 업무(V57): 텍스트 원문 등록·새 판·유형별 승인자(사업 정책 대표, 상담 운영 정책 팀장, 자기 작성 금지)·폐기, 승인·폐기와 같은 트랜잭션의 색인 발행 요청, 시행·만료 시각 차이 감지와 판 다시 만들기(합성 설정 예약 검사), 실패 시 사용 중 판 유지. 설정 화면 정책 패널(검색됨/색인 늦음 구분), 승인함 전후 원문 비교.
+- 직원 화면 모델 제안(V58, 합성 설정만): 운영 관리자가 사유와 함께 합성 회사 하나를 SUGGEST로 바꿈(전체 단계는 SHADOW 유지). Python `GET /ai/cstype/evaluation`이 묶음의 저장된 합성 평가 요약을 그대로 돌려주고 Java가 함께 기록. 새 고객 글 10초 안 분류, 기각은 미리 고르지 않고 직접 분류 안내, 합성 실험 표시.
+- 고객 기본 진입: 고객 앱 `/`가 비회원 문의. 옛 시험 고객 선택은 `/test-customer`, `ENABLE_TEST_CUSTOMER_SELECTOR=1`일 때만.
+- 검증(로컬, Java 17·Docker): 새 시험 `StageTransitionApiTest` 2·`FlowAdjustmentTest` 1·`FlowAdjustmentApiTest` 3·`MyRequestsApiTest` 1·`PolicyWorkflowApiTest` 3 통과, `LocalPythonIntegrationTest` 4(실제 Python: 승인 정책 색인 발행·검색·만료 제외, 제안 범위 수용 C1·기각·수정·STALE·다른 회사 그림자) 통과. Python `pytest` 115 통과(새 `test_cstype_evaluation.py` 2), 웹 `tsc` 통과, 고객 앱 `next build` 통과. 백엔드 전체 93개 묶음 604건 중 실패 2건은 바뀐 기대값(합성 설정 예약이 1개 → 3개, `/me` 허용 기능에 새 항목)이라 시험 기대값을 고쳐 다시 돌려 통과. `docs:all` 오류 0·경고 50(이전과 같음).
+
 ### 합성 데모 설정에서 ML·정책 검색 실제 실행, 직원 시험 계정 비밀번호 (2026-10-28, 브랜치 `feature/synthetic-demo-release`, base `feature/improvement-closure`)
 
 - 이유: PR #40 후속 전달문 N6. `f0,crm` 배포 구성에서는 정책 검색·유형 그림자 경로가 닫혀 있고, 합성 가드 값(확인·내부 AI 이름)을 넘기는 길이 `compose.prod.yaml`에 없었음. 또 f0 시드 직원 비밀번호가 배포 구성에서 지정되지 않아 저장소에 적힌 시험용 기본값이 그대로 쓰였음.
