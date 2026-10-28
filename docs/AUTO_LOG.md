@@ -239,3 +239,4 @@
 - 2026-10-28T13:55:20.022Z · changed · `/tmp/claude-0/-home-user-relayops/9a00dfb9-f0c2-5771-8a95-42184dc2186b/scratchpad/wt-s1/apps/backend/src/test/java/com/relayops/security/FlowAdjustmentApiTest.java`
 - 2026-10-28T13:56:16.540Z · changed · `/tmp/claude-0/-home-user-relayops/9a00dfb9-f0c2-5771-8a95-42184dc2186b/scratchpad/wt-s1/apps/backend/src/test/java/com/relayops/security/TypeSuggestionApiTest.java`
 - 2026-10-28T13:56:17.453Z · changed · `/tmp/claude-0/-home-user-relayops/9a00dfb9-f0c2-5771-8a95-42184dc2186b/scratchpad/wt-s1/apps/backend/src/test/java/com/relayops/security/LocalPythonIntegrationTest.java`
+- 2026-10-28T14:33:43.854Z · changed · `/tmp/claude-0/-home-user-relayops/9a00dfb9-f0c2-5771-8a95-42184dc2186b/scratchpad/bundle-final/RelayOps_CRM공개데모_인계_2026-10-28.md`
