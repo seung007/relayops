@@ -6,6 +6,7 @@
 
 ### 공개 경로 보강·사용자 PC 실행·시연 DB 인수 (2026-10-29, 브랜치 `deploy/pc-tunnel`, base `deploy/vercel-crm`)
 
+- CI 배포 구성 검사가 6302db7에서 `RELAYOPS_EDGE_SECRET` 누락으로 실패하던 것 고침: CI env 파일에만 비밀이 아닌 시험 전용 값을 넣고, 합성(PC·터널) 구성의 필수값 검사(`:?`)는 그대로 둠. 값이 빠지면 합성 구성이 실패해야 한다는 역방향 검사를 더함(`set -e`에서 무시되는 `!` 대신 `if … exit 1`). 로컬에서 수정 전 실패 재현, 수정 뒤 단계 전체 통과, 필수값 검사를 `:-`로 약하게 바꾼 사본에서 역방향 검사가 실패함을 확인.
 - 공개 데모의 지금 선택을 Vercel 화면 + 사용자 PC + Cloudflare Quick Tunnel로 정함(설계서 6부 3장, 배포 문서 16·17장, README). VM은 나중에 고를 수 있는 길.
 - 두 화면의 `/backend/…` 전달을 rewrites에서 `proxy.ts`로 옮김: 서버 전용 입구 비밀값(`RELAYOPS_EDGE_SECRET`)을 붙이고 브라우저가 보낸 같은 머리글은 덮어씀. Vercel에서만 방문자 주소를 형식 검사 뒤 넘김. Vercel 빌드 검사는 빌드 단계에서만 돌게 함(`next start`에서 멈추던 문제).
 - 제한 입구(PC `:18890`, VM `API_SITE_ADDRESS`): 비밀값이 맞을 때만 `/api/console`·`/api/customer`를 넘기고 나머지는 404. 방문자 주소로 `X-Forwarded-For`를 다시 씀.
