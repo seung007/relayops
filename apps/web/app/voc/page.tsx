@@ -27,6 +27,7 @@ export default function VocPage() {
   return (
     <div className="page">
       <PageHead crumb="고객 의견" title="고객이 남긴 말" desc="상담·후기·취소·반품 사유에서 나온 의견을 고객 단위로 모아요. 심각한 의견은 직원이 확인해야 관계 위험에 반영돼요." />
+      {(can("VOC_COLLECT") || can("VOC_EXTRACT")) && <VocRunCard onDone={list.reload} />}
       <section className="card rise">
         <div className="chip-row">
           <label className="field">감정<select value={polarity} onChange={(e) => setPolarity(e.target.value)}>
@@ -43,6 +44,36 @@ export default function VocPage() {
           )}
       </section>
     </div>
+  );
+}
+
+/**
+ * 종료된 상담 → 고객 의견: 팀장이 아직 모으지 않은 종료 상담의 고객 글을 원천으로 모으고(수집), 분석 기록이 없는 원천을 분석한다(분석).
+ * 분석기는 서버 설정이 정한다(합성 설정은 로컬 규칙 기준선, 유료 모델 호출 없음). 분석이 실패한 원천은 기록에 남고 의견은 만들지 않는다.
+ */
+function VocRunCard({ onDone }: { onDone: () => Promise<void> }) {
+  const { can } = useSession();
+  const [message, setMessage] = useState<string | null>(null);
+  const action = useAction();
+  return (
+    <section className="card rise">
+      <h2 style={{ marginTop: 0 }}>종료된 상담에서 의견 모으기</h2>
+      <p className="note muted" style={{ marginTop: 0 }}>상담을 종료한 뒤 모으기 → 분석 순서로 눌러요. 분석은 한 번에 최대 10건이에요.</p>
+      <div className="chip-row">
+        {can("VOC_COLLECT") && <button className="btn small" disabled={action.busy} onClick={() => void action.run(async () => {
+          const r = await crm.collectVoc();
+          setMessage(`종료 상담 ${r.created}건을 새로 모았어요${r.skippedDuplicates ? ` (이미 모은 ${r.skippedDuplicates}건 제외)` : ""}.`);
+        })}>종료 상담 모으기</button>}
+        {can("VOC_EXTRACT") && <button className="btn small primary" disabled={action.busy} onClick={() => void action.run(async () => {
+          const r = await crm.extractVoc(10);
+          const total = r.succeeded + r.partial + r.failed;
+          setMessage(total === 0 ? "분석할 새 원천이 없어요. 먼저 종료 상담을 모아요." : `분석 ${total}건: 성공 ${r.succeeded} · 일부 제외 ${r.partial} · 실패 ${r.failed}`);
+          await onDone();
+        })}>의견 분석(최대 10건)</button>}
+      </div>
+      {message && <p className="note" role="status">{message}</p>}
+      <InlineProblem error={action.error} />
+    </section>
   );
 }
 

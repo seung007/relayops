@@ -2597,6 +2597,7 @@ teams·team_members(용량·응대 상태·마지막 배정), saved_views(검증
 | `GET .../crm/products` | OWNER·ADMIN·MARKETER | 상품과 현재 주기 판(주기 정하기의 상품 고르기) |
 | `GET .../crm/issues/{id}/proposals`·`/crm/improvement-actions` | OWNER·MANAGER·PLANNER | 기존 제안·과제 목록 |
 | `GET .../crm/voc/observations` · `POST .../{id}/corrections` | 읽기 MANAGER·PLANNER, 고치기 MANAGER | 기존 고객 의견 목록(가린 인용)·분류 고치기 |
+| `POST .../crm/voc/collections` `{limit}` · `POST .../crm/voc/extractions` `{limit}` (2026-10-29 보완) | MANAGER(허용 기능 `VOC_COLLECT`·`VOC_EXTRACT`) | 기존 `VocService.collect`(아직 모으지 않은 종료 상담의 고객 글 → 원천, 최대 500건)·`extractBatch`(분석 기록 없는 원천, 최대 10건) 그대로. 세션 화면에 이 두 단계가 없어 상담이 고객 의견으로 넘어가지 못하던 것을 이음. 옛 머리글 주소(`/api/console/voc/*`)는 닫힌 채 둠. 운영 관리자는 개선 업무처럼 별도 매핑 검토라 닫음. 분석기: 순수 f0은 AI 호출 차단 그대로(분석은 실패로 기록), 합성 설정은 시작 검사를 통과한 로컬 Python의 의견 분석을 부르고 응답 분석기가 `local-baseline`·`world-gold`가 아니면 저장하지 않음(`SyntheticVocAnalyzer`, 유료 모델 호출 없음) |
 | `GET .../crm/kpis` | OWNER·ADMIN·MANAGER | 기존 운영 안전 지표(고객 가치 지표 없음) |
 | 타임라인 투영 | 기존 타임라인 권한 | 회복 진입·근거 판 추가·사람 작업 생성·종료·보상 요청·결정·고객 확인·37일 창 종료(대표 결과)를 기존 원천에서 읽어 넣음. 보상 금액은 OWNER·ADMIN·MANAGER·AGENT(근거 고객)만, 마케팅 담당자는 빼고 줌. 커서·종류 거르기는 기존과 같음 |
 | 위험 근거 원천 참조 | 관계 위험 상세를 보는 역할(OWNER·ADMIN·MANAGER·AGENT) | 위험 조회 근거 칸에 `sourceRef`를 더함(근거 취소 화면이 씀). 마케팅 담당자는 근거 칸 자체가 없음 |

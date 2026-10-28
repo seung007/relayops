@@ -4,6 +4,13 @@
 
 ## Unreleased
 
+### 직원 세션에서 상담 → 고객 의견 연결 (2026-10-29, 브랜치 `fix/voc-session-pipeline`, base `deploy/pc-tunnel`)
+
+- 영상 담당 확인: 직원 로그인 환경에서 종료 상담을 고객 의견으로 모으고 분석하는 단계가 옛 머리글 화면·주소에만 있어 상담 → 의견 → 반복 문제 → 개선 → 결과 보고가 끊김.
+- 세션 주소 `POST /api/console/crm/voc/collections`·`/extractions`(팀장)와 고객 의견 화면의 "종료 상담 모으기·의견 분석" 단계를 더함. 기존 서비스 규칙 그대로, 옛 머리글 주소는 닫힌 채.
+- 합성 설정에서만 로컬 Python 의견 분석을 부름(`SyntheticVocAnalyzer`, 응답 분석기가 로컬 규칙 기준선·세계 정답 분석기가 아니면 저장 안 함). 순수 f0의 AI 호출 차단은 그대로.
+- 시험: `VocSessionPipelineTest`(합성 자료 준비와 직원 업무를 나눠, 팀장 답장·종료 → 모으기 → 실제 로컬 Python 분석 → 탐지·확정 → 기획 작성·요청 → 대표 승인 → 과제·결과·보고서·계보). 기존 개선·세션·인증 시험 17개 통과.
+
 ### 공개 경로 보강·사용자 PC 실행·시연 DB 인수 (2026-10-29, 브랜치 `deploy/pc-tunnel`, base `deploy/vercel-crm`)
 
 - 공개 데모의 지금 선택을 Vercel 화면 + 사용자 PC + Cloudflare Quick Tunnel로 정함(설계서 6부 3장, 배포 문서 16·17장, README). VM은 나중에 고를 수 있는 길.

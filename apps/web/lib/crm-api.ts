@@ -286,6 +286,8 @@ export const crm = {
   actionStatus: (actionId: number, status: string, reason: string) => call<unknown>("POST", `/crm/improvement-actions/${actionId}/status`, { status, reason }),
   observations: (params: Record<string, string> = {}) =>
     call<VocObservationPage>("GET", `/crm/voc/observations${Object.keys(params).length ? `?${new URLSearchParams(params)}` : ""}`),
+  collectVoc: (limit = 200) => call<{ created: number; skippedDuplicates: number }>("POST", "/crm/voc/collections", { limit }),
+  extractVoc: (limit = 10) => call<{ succeeded: number; partial: number; failed: number }>("POST", "/crm/voc/extractions", { limit }),
   correctObservation: (id: number, body: { type: "RELABEL" | "DISMISS" | "REGRADE"; reason: string; severity?: string; subjectType?: string; attribute?: string; polarity?: string }) =>
     call<VocObservation>("POST", `/crm/voc/observations/${id}/corrections`, body),
   kpis: () => call<{ computedAt: string; metrics: Array<{ id: string; name: string; value: number | null; unit: string; sampleCount: number }> }>("GET", "/crm/kpis"),
