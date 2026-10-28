@@ -23,6 +23,12 @@
 - 합성 설정에서만 로컬 Python 의견 분석을 부름(`SyntheticVocAnalyzer`, 응답 분석기가 로컬 규칙 기준선·세계 정답 분석기가 아니면 저장 안 함). 순수 f0의 AI 호출 차단은 그대로.
 - 시험: `VocSessionPipelineTest`(합성 자료 준비와 직원 업무를 나눠, 팀장 답장·종료 → 모으기 → 실제 로컬 Python 분석 → 탐지·확정 → 기획 작성·요청 → 대표 승인 → 과제·결과·보고서·계보). 기존 개선·세션·인증 시험 17개 통과.
 
+### 개선 제안 승인 계약 맞춤 (2026-10-29, 브랜치 `fix/improvement-approval-contract`, base `deploy/pc-tunnel`)
+
+- 고침: 승인 요청을 다시 보내면 `approval_requested_by`가 덮어써져, 처음 요청한 기획 담당자가 다른 사람의 재요청 뒤 자기 요청을 승인할 수 있었음(자기 승인 금지 우회). 요청은 제안마다 한 번만 받고 두 번째부터 409 `APPROVAL_ALREADY_REQUESTED`(설계서 7부 개선 연결 매핑 행).
+- 승인함 화면 안내 문구를 승인 유형별 계약에 맞춤: 보상은 요청한 사람, 회사 정책은 작성한 사람, 개선 제안은 승인을 요청한 사람이 직접 승인 못 함.
+- 시험 `ImprovementApprovalContractTest` 3건 통과: 요청자 본인 승인·기각 403 `SELF_APPROVAL_FORBIDDEN`, 설정이 켜진 다른 기획 담당자 승인 200, 재요청 409와 요청자 유지·대표 승인 200, 작성자이지만 요청하지 않은 팀장 승인 200, 요청 없는 팀장 직접 결정 200(허용 전이, 요청자 칸 비어 있음), 팀장·대표 승인 요청 403, 설정 꺼진 기획·상담·마케팅 결정 403. 수정 전 코드에서는 재요청이 200이라 실패함을 확인. 기존 `ImprovementClosureApiTest` 3·`ImprovementLineageApiTest` 1·`MyRequestsApiTest` 1 통과.
+
 ### 공개 경로 보강·사용자 PC 실행·시연 DB 인수 (2026-10-29, 브랜치 `deploy/pc-tunnel`, base `deploy/vercel-crm`)
 
 - CI 배포 구성 검사가 6302db7에서 `RELAYOPS_EDGE_SECRET` 누락으로 실패하던 것 고침: CI env 파일에만 비밀이 아닌 시험 전용 값을 넣고, 합성(PC·터널) 구성의 필수값 검사(`:?`)는 그대로 둠. 값이 빠지면 합성 구성이 실패해야 한다는 역방향 검사를 더함(`set -e`에서 무시되는 `!` 대신 `if … exit 1`). 로컬에서 수정 전 실패 재현, 수정 뒤 단계 전체 통과, 필수값 검사를 `:-`로 약하게 바꾼 사본에서 역방향 검사가 실패함을 확인.

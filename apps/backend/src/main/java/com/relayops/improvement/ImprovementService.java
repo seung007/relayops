@@ -199,10 +199,14 @@ public class ImprovementService {
         // 10.4: 승인 요청은 CS/CX 관리자·기획자(결정하는 팀장은 요청하지 않음)
         if (!(actor.role() == Actor.Role.CX_MANAGER || actor.role() == Actor.Role.PLANNER)) deny("승인 요청은 CS/CX 관리자·기획자가 합니다.");
         return tx.execute(s -> {
+            cdp.lockOrganization(org);
             Map<String, Object> p = proposalRow(org, proposalId);
             if (!"DRAFT".equals(p.get("status"))) conflict("PROPOSAL_NOT_DRAFT", "결정된 제안입니다.");
-            db.update("UPDATE improvement_proposals SET approval_requested_by=?, approval_requested_at=CURRENT_TIMESTAMP WHERE organization_id=? AND id=?",
-                    actorId, org, proposalId);
+            // 요청자 기록은 한 번만 남긴다. 덮어쓰면 처음 요청한 사람이 다른 사람의 재요청 뒤 자기 요청을 승인할 수 있다(자기 승인 금지 우회)
+            if (p.get("approval_requested_by") != null) conflict("APPROVAL_ALREADY_REQUESTED", "이미 승인 요청된 제안입니다.");
+            db.update("""
+                    UPDATE improvement_proposals SET approval_requested_by=?, approval_requested_at=CURRENT_TIMESTAMP
+                    WHERE organization_id=? AND id=? AND approval_requested_by IS NULL""", actorId, org, proposalId);
             return proposalView(org, proposalId);
         });
     }

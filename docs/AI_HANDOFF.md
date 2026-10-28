@@ -84,6 +84,7 @@
 2026-10-26 이전 구현·시험 일지는 옛 인수인계와 함께 `docs/archive/옛기준/AI_HANDOFF_2026-10-26까지.md`로 옮겼다(판단 근거 아님). 새 구현 기록은 이 절에 날짜별로 남긴다.
 
 - 2026-10-29 K03 얼림 시험 결함 2개(`feature/k8s-runtime`): 넘긴 작업 잡기를 `FOR NO KEY UPDATE`로, 작업자 DB 세션 쉬는 트랜잭션 120초 제한. CI kind 점검의 kind 네트워크 고정 대역.
+- 2026-10-29 개선 제안 승인 계약(`fix/improvement-approval-contract`, base `deploy/pc-tunnel`): 승인 요청 재요청이 요청자를 덮어써 자기 승인 금지를 피하던 결함을 409로 막고, 승인함 문구를 유형별 계약에 맞춤. 시험 3건 통과.
 - 2026-10-29 CI 배포 구성 검사(`deploy/pc-tunnel`): CI env에 시험 전용 `RELAYOPS_EDGE_SECRET`을 넣고, 합성 구성의 필수값 검사는 유지하며 빠지면 실패하는 역방향 검사를 더함.
 - 2026-10-28 통합 완료 명령 S1(`feature/first-scope-closure`, base `feature/synthetic-demo-release`): V56 흐름 기준 조정·V57 정책 업무·V58 모델 회사 단위 제안 범위, 이동표·내가 낸 요청 주소, 성과·흐름·승인함·설정 화면 카드, 고객 앱 `/` 비회원 문의. 새 시험 13건·Python 115 통과. 설계서 3부 5·6장 표와 부록 B-8 "첫 범위 빠진 연결".
 - 2026-10-28 통합 완료 명령 S3 일부(`perf/list-and-restore`, base S2): V59 큐별 수 빠른 길, 10만 자료 DB 시간 400ms → 120ms대. HTTP 부하 다시 재기·장애·전체 복원·프로세스 강제 종료 시험은 디스크 확보 뒤.
