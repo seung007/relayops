@@ -11,7 +11,7 @@
 - 인수인계: `POST /api/console/crm/conversations/{id}/handoff`(MANAGER)가 내부 메모·구조화 기록·담당 변경을 한 트랜잭션으로. 받는 사람은 배정 가능한 담당자 또는 팀장 대기열. 보호 대상 직원에게는 인수인계·일반 배정 모두 409.
 - 고정 업무 보기: `GET /api/console/crm/work-views/{REFUND|APPROVAL|CAUTION}` 기본 50·최대 100, 보기 이름이 든 키셋 커서(다른 보기 커서 400), 담당자는 자기 담당만. 환불 보기 유형 묶음(C1~C5·D3)은 사용자 확인 필요.
 - 화면: 상담 작업대에 업무 보기 3개·주의 표시 재검토 목록·인수인계 양식과 기록, 고객 상세에 주의 표시 칸(등록·재검토·해제·이력).
-- 검증: `CautionFlagApiTest` 3건·`WorkViewApiTest` 3건 통과, web tsc 통과. 합성 DB(별도 컨테이너)·로컬 백엔드·직원 화면으로 Playwright 확인(팀장 보기 3개, 등록 → 주의 고객 보기, 보호 대상 인수인계 409, 팀장 대기열 인수인계·내부 메모·기록, 담당자 개인 범위, 마케터 보기 없음·API 403, 재검토 → 해제, 페이지 오류 0).
+- 검증: `CautionFlagApiTest` 3건·`WorkViewApiTest` 3건 통과, web tsc 통과. 백엔드 전체 86개 클래스 584건 중 2건 실패 → `CustomerStateApiTest`의 대표 허용 기능 목록에 새 `CAUTION_READ`·`WORK_VIEW_READ`를 넣어 고침, `LocalPythonIntegrationTest` 정책 판 빌드 FAILED 1건은 같은 시각 다른 작업 트리 컴파일로 부하가 컸고 단독 재실행 2건 통과(원인 미확인, 부하 의존 의심). 두 클래스 재실행 10건 통과. 합성 DB(별도 컨테이너)·로컬 백엔드·직원 화면으로 Playwright 확인(팀장 보기 3개, 등록 → 주의 고객 보기, 보호 대상 인수인계 409, 팀장 대기열 인수인계·내부 메모·기록, 담당자 개인 범위, 마케터 보기 없음·API 403, 재검토 → 해제, 페이지 오류 0).
 - 발견(이번 범위 밖): F0 시험 회사에는 `organization_settings` 행이 없어, 취소 승인이 있는 상담 상세가 `CancellationService.view`에서 500. 확인용 합성 DB에만 행을 넣었고 코드는 고치지 않음.
 
 ### 야간 위임 P1~P5 (2026-10-26, 브랜치 `crm-overnight`, F0 인수 보강 최종 커밋 3f45d37에서 시작)
