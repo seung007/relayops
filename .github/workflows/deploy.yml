@@ -49,7 +49,7 @@ jobs:
           [[ "$SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "커밋 SHA 40자리(소문자 16진수)만 받습니다." >&2; exit 1; }
       # 문턱 스크립트는 릴리스할 커밋이 아니라 이 릴리스 워크플로를 실행한 판의 것을 쓴다(옛 커밋에 스크립트가 없거나 다를 수 있음)
       - uses: actions/checkout@v7
-      - name: 그 커밋의 CI 워크플로 결과(필수 작업 6개, deploy/release-ci-gate.sh)
+      - name: 그 커밋의 CI 워크플로 결과(필수 작업 7개, deploy/release-ci-gate.sh)
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}

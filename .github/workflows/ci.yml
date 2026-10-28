@@ -140,7 +140,7 @@ jobs:
           # 밖에 여는 포트는 입구(caddy)의 80·443뿐이고, 고객 화면 예전 입구 8081은 기본이 서버 안(127.0.0.1)
           docker compose -f deploy/compose.prod.yaml --env-file /tmp/ci.env config --format json | python3 -c \
             "import json,sys; s=json.load(sys.stdin)['services']; p={n:[(x.get('host_ip',''),str(x['published'])) for x in v.get('ports',[])] for n,v in s.items() if v.get('ports')}; assert list(p)==['caddy'], p; assert sorted(p['caddy'])==[('','443'),('','80'),('127.0.0.1','8081')], p"
-          # 릴리스 문턱: 지정 SHA의 CI 워크플로 마지막 시도에서 필수 작업 6개 성공만 통과(가짜 gh로 10가지 경우)
+          # 릴리스 문턱: 지정 SHA의 CI 워크플로 마지막 시도에서 필수 작업 7개 성공만 통과(가짜 gh로 10가지 경우)
           bash deploy/tests/release-ci-gate-test.sh
           # 관측 구성(R5): digest 고정, 밖에 여는 포트는 Grafana의 127.0.0.1뿐, 앱은 관리 포트만 긁음, 대시보드·알림 규칙 형식
           python3 -c "import yaml" 2>/dev/null || pip install --quiet pyyaml
@@ -157,3 +157,59 @@ jobs:
           ! SHA=$(git rev-parse HEAD) IMAGE_BASE=ghcr.io/example BACKEND=$d AI=$d WEB=$d CUSTOMER=$d PLATFORMS=linux/s390x python3 deploy/release-record.py 2>/dev/null
           # digest가 빠지면 기록을 만들지 않는다
           ! SHA=$(git rev-parse HEAD) IMAGE_BASE=x BACKEND= AI=$d WEB=$d CUSTOMER=$d python3 deploy/release-record.py 2>/dev/null
+
+  kubernetes:
+    name: Kubernetes(kind) 통합 점검
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "22"
+      # 이 작업의 임시 클러스터만 쓴다(사용자 PC 클러스터에 접속하지 않음). kind·kubectl은 고정 판을 SHA-256 확인 뒤 설치
+      - name: 도구 설치(kind v0.27.0, kubectl v1.32.2)
+        run: |
+          bash deploy/k8s/scripts/install-tools.sh "$HOME/.local/bin"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - name: 정적 구성 검사
+        run: bash deploy/k8s/tests/config-test.sh
+      - name: 클러스터(컨트롤 플레인 1 + 워커 2)·정책 컨트롤러·metrics-server
+        run: bash deploy/k8s/scripts/cluster-up.sh
+      - name: 비밀값(이 실행에서만 생성)·빈 DB·이미지
+        run: |
+          set -euo pipefail
+          TAG=k8s-ci-$(git rev-parse --short HEAD)
+          echo "TAG=$TAG" >> "$GITHUB_ENV"
+          bash deploy/k8s/scripts/secrets.sh
+          bash deploy/k8s/scripts/db.sh up
+          bash deploy/k8s/scripts/images.sh "$TAG"
+      - name: 배포(마이그레이션 게이트 → 적용 → rollout·입구 확인)
+        run: bash deploy/k8s/scripts/deploy.sh "$TAG"
+      - name: 합성 시드 대기(작업자가 넣음)
+        run: |
+          for _ in $(seq 1 60); do
+            n=$(docker exec relayops-k8s-postgres psql -U relayops -d relayops -Atc "SELECT count(*) FROM users WHERE email_normalized LIKE '%@f0.relayops.test'" 2>/dev/null || echo 0)
+            [ "$n" -ge 7 ] && exit 0; sleep 3
+          done
+          exit 1
+      - name: NetworkPolicy 실제 호출 검사
+        run: bash deploy/k8s/scripts/verify-network-policy.sh
+      - name: 다중 API 최소 점검(세션·분산·권한·CSRF·Secure 쿠키·로그인 제한·입구)
+        run: |
+          set -euo pipefail
+          export EDGE=$(grep '^RELAYOPS_EDGE_SECRET=' deploy/k8s/.env | cut -d= -f2)
+          export F0_PASSWORD=$(grep '^RELAYOPS_F0_SEED_PASSWORD=' deploy/k8s/.env | cut -d= -f2)
+          node deploy/k8s/tests/smoke.mjs
+      - name: 실패 때 상태 남기기
+        if: failure()
+        run: |
+          kubectl --context kind-relayops get pods -A -o wide || true
+          kubectl --context kind-relayops -n relayops describe pods || true
+          kubectl --context kind-relayops -n relayops logs deploy/api --tail=200 || true
+          kubectl --context kind-relayops -n relayops logs deploy/worker --tail=200 || true

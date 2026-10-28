@@ -93,7 +93,7 @@ services:
     image: ${OBS_REGISTRY:-docker.io/}prom/node-exporter:v1.9.1@sha256:d00a542e409ee618a4edc67da14dd48c5da66726bbd5537ab2af9c1dfc442c8a
     command: [--path.rootfs=/host, --no-collector.wifi, --no-collector.hwmon]
     pid: host
-    volumes: ["/:/host:ro,rslave"]
+    volumes: ["/:/host:ro"]   # rslave는 루트가 공유 마운트가 아닌 Docker(검증 환경)에서 시작을 막아 뺐다
     networks: [obs]
     mem_limit: 64m
 

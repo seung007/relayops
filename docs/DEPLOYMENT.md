@@ -92,7 +92,7 @@ Settings → Environments에 `production` 환경을 만들고 필요하면 승�
 |---|---|
 | 릴리스(Actions) | Actions → Release → Run workflow → 커밋 SHA 40자리, deploy 체크 여부. 자동 배포는 없다 |
 | 수동(서버) | 릴리스 산출물 `release.json`을 `~/relayops/releases/<SHA>.json`에 두고 `./deploy.sh releases/<SHA>.json`. 먼저 `read:packages` 권한 토큰으로 `docker login ghcr.io`, 끝나면 `docker logout ghcr.io` |
-| 릴리스 문턱 | 지정 SHA에서 실제로 돈 CI 워크플로(`ci.yml`) 실행 중 가장 최근 것(id가 가장 큰 것, 끝났는지와 상관없이)의 마지막 시도만 본다. 그 실행이 대기·진행 중(재실행 포함)이거나 실패·취소로 끝났으면 거절하고, 예전에 성공한 실행이 있어도 통과시키지 않는다. 끝남·성공이면 그 시도에서 필수 작업 6개(이름은 `ci.yml` 작업 이름과 같아야 함)가 각각 하나씩 끝남·성공이어야 한다. 건너뜀은 성공이 아니고, 릴리스 워크플로 자신의 검사나 다른 SHA의 실행은 근거로 쓰지 않는다(`deploy/release-ci-gate.sh`, 시험 `deploy/tests/release-ci-gate-test.sh`는 CI 배포 구성 검사에서 돈다) |
+| 릴리스 문턱 | 지정 SHA에서 실제로 돈 CI 워크플로(`ci.yml`) 실행 중 가장 최근 것(id가 가장 큰 것, 끝났는지와 상관없이)의 마지막 시도만 본다. 그 실행이 대기·진행 중(재실행 포함)이거나 실패·취소로 끝났으면 거절하고, 예전에 성공한 실행이 있어도 통과시키지 않는다. 끝남·성공이면 그 시도에서 필수 작업 7개(이름은 `ci.yml` 작업 이름과 같아야 함)가 각각 하나씩 끝남·성공이어야 한다. 건너뜀은 성공이 아니고, 릴리스 워크플로 자신의 검사나 다른 SHA의 실행은 근거로 쓰지 않는다(`deploy/release-ci-gate.sh`, 시험 `deploy/tests/release-ci-gate-test.sh`는 CI 배포 구성 검사에서 돈다) |
 
 `deploy.sh` 순서(시험: `deploy/tests/deploy-scenarios.sh`, 격리된 로컬 Docker):
 
@@ -253,7 +253,7 @@ npm run demo:down                         # 끝낼 때(데이터 유지). 처음
 
 1. 고정할 것: 병합 뒤 main의 커밋 SHA 40자리 → Release 실행 산출물 `release.json`의 이미지 digest 4개·모델 판·해시·스키마 판(지금 최신 V53). 배포 구성 판은 그 SHA의 `deploy/`(성공하면 서버 `releases/<SHA>.config/`에 해시와 함께 보관).
 2. 필요한 이름(값은 각 보관소에만): 저장소 비밀값 `SERVER_HOST`·`SERVER_SSH_KEY`·`DEMO_PASSWORD`(·`SERVER_USER`, 예전 이름 `EC2_*`도 받음), 변수 `VISITOR_ORGANIZATION_ID`, 환경 `production`. 서버 `.env`: `RELAYOPS_DB_PASSWORD`·`RELAYOPS_IDENTITY_HASH_KEY`·`RELAYOPS_AI_SERVICE_TOKEN`·`RELAYOPS_AUTH_KEY_HASH_SECRET`·`RELAYOPS_VISITOR_CODE_SECRET`·`BASIC_AUTH_USER`·`BASIC_AUTH_HASH`·`SITE_ADDRESS`·`CUSTOMER_SITE_ADDRESS`·`GHCR_OWNER`·`RELAYOPS_PROFILES`(사람이 적음), 서버 밖 백업을 쓰면 `OFFSITE_S3_*` 다섯 개.
-3. 실행: Actions → Release → SHA 40자리, deploy 체크 → 문턱(필수 CI 작업 6개)·이미지·`release.json` → `production` 승인 → 서버에서 `deploy.sh releases/<SHA>.json`. 서버에서 직접 할 때는 5장 수동 행.
+3. 실행: Actions → Release → SHA 40자리, deploy 체크 → 문턱(필수 CI 작업 7개)·이미지·`release.json` → `production` 승인 → 서버에서 `deploy.sh releases/<SHA>.json`. 서버에서 직접 할 때는 5장 수동 행.
 4. 기존 DB에 V44~V46이 아직 없으면 `deploy.sh`가 쓰기를 멈추고 마이그레이션 전용 실행·대사를 한다. 대사가 틀리면 Java를 멈춘 채 끝나므로 `deploy-history.log`를 보고 5장 대조 쿼리로 원인을 찾는다.
 5. 배포 뒤 확인 순서: `deploy-history.log` 마지막 줄 "배포 성공"과 스키마 판 → `docker compose ps` 앱 6개 healthy(관측을 켰으면 `docker compose -p relayops-obs … ps` 8개는 따로, 14장) → `https://<SITE_ADDRESS>` 기본 인증 → 직원 로그인(직책별 메뉴) → 회사 선택·고객 찾기·고객 기록 → 고객 화면(`https://<CUSTOMER_SITE_ADDRESS>`, 이름이 없으면 서버 안 `:8081`) 방문자 문의 → Python `/health`의 모델 판·해시가 `release.json`과 같음(서버 안에서 `docker compose exec ai python -c …`, 바깥에서는 열리지 않음) → 하루 실행은 사람이 켤 때까지 꺼 둠(설계서 6부 3장 "하루 실행 주체").
 6. 복구: 같은 스키마 실패는 보관 구성이 맞을 때 자동 되돌림. 스키마가 바뀐 실패·불명은 Java를 멈추고 남긴 백업으로 6장 "스키마가 바뀐 배포가 실패했을 때"를 따른다. 복원 리허설 수치(합성 고객 10만 명, 백업 19초·복원 47초, 행 수·핵심 표 해시 차이 0)는 설계서 6부 1장 D8.

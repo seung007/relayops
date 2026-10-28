@@ -9,8 +9,8 @@ cat > "$T/gh" <<'GH'
 case "$2" in *"/actions/workflows/ci.yml/runs"*) cat "$FIX/runs.json" ;; *"/jobs"*) cat "$FIX/jobs-$(echo "$2" | sed 's|.*/runs/\([0-9]*\)/jobs.*|\1|').json" ;; esac
 GH
 chmod +x "$T/gh"
-NAMES='"Java (Spring Boot)" "Python (FastAPI)" "Next.js" "Next.js 고객 화면 앱" "Node 참조 회귀 · 문서 구조" "배포 구성 검사(배포하지 않음)"'
-jobs() { # jobs <결론들...> : 필수 6개 순서대로 결론
+NAMES='"Java (Spring Boot)" "Python (FastAPI)" "Next.js" "Next.js 고객 화면 앱" "Node 참조 회귀 · 문서 구조" "배포 구성 검사(배포하지 않음)" "Kubernetes(kind) 통합 점검"'
+jobs() { # jobs <결론들...> : 필수 7개 순서대로 결론
   local i=0 out="" c; eval "set -- $NAMES"; local names=("$@"); shift $#
   for c in $CONCLUSIONS; do out="$out{\"name\":\"${names[$i]}\",\"status\":\"completed\",\"conclusion\":\"$c\",\"run_attempt\":${ATTEMPT:-1}},"; i=$((i+1)); done
   echo "{\"jobs\":[${out%,}${EXTRA:+,$EXTRA}]}"
@@ -27,29 +27,29 @@ run() {
 }
 FIX="$T/f"; mkdir -p "$FIX"
 echo "{\"workflow_runs\":[$(run 10)]}" > "$FIX/runs.json"
-CONCLUSIONS="success success success success success success" jobs > "$FIX/jobs-10.json"; case_ "필수 6개 성공" 0
-CONCLUSIONS="success success success success success skipped" jobs > "$FIX/jobs-10.json"; case_ "필수 작업 건너뜀은 실패" 1
-CONCLUSIONS="success success success success success" jobs > "$FIX/jobs-10.json"; case_ "필수 작업 하나 없음" 1
-CONCLUSIONS="success success success success success success" EXTRA='{"name":"Next.js","status":"completed","conclusion":"failure","run_attempt":1}' jobs > "$FIX/jobs-10.json"; case_ "같은 이름 작업 둘" 1
+CONCLUSIONS="success success success success success success success" jobs > "$FIX/jobs-10.json"; case_ "필수 7개 성공" 0
+CONCLUSIONS="success success success success success skipped success" jobs > "$FIX/jobs-10.json"; case_ "필수 작업 건너뜀은 실패" 1
+CONCLUSIONS="success success success success success success" jobs > "$FIX/jobs-10.json"; case_ "필수 작업 하나 없음" 1
+CONCLUSIONS="success success success success success success success" EXTRA='{"name":"Next.js","status":"completed","conclusion":"failure","run_attempt":1}' jobs > "$FIX/jobs-10.json"; case_ "같은 이름 작업 둘" 1
 echo "{\"workflow_runs\":[$(run 10 completed $SHA .github/workflows/ci.yml success 2)]}" > "$FIX/runs.json"
-CONCLUSIONS="success success success success success success" ATTEMPT=2 jobs > "$FIX/jobs-10.json"; case_ "재실행 마지막 시도 성공" 0
+CONCLUSIONS="success success success success success success success" ATTEMPT=2 jobs > "$FIX/jobs-10.json"; case_ "재실행 마지막 시도 성공" 0
 echo "{\"workflow_runs\":[$(run 10 in_progress $SHA .github/workflows/ci.yml null 2)]}" > "$FIX/runs.json"; case_ "성공했던 실행을 재실행 중이면 거절" 1
 echo "{\"workflow_runs\":[$(run 10 queued $SHA .github/workflows/ci.yml null 2)]}" > "$FIX/runs.json"; case_ "재실행이 대기 중이면 거절" 1
 echo "{\"workflow_runs\":[$(run 10 completed $SHA .github/workflows/ci.yml failure 2)]}" > "$FIX/runs.json"
-CONCLUSIONS="success failure success success success success" ATTEMPT=2 jobs > "$FIX/jobs-10.json"; case_ "재실행 마지막 시도 실패" 1
-CONCLUSIONS="success success success success success success" jobs > "$FIX/jobs-10.json"
+CONCLUSIONS="success failure success success success success success" ATTEMPT=2 jobs > "$FIX/jobs-10.json"; case_ "재실행 마지막 시도 실패" 1
+CONCLUSIONS="success success success success success success success" jobs > "$FIX/jobs-10.json"
 echo "{\"workflow_runs\":[$(run 10),$(run 11 completed $SHA .github/workflows/ci.yml failure)]}" > "$FIX/runs.json"
-CONCLUSIONS="success failure success success success success" jobs > "$FIX/jobs-11.json"; case_ "더 최근 CI 실행이 실패면 실패" 1
+CONCLUSIONS="success failure success success success success success" jobs > "$FIX/jobs-11.json"; case_ "더 최근 CI 실행이 실패면 실패" 1
 echo "{\"workflow_runs\":[$(run 10),$(run 11 in_progress)]}" > "$FIX/runs.json"; case_ "예전 성공 + 더 최근 실행 진행 중이면 거절" 1
 echo "{\"workflow_runs\":[$(run 10),$(run 11 queued)]}" > "$FIX/runs.json"; case_ "예전 성공 + 더 최근 실행 대기 중이면 거절" 1
 echo "{\"workflow_runs\":[$(run 10),$(run 11 completed $SHA .github/workflows/ci.yml cancelled)]}" > "$FIX/runs.json"; case_ "예전 성공 + 더 최근 실행 취소면 거절" 1
-CONCLUSIONS="success success success success success success" jobs > "$FIX/jobs-11.json"
+CONCLUSIONS="success success success success success success success" jobs > "$FIX/jobs-11.json"
 echo "{\"workflow_runs\":[$(run 10),$(run 11 completed $SHA .github/workflows/ci.yml failure)]}" > "$FIX/runs.json"; case_ "필수 작업은 성공이어도 실행 결론이 실패면 거절" 1
 echo "{\"workflow_runs\":[$(run 11),$(run 10 completed $SHA .github/workflows/ci.yml failure)]}" > "$FIX/runs.json"; case_ "응답 순서와 상관없이 id가 큰 실행이 최근(성공)" 0
 echo "{\"workflow_runs\":[$(run 12 completed $SHA .github/workflows/deploy.yml)]}" > "$FIX/runs.json"
-CONCLUSIONS="success success success success success success" jobs > "$FIX/jobs-12.json"; case_ "릴리스 워크플로 실행만 있으면 실패" 1
+CONCLUSIONS="success success success success success success success" jobs > "$FIX/jobs-12.json"; case_ "릴리스 워크플로 실행만 있으면 실패" 1
 echo "{\"workflow_runs\":[$(run 13 completed 1111111111111111111111111111111111111111)]}" > "$FIX/runs.json"
-CONCLUSIONS="success success success success success success" jobs > "$FIX/jobs-13.json"; case_ "다른 SHA의 실행은 근거가 아님" 1
+CONCLUSIONS="success success success success success success success" jobs > "$FIX/jobs-13.json"; case_ "다른 SHA의 실행은 근거가 아님" 1
 echo "{\"workflow_runs\":[]}" > "$FIX/runs.json"; case_ "CI 실행 없음" 1
 # 문턱의 필수 이름 목록 = ci.yml 작업 이름(작업을 더하거나 이름을 바꾸면 여기서 걸림)
 want=$(python3 -c "import yaml;print('\n'.join(sorted(j['name'] for j in yaml.safe_load(open('$HERE/../../.github/workflows/ci.yml'))['jobs'].values())))")

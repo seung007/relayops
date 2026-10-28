@@ -1670,6 +1670,35 @@ flowchart LR
 | 확인 못 한 것 | 실제 Vercel에서 `proxy.ts` 외부 rewrite가 붙인 요청 머리글·`Set-Cookie`를 그대로 넘기는지, 시간 제한, `x-real-ip` 값, Quick Tunnel 경유 동작 | Next 16 묶음 문서로 `NextResponse.rewrite`의 요청 머리글 지정은 확인 [원문 확인]. Vercel 실제 동작은 [미확인]. 코워크가 배포 뒤 실제 로그인으로 확인 |
 | 시연 자료 | 작은 합성 자료(위 무료 안 그대로). 10만 명 성능 실측 환경과 다름 | 성능 수치는 측정 환경의 값만 씀 |
 
+### Kubernetes 확장 배치 계약 (2026-10-29, 포트폴리오용 분산 실행 검증)
+
+기존 Compose(로컬 재현·시연·성능 기준선)는 그대로 두고, 같은 이미지를 kind 클러스터에 따로 올려 다중 복제·실행 역할 분리·장애·배포·확장을 검증한다. 두 환경은 서로 다른 DB 사본을 쓴다(같은 DB에 예약·발송·상태 계산을 동시에 돌리지 않음). 절차·실측은 배포 문서 18장, 구성 파일은 `deploy/k8s/`.
+
+| 구성 | 위치 | 복제 수 | Service·포트 | 연결 | 영속 저장 |
+|---|---|---|---|---|---|
+| 클러스터 | kind v0.27.0, Kubernetes v1.32.2(노드 이미지 digest 고정), 컨트롤 플레인 1 + 워커 2(zone a·b) | — | API 서버 127.0.0.1만 | — | — |
+| Pod 연결·정책 강제 | kindnet(연결) + kube-router v2.5.0 방화벽 기능(NetworkPolicy, iptables·ipset) | 노드마다 1 | — | 허용·차단을 실제 호출로 확인 | — |
+| 제한 API 입구(Caddy) | 클러스터 안 `gateway` | 2(노드 분산) | NodePort 30890 → PC 127.0.0.1:18892 | 입구 비밀값이 맞는 `/api/console/*`·`/api/customer/*`만, headless Service로 준비된 API Pod에 요청마다 분산 | 없음 |
+| Java API | 클러스터 안 `api`, 역할 `api` | 2(HPA 2~3), 노드마다 최대 차이 1 | `api` 8080, 관리 9464 | DB·Python·Zipkin | 없음(세션은 Spring Session JDBC) |
+| Java 작업자 | 클러스터 안 `worker`, 같은 이미지, 역할 `worker` | 1(경합 시험 때만 2) | 관리 9464만 | DB(실행권 선점)·Python | 없음 |
+| 마이그레이션 | 배포마다 Job 1회(같은 이미지, Flyway만) | — | — | DB | — |
+| Python | 클러스터 안 `ai`, zone b 고정 | 1 | `ai` 8000, 지표 9465 | Java에서만 받음, DB로 나가는 연결 차단 | 정책 색인 PVC(local-path, zone b 노드에 묶임) |
+| PostgreSQL | 클러스터 밖 단일 컨테이너, kind 네트워크 고정 주소, PC 포트 없음 | 1 | 선택자 없는 Service `postgres` | Java(api·worker·마이그레이션)만 정책으로 허용 | 전용 볼륨 `relayops-k8s-pgdata` |
+| 관측 | 클러스터 밖 별도 묶음(기존 이미지·Grafana 알림 규칙 재사용) | 도구마다 1 | Grafana 127.0.0.1만 | Prometheus가 API 서버에서 Pod를 찾아 프록시로 수집(pod·node·role 이름표), Alloy가 API 서버로 Pod 로그 수집, Pod → Zipkin 고정 주소 | 묶음 전용 볼륨 |
+| Metrics Server | 클러스터 안 | 1 | — | HPA의 CPU 지표 | — |
+
+실행 역할(`relayops.runtime.role`, 기본 `all` = 지금 Compose와 같음):
+
+| 일 | all(Compose) | api | worker |
+|---|---|---|---|
+| 직원·고객 API 요청 | 함 | 함 | 받지 않음(정책이 업무 포트 차단) |
+| 긴 작업(하루 실행·과거 날짜 정정) 시작 요청 | 같은 프로세스에서 실행 | 실행권을 잡고 실행자 값을 `queued:`로 넘김(202 RUNNING) | — |
+| 넘겨 둔 긴 작업 실행 | — | 하지 않음 | `SKIP LOCKED`로 하나만 잡아 기존 실행권 울타리로 실행. 만료된 넘김은 잡지 않음(직원의 이어 가기로만 다시 넘어옴) |
+| 하루 예약 실행·발송 스캔(켤 때만)·정책 색인 발행·제안 스캔·기동 보정·합성 시드 | 함 | 만들지 않음 | 함 |
+| Flyway | 기동 때 | 배포 게이트의 Job에서만(앱 기동 때는 이미 맞은 판 확인) | 같음 |
+
+경계와 한계: kind 노드는 같은 PC 안의 컨테이너다(물리 서버 장애·컨트롤 플레인 고가용성 검증 아님). HPA는 Pod 수만 바꾸고 노드·PC 자원은 늘지 않는다. DB는 PC 1대의 단일 인스턴스, Python 색인은 zone b 노드에 묶여 그 노드가 내려가면 Python도 멈춘다(API 재배치와 구분해 기록). 프록시 머리글은 앱의 신뢰 목록으로만 읽고(Kubernetes에서 Spring의 자동 forward-headers 처리를 끔), 신뢰 목록은 Pod 대역이되 Java 업무 포트에는 입구 Pod만 닿게 정책으로 막는다.
+
 ### 관측 (2026-10-28, 무료 배포 최종 보강 R5)
 
 앱 묶음과 따로 올리고 내리는 관측 묶음(Compose 프로젝트 `relayops-obs`, `deploy/compose.observability.yaml`)이다. 앱은 관측 묶음 없이도 그대로 돈다. 그림의 화살표는 구현하고 실제로 돌려 본 것만 그렸다. 원격 쓰기·별도 수집기(OTel Collector)·Tempo·Jaeger·바깥 메일/Slack은 없다.

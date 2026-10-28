@@ -12,6 +12,7 @@ Next.js
 Next.js 고객 화면 앱
 Node 참조 회귀 · 문서 구조
 배포 구성 검사(배포하지 않음)
+Kubernetes(kind) 통합 점검
 NAMES
 )
 runs=$(gh api "repos/$REPO/actions/workflows/ci.yml/runs?head_sha=$SHA&per_page=100")
@@ -30,4 +31,4 @@ while IFS= read -r name; do
   if [ "$n" != 1 ] || [ "$ok" != 1 ]; then echo "필수 작업 미충족: $name (개수 $n, 성공 $ok)" >&2; bad=1; fi
 done <<< "$REQUIRED"
 [ "$bad" = 0 ] || exit 1
-echo "필수 작업 6개 성공"
+echo "필수 작업 7개 성공"

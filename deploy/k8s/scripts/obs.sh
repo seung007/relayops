@@ -16,7 +16,8 @@ case "${1:-}" in
     for _ in $(seq 1 20); do token=$(k -n kube-system get secret relayops-observer-token -o jsonpath='{.data.token}' 2>/dev/null || true); [ -n "$token" ] && break; sleep 1; done
     echo "$token" | base64 -d > "$OBS/.k8s/token"
     k -n kube-system get secret relayops-observer-token -o jsonpath='{.data.ca\.crt}' | base64 -d > "$OBS/.k8s/ca.crt"
-    chmod 644 "$OBS/.k8s/token" "$OBS/.k8s/ca.crt"   # 컨테이너의 비루트 사용자가 읽게(폴더 자체는 저장소 제외)
+    # 관측 컨테이너의 비루트 사용자가 읽게 연다(읽기 전용 관측 계정 토큰, 폴더는 저장소 제외). PC 다른 사용자에게 숨겨야 하면 이 폴더 권한을 따로 좁힌다
+    chmod 755 "$OBS/.k8s"; chmod 644 "$OBS/.k8s/token" "$OBS/.k8s/ca.crt"
     # DB 지표 전용 계정(pg_monitor만)
     printf '%s' "$(env_value OBS_PG_MONITOR_PASSWORD)" | docker exec -i "$DB_CONTAINER" sh -c 'read -r PW; psql -U relayops -d relayops -v ON_ERROR_STOP=1 -q -v pw="$PW" <<SQL
 SELECT format(CASE WHEN EXISTS (SELECT 1 FROM pg_roles WHERE rolname = '"'"'relayops_monitor'"'"') THEN '"'"'ALTER ROLE relayops_monitor LOGIN PASSWORD %L'"'"' ELSE '"'"'CREATE ROLE relayops_monitor LOGIN PASSWORD %L'"'"' END, :'"'"'pw'"'"') \gexec
