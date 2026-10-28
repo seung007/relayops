@@ -2,19 +2,20 @@
 
 // 승인함: 금전 보상과 개선 제안처럼 사람이 결정해야 하는 것만 모은다. 본인 요청은 본인이 승인하지 못하고(서버가 막음), 실행은 FAKE다.
 import { useState } from "react";
-import { crm } from "@/lib/crm-api";
+import Link from "next/link";
+import { crm, type MyRequest } from "@/lib/crm-api";
 import { CompensationList } from "@/lib/crm-ui";
 import { ProposalDecision } from "@/lib/improve";
 import { useSession } from "@/lib/session";
-import { PageHead } from "@/lib/shell";
-import { Empty, Forbidden, Loading, Problem, Unavailable } from "@/lib/states";
+import { formatDateTime, PageHead } from "@/lib/shell";
+import { Empty, Forbidden, Loading, Problem } from "@/lib/states";
 import { useLoad } from "@/lib/use-load";
 
 export default function ApprovalsPage() {
   const { can } = useSession();
   const [status, setStatus] = useState<"REQUESTED" | "ALL">("REQUESTED");
   const proposals = can("PROPOSAL_DECIDE") && can("ISSUE_READ") && can("IMPROVEMENT_READ");
-  if (!can("COMPENSATION_READ") && !proposals) return <div className="page"><PageHead crumb="승인함" title="승인함" /><Forbidden /></div>;
+  if (!can("COMPENSATION_READ") && !proposals && !can("MY_REQUESTS_READ")) return <div className="page"><PageHead crumb="승인함" title="승인함" /><Forbidden /></div>;
   return (
     <div className="page">
       <PageHead crumb="승인함" title="사람이 결정할 일"
@@ -36,10 +37,7 @@ export default function ApprovalsPage() {
           {proposals && <ProposalQueue />}
         </div>
         <aside className="stack">
-          <section className="card rise">
-            <div className="k">내가 낸 요청</div>
-            <div style={{ marginTop: 8 }}><Unavailable title="요청자 기준 목록은 아직 연결 전이에요">보상 요청은 관계 회복 화면의 작업 줄에서, 거래 승인은 상담 작업대에서 볼 수 있어요.</Unavailable></div>
-          </section>
+          {can("MY_REQUESTS_READ") && <MyRequests />}
         </aside>
       </div>
     </div>
@@ -66,6 +64,44 @@ function ProposalQueue() {
               </div>
             ))}
           </div>
+        )}
+    </section>
+  );
+}
+
+const requestTypeLabel: Record<MyRequest["type"], string> = {
+  COMPENSATION: "회복 보상", TRANSACTION_APPROVAL: "거래 승인", IMPROVEMENT_PROPOSAL: "개선 제안", FLOW_ADJUSTMENT: "흐름 기준 조정",
+};
+const requestStatusLabel: Record<string, string> = {
+  REQUESTED: "결정 대기", PENDING: "결정 대기", DRAFT: "결정 대기", PROPOSED: "결정 대기", APPROVED: "승인", REJECTED: "거절",
+  EXECUTED: "실행됨(FAKE)", EXECUTION_UNKNOWN: "실행 결과 확인 필요", EXPIRED: "기한 지남", STALE: "이미 반영돼 닫힘",
+};
+
+function MyRequests() {
+  const [state, setState] = useState<"OPEN" | "DECIDED">("OPEN");
+  const list = useLoad(() => crm.myRequests(state), [state]);
+  return (
+    <section className="card rise">
+      <div className="card-head">
+        <h2>내가 낸 요청</h2>
+        <div className="tabs inline-tabs" role="tablist" aria-label="요청 상태">
+          <button role="tab" aria-selected={state === "OPEN"} onClick={() => setState("OPEN")}>결정 대기</button>
+          <button role="tab" aria-selected={state === "DECIDED"} onClick={() => setState("DECIDED")}>결정됨</button>
+        </div>
+      </div>
+      {list.loading && !list.data ? <Loading lines={2} /> : list.error && !list.data ? <Problem error={list.error} retry={list.reload} /> :
+        !list.data?.items.length ? <Empty title={state === "OPEN" ? "결정을 기다리는 내 요청이 없어요" : "결정된 내 요청이 없어요"} mascot={false} /> : (
+          <ul className="rule-list">
+            {list.data.items.map((r) => (
+              <li key={`${r.type}-${r.id}`}>
+                <span className="pill">{requestTypeLabel[r.type]}</span> <Link href={r.href}>{r.summary}</Link>
+                <div className="note muted" style={{ margin: 0 }}>
+                  {r.requestedAt ? formatDateTime(r.requestedAt) : "—"} 요청 · {requestStatusLabel[r.status] ?? r.status}
+                  {r.decidedAt && <> · {formatDateTime(r.decidedAt)} {r.decider ?? ""}</>}{r.decisionReason && <> · {r.decisionReason}</>}
+                </div>
+              </li>
+            ))}
+          </ul>
         )}
     </section>
   );

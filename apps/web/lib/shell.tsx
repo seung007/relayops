@@ -20,10 +20,10 @@ export const NAV: NavItem[] = [
   { href: "/console", label: "상담", icon: MessagesSquare, any: ["CONVERSATION_READ", "CONVERSATION_TYPE_READ"] },
   { href: "/recovery", label: "관계 회복", icon: HeartHandshake, any: ["TASK_READ", "RECOVERY_RESULTS_READ", "RECOVERY_EVALUATE"] },
   { href: "/flows", label: "메시지 흐름", icon: Repeat2, any: ["FLOW_RESULTS_READ", "FLOW_TOGGLE", "FLOW_EVALUATE", "PRODUCT_CYCLE_WRITE", "FLOW_ADJUSTMENT_READ"] },
-  { href: "/approvals", label: "승인함", icon: CheckSquare, any: ["COMPENSATION_DECIDE", "PROPOSAL_DECIDE", "COMPENSATION_LIMIT_SET"] },
+  { href: "/approvals", label: "승인함", icon: CheckSquare, any: ["COMPENSATION_DECIDE", "PROPOSAL_DECIDE", "COMPENSATION_LIMIT_SET", "MY_REQUESTS_READ"] },
   { href: "/voc", label: "고객 의견", icon: MessageSquareQuote, any: ["VOC_READ"] },
   { href: "/issues", label: "반복 문제", icon: ShieldAlert, any: ["ISSUE_READ"] },
-  { href: "/performance", label: "성과", icon: BarChart3, any: ["FLOW_RESULTS_READ", "RECOVERY_RESULTS_READ", "KPI_READ"] },
+  { href: "/performance", label: "성과", icon: BarChart3, any: ["FLOW_RESULTS_READ", "RECOVERY_RESULTS_READ", "KPI_READ", "STAGE_TRANSITIONS_READ"] },
   { href: "/settings", label: "설정", icon: Settings, any: ["COMPENSATION_LIMIT_SET", "STATE_RUN", "STATE_CORRECTION_RUN"] },
 ];
 

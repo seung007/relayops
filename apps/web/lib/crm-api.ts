@@ -245,6 +245,7 @@ export const crm = {
   experiment: (id: string) => call<Experiment>("GET", `/experiments/${id}`),
   startExperiment: (variantBTemplate: string, reason: string, recruitDays?: number) =>
     call<Experiment>("POST", "/experiments", { variantBTemplate, reason, ...(recruitDays ? { recruitDays } : {}) }),
+  myRequests: (state?: "OPEN" | "DECIDED") => call<{ items: MyRequest[] }>("GET", `/crm/my-requests${state ? `?state=${state}` : ""}`),
   flowAdjustmentReview: () => call<FlowAdjustmentReview>("GET", "/crm/flow-adjustments/review"),
   flowAdjustments: (status?: string) => call<{ items: FlowAdjustment[] }>("GET", `/crm/flow-adjustments${status ? `?status=${status}` : ""}`),
   proposeFlowInquiry: (changeKind: FlowAdjustment["changeKind"], note: string, variantTemplate?: string) =>
@@ -361,6 +362,10 @@ export type FlowResults = {
   flowKey: string; dataKind: "FAKE"; metric: string; groups: Record<"TREATMENT" | "CONTROL", FlowGroup>; comparison: Comparison;
   inquiryRates: Array<{ step: number; acceptedCustomers: number; inquiredCustomers: number; linkedConversations: number; inquiryRate: number | null }>;
   asOfAt: string;
+};
+export type MyRequest = {
+  type: "COMPENSATION" | "TRANSACTION_APPROVAL" | "IMPROVEMENT_PROPOSAL" | "FLOW_ADJUSTMENT"; id: string; status: string; open: boolean;
+  summary: string; href: string; requestedAt: string | null; decidedAt: string | null; decider: string | null; decisionReason: string | null;
 };
 export type FlowAdjustment = {
   id: string; layer: "INQUIRY" | "EFFECT"; changeKind: "REDUCE_TO_ONE_STEP" | "START_COPY_TEST"; variantTemplate: string | null;
