@@ -7,6 +7,7 @@
 ### Kubernetes 확장: API 다중 복제·작업자 분리·배포 게이트·정책·관측 (2026-10-29, 브랜치 `feature/k8s-runtime`, base `deploy/pc-tunnel`)
 
 - K03 얼림 시험에서 찾은 결함 고침(49bb96f): 처리 중인 작업자가 외래 키로 실행 행에 쥔 KEY SHARE 잠금 때문에, 그 작업자가 멈춘 동안 직원이 이어 가기로 넘긴 작업을 다른 작업자가 `FOR UPDATE SKIP LOCKED`로 계속 건너뜀(실행권 5분 동안 아무도 잡지 않음). 잡기를 `FOR NO KEY UPDATE SKIP LOCKED`로 바꿈. `RuntimeRoleHandoffTest`에 재현 시험(수정 전 실패·수정 뒤 통과), 관련 시험 16건 통과.
+- K03 4회차에서 찾은 두 번째 결함 고침: 잡기는 고쳐져 다른 작업자가 넘긴 정정을 잡았지만(22:49), 얼린 작업자가 연 트랜잭션의 행 잠금에 같은 날짜에서 15분 막혀 얼린 작업자가 깨어난 순간(23:04:38)에야 진행함. 실행권 울타리는 쓰기를 막지만 멈춘 프로세스의 DB 잠금은 풀지 못함. 작업자 DB 세션에만 `idle_in_transaction_session_timeout = 120s`(AI 읽기 제한 60초보다 길고 실행권 5분보다 짧음)를 둠(`deploy/k8s/app/worker.yaml`, 구성 검사가 확인). `WorkerIdleTransactionTimeoutTest`: 설정이 있으면 이어 받는 쪽이 진행하고 옛 세션은 커밋 못 함, 설정을 빼면 시간 초과로 실패함을 확인.
 - CI kind 점검이 DB 컨테이너 고정 주소에서 실패하던 것 고침: GitHub 러너의 Docker에서 kind가 만든 네트워크는 IPv4 대역이 자동 할당이라 `--ip`를 거절함. `cluster-up.sh`가 kind 전에 겹치지 않는 고정 대역으로 `kind` 네트워크를 만들고(있으면 그대로), `db.sh`는 실패 원인을 알려 줌. 격리 시험 네트워크로 고정 주소 성공·자동 대역 거절·두 번째 호출 무변경 확인.
 - Java 실행 역할(`relayops.runtime.role` = all·api·worker, 기본 all = Compose 그대로). api는 긴 작업의 실행권을 `queued:`로 넘기고, worker가 `SKIP LOCKED`로 하나만 잡아 기존 실행권 울타리로 실행. 예약·스캔·기동 보정·시드는 api에서 만들지 않음.
 - `deploy/k8s`: kind 3노드, api 2(HPA 2~3, PDB, 노드 분산)·worker 1·Python 1(색인 PVC)·입구 2(Compose와 같은 허용 규칙, 요청마다 Pod 분산)·기본 차단 NetworkPolicy(kube-router로 강제)·클러스터 밖 전용 DB·관측 묶음(기존 이미지·알림 규칙 재사용, Pod별 대상 발견).

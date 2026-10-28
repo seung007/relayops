@@ -24,6 +24,8 @@ spec:
           envFrom: [{configMapRef: {name: relayops-config}}]
           env:
             - {name: RELAYOPS_RUNTIME_ROLE, value: worker}
+            # 멈춘 작업자가 연 트랜잭션의 잠금을 DB가 풀게 함(실행권 5분보다 짧고 AI 읽기 제한 60s보다 김). K03에서 이어 받은 작업자가 15분 막힘
+            - {name: SPRING_DATASOURCE_HIKARI_CONNECTIONINITSQL, value: "SET idle_in_transaction_session_timeout = '120s'"}
             - {name: RELAYOPS_F0_SEED_PASSWORD_SYNC, value: "true"}
             - {name: RELAYOPS_POD_NAME, valueFrom: {fieldRef: {fieldPath: metadata.name}}}
             - {name: RELAYOPS_NODE_NAME, valueFrom: {fieldRef: {fieldPath: spec.nodeName}}}
