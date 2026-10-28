@@ -118,6 +118,8 @@ class TypeDecisionController {
             view.put("rejected", row.get("rejected"));
             view.put("reason", row.get("reason"));
             view.put("modelVersion", row.get("model_version"));
+            // 합성 데모 범위로 켠 회사면 합성 평가 요약(저장값)을 함께 보인다. 운영 품질 달성을 뜻하지 않는다.
+            view.put("evaluation", suggestions.scope().flatMap(s -> s.evaluation(staff.organizationId(), (String) row.get("model_version"))).orElse(null));
             try {
                 view.put("scores", json.readTree((String) row.get("scores")));
             } catch (Exception e) {

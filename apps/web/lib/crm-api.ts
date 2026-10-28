@@ -74,10 +74,19 @@ export type Task = {
   customerId?: string; assigneeUserId?: string | null; note?: string | null;
 };
 
+export type ModelEvaluation = {
+  modelVersion: string; synthetic: boolean; status: string; testSize: number; threshold: number; testAccuracy: number; testMacroF1: number;
+  acceptedAccuracy: number; coverage: number; accepted: number; errorsAfterRejection: number;
+};
+export type SuggestScope = {
+  synthetic: boolean;
+  models: Array<{ modelVersion: string; globalStage: string; organizationStage: string; reason: string | null; changedBy: string | null; changedAt: string | null;
+    evaluation: ModelEvaluation | null }>;
+};
 export type TypeSuggestion = {
   conversationId: string; sourceRevision: number;
   suggestion: { predictionId: string; suggestedType: string; rejected: boolean; reason: string | null; modelVersion: string;
-    scores: Array<{ type: string; score: number }> | null } | null;
+    scores: Array<{ type: string; score: number }> | null; evaluation?: ModelEvaluation | null } | null;
   lastDecision: { type: string; decision: string; predictionId: string | null; sourceRevision: number; decidedBy: string; decidedAt: string } | null;
   types: Array<{ code: string; name: string }>;
 };
@@ -258,6 +267,9 @@ export const crm = {
   retirePolicy: (id: string, reason: string) => call<PolicyDetail>("POST", `/crm/policies/${id}/retire`, { reason }),
   policySearch: (query: string) => call<PolicySearchResult>("POST", "/crm/policy-search", { query }),
   rebuildPolicyIndex: () => call<{ generationId: string; result: string; failureCode: string | null; activeGenerationId: string | null }>("POST", "/crm/policy-index/rebuild"),
+  suggestScope: () => call<SuggestScope>("GET", "/crm/ml/suggest-scope"),
+  setSuggestScope: (modelVersion: string, stage: "SHADOW" | "SUGGEST", reason: string) =>
+    call<SuggestScope>("POST", "/crm/ml/suggest-scope", { modelVersion, stage, reason }),
   myRequests: (state?: "OPEN" | "DECIDED") => call<{ items: MyRequest[] }>("GET", `/crm/my-requests${state ? `?state=${state}` : ""}`),
   flowAdjustmentReview: () => call<FlowAdjustmentReview>("GET", "/crm/flow-adjustments/review"),
   flowAdjustments: (status?: string) => call<{ items: FlowAdjustment[] }>("GET", `/crm/flow-adjustments${status ? `?status=${status}` : ""}`),

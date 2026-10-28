@@ -24,7 +24,7 @@ export const NAV: NavItem[] = [
   { href: "/voc", label: "고객 의견", icon: MessageSquareQuote, any: ["VOC_READ"] },
   { href: "/issues", label: "반복 문제", icon: ShieldAlert, any: ["ISSUE_READ"] },
   { href: "/performance", label: "성과", icon: BarChart3, any: ["FLOW_RESULTS_READ", "RECOVERY_RESULTS_READ", "KPI_READ", "STAGE_TRANSITIONS_READ"] },
-  { href: "/settings", label: "설정", icon: Settings, any: ["COMPENSATION_LIMIT_SET", "STATE_RUN", "STATE_CORRECTION_RUN", "POLICY_READ"] },
+  { href: "/settings", label: "설정", icon: Settings, any: ["COMPENSATION_LIMIT_SET", "STATE_RUN", "STATE_CORRECTION_RUN", "POLICY_READ", "ML_SCOPE_READ"] },
 ];
 
 const BARE = ["/login", "/welcome", "/crm", "/legacy-console"];

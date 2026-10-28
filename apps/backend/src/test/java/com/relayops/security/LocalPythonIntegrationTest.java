@@ -87,6 +87,7 @@ class LocalPythonIntegrationTest {
     @Autowired TypeSuggestions suggestions;
     @Autowired LocalPythonClient client;
     @Autowired com.relayops.crm.policy.PolicyWorkflow workflow;
+    @Autowired com.relayops.crm.synthetic.ShadowClassifications classifications;
     long orgA;
 
     @BeforeEach
@@ -171,6 +172,76 @@ class LocalPythonIntegrationTest {
         assertThat(workflow.enqueueIfChanged(orgA)).isTrue();
         assertThat(workflow.process(orgA, client).outcome().result().name()).isEqualTo("ACTIVATED");
         assertThat(admin.http().get("/api/console/crm/policy-index").json().get("behind").asBoolean()).isFalse();
+    }
+
+    long conversation(long org, String text) {
+        long customer = db.queryForObject("INSERT INTO customers(organization_id, external_key, name) VALUES (?, ?, '합성 고객') RETURNING id",
+                Long.class, org, "suggest-" + System.nanoTime());
+        long conversation = db.queryForObject("""
+                INSERT INTO conversations(organization_id, customer_id, subject, assigned_user_id) VALUES (?, ?, '합성', ?) RETURNING id""",
+                Long.class, org, customer, org == orgA ? userId(db, AGENT) : null);
+        db.update("INSERT INTO messages(organization_id, conversation_id, sender_type, generated_by, body) VALUES (?, ?, 'CUSTOMER', 'HUMAN', ?)", org, conversation, text);
+        return conversation;
+    }
+
+    @Test
+    void theSyntheticSuggestScopeShowsSuggestionsInOneCompanyAndStaffConfirmOrModify() {
+        String model = "cstype-char_tfidf_lr-20261026-3845fdcf";
+        Session admin = as(ADMIN);
+        long before = conversation(orgA, "사이즈가 안 맞아서 반품하고 싶어요");
+        classifications.runOnce(orgA);
+        assertThat(db.queryForObject("SELECT status FROM ml_predictions WHERE conversation_id = ?", String.class, before)).as("켜기 전은 그림자").isEqualTo("SHADOW");
+        assertThat(admin.post("/api/console/crm/ml/suggest-scope", Map.of("modelVersion", model, "stage", "SUGGEST")).status()).as("사유 없음").isEqualTo(400);
+        HttpProbe.Reply enabled = admin.post("/api/console/crm/ml/suggest-scope", Map.of("modelVersion", model, "stage", "SUGGEST", "reason", "합성 데모 시연"));
+        assertThat(enabled.status()).as(enabled.body()).isEqualTo(200);
+        JsonNode evaluation = enabled.json().get("models").get(0).get("evaluation");
+        System.out.println("[E15-SCOPE] " + enabled.body());
+        assertThat(evaluation.get("testAccuracy").asDouble()).isEqualTo(0.567);
+        assertThat(evaluation.get("acceptedAccuracy").asDouble()).isEqualTo(0.9462);
+        assertThat(evaluation.get("coverage").asDouble()).isEqualTo(0.083);
+        assertThat(db.queryForObject("SELECT stage FROM ml_model_versions WHERE model_version = ?", String.class, model)).as("전체 단계는 그대로").isEqualTo("SHADOW");
+        assertThat(as(MANAGER).post("/api/console/crm/ml/suggest-scope", Map.of("modelVersion", model, "stage", "SUGGEST", "reason", "x")).status()).isEqualTo(403);
+
+        long accepted = conversation(orgA, "사이즈가 안 맞아서 반품하고 싶어요");
+        long doubtful = conversation(orgA, "쿠폰이 적용이 안 돼요");
+        long foreign = conversation(Long.parseLong(organizationId(db, F0SyntheticSeed.ORGANIZATION_B)), "사이즈가 안 맞아서 반품하고 싶어요");
+        classifications.runOnce(orgA);
+        classifications.runOnce(Long.parseLong(organizationId(db, F0SyntheticSeed.ORGANIZATION_B)));
+        assertThat(db.queryForObject("SELECT status FROM ml_predictions WHERE conversation_id = ?", String.class, foreign)).as("다른 회사는 그림자 그대로").isEqualTo("SHADOW");
+
+        Session agent = as(AGENT);
+        JsonNode view = agent.http().get("/api/console/conversations/" + accepted + "/type-suggestion").json();
+        System.out.println("[E15-SUGGEST] " + view);
+        assertThat(view.get("suggestion").get("suggestedType").asText()).isEqualTo("C1");
+        assertThat(view.get("suggestion").get("rejected").asBoolean()).isFalse();
+        assertThat(view.get("suggestion").get("evaluation").get("synthetic").asBoolean()).isTrue();
+        HttpProbe.Reply confirmed = agent.post("/api/console/conversations/" + accepted + "/type-decisions", Map.of("type", "C1",
+                "sourceRevision", view.get("sourceRevision").asLong(), "predictionId", view.get("suggestion").get("predictionId").asText()));
+        assertThat(confirmed.status()).as(confirmed.body()).isEqualTo(201);
+        assertThat(confirmed.json().get("decision").asText()).isEqualTo("ACCEPTED");
+
+        JsonNode low = agent.http().get("/api/console/conversations/" + doubtful + "/type-suggestion").json();
+        assertThat(low.get("suggestion").get("rejected").asBoolean()).as("확신이 낮으면 기각으로 보임").isTrue();
+        String other = low.get("suggestion").get("suggestedType").asText().equals("E2") ? "E3" : "E2";
+        HttpProbe.Reply modified = agent.post("/api/console/conversations/" + doubtful + "/type-decisions", Map.of("type", other,
+                "sourceRevision", low.get("sourceRevision").asLong(), "predictionId", low.get("suggestion").get("predictionId").asText(), "reason", "쿠폰 사용 문의"));
+        assertThat(modified.json().get("decision").asText()).isEqualTo("MODIFIED");
+
+        // 고객이 새 글을 쓰면 지난 제안은 보이지 않고, 지난 판으로 확정하면 거절
+        db.update("INSERT INTO messages(organization_id, conversation_id, sender_type, generated_by, body) VALUES (?, ?, 'CUSTOMER', 'HUMAN', '아 그리고 교환도 돼요?')",
+                orgA, accepted);
+        JsonNode moved = agent.http().get("/api/console/conversations/" + accepted + "/type-suggestion").json();
+        assertThat(moved.get("suggestion").isNull()).isTrue();
+        HttpProbe.Reply stale = agent.post("/api/console/conversations/" + accepted + "/type-decisions", Map.of("type", "C1",
+                "sourceRevision", view.get("sourceRevision").asLong(), "predictionId", view.get("suggestion").get("predictionId").asText()));
+        assertThat(stale.status()).isEqualTo(409);
+        assertThat(stale.json().get("code").asText()).isEqualTo("STALE_REVISION");
+        assertThat(agent.http().get("/api/console/conversations/" + foreign + "/type-suggestion").status()).as("다른 회사 상담").isEqualTo(404);
+
+        assertThat(admin.post("/api/console/crm/ml/suggest-scope", Map.of("modelVersion", model, "stage", "SHADOW", "reason", "시연 끝")).status()).isEqualTo(200);
+        long after = conversation(orgA, "사이즈가 안 맞아서 반품하고 싶어요");
+        classifications.runOnce(orgA);
+        assertThat(db.queryForObject("SELECT status FROM ml_predictions WHERE conversation_id = ?", String.class, after)).as("끄면 다시 그림자").isEqualTo("SHADOW");
     }
 
     @Test

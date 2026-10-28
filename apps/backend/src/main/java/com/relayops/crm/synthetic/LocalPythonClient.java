@@ -74,6 +74,11 @@ public class LocalPythonClient implements PolicyIndexGenerations.Builder, TypeSu
         return new Search(hits, reply.path("rejectedCount").asInt());
     }
 
+    /** 사용 중 모델의 저장된 합성 평가 요약(Python이 묶음 파일에서 읽은 그대로). */
+    public JsonNode evaluation() {
+        return client.get().uri("/ai/cstype/evaluation").retrieve().body(JsonNode.class);
+    }
+
     @Override
     public TypeSuggestions.Reply classify(TypeSuggestions.Request request) {
         JsonNode reply = client.post().uri("/ai/classify").contentType(MediaType.APPLICATION_JSON).body(request).retrieve().body(JsonNode.class);

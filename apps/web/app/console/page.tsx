@@ -281,7 +281,8 @@ function TypeCard({ conversationId }: { conversationId: string | null }) {
     await lookup.run(async () => {
       const next = await crm.typeSuggestion(conversationId!);
       setView(next);
-      setChoice(next.suggestion?.suggestedType ?? next.lastDecision?.type ?? "");
+      // 기각된 제안은 미리 고르지 않는다(직접 분류 안내)
+      setChoice(next.suggestion && !next.suggestion.rejected ? next.suggestion.suggestedType : next.lastDecision?.type ?? "");
     });
   }
 
@@ -295,15 +296,21 @@ function TypeCard({ conversationId }: { conversationId: string | null }) {
     await open();
   }
 
-  const changed = Boolean(view?.suggestion && choice && choice !== view.suggestion.suggestedType);
+  const changed = Boolean(view?.suggestion && !view.suggestion.rejected && choice && choice !== view.suggestion.suggestedType);
+  const evaluation = view?.suggestion?.evaluation;
   return (
     <section className="card rise">
       <div className="k">상담 유형 확인</div>
       <p className="note">모델 제안은 참고용이에요. 고른 유형은 처리 경로·권한·자동 발송을 바꾸지 않아요.</p>
       {!view ? <button className="btn small" style={{ marginTop: 8 }} disabled={lookup.busy} onClick={() => void open()}>{lookup.busy ? "불러오는 중" : "유형 보기"}</button> : (
         <div className="stack" style={{ marginTop: 8 }}>
-          <p className="note">{view.suggestion ? `모델 제안: ${name(view.suggestion.suggestedType)}${view.suggestion.rejected ? " (확신이 낮아요. 직접 골라 주세요)" : ""}`
-            : "지금 글에 대한 모델 제안이 없어요."}</p>
+          <p className="note">{view.suggestion ? (view.suggestion.rejected
+            ? `모델이 확신하지 못해 제안하지 않았어요(가장 가까운 후보: ${name(view.suggestion.suggestedType)}). 아래에서 직접 골라 주세요.`
+            : `모델 제안: ${name(view.suggestion.suggestedType)}`) : "지금 글에 대한 모델 제안이 없어요. 직접 골라 주세요."}</p>
+          {evaluation && <p className="note muted">
+            <span className="pill dev">합성 실험 모델</span> 합성 시험 {evaluation.testSize.toLocaleString("ko-KR")}건 중 {evaluation.accepted}건만 제안했고
+            그중 {(evaluation.acceptedAccuracy * 100).toFixed(1)}%가 맞았어요(전체 정확도 {(evaluation.testAccuracy * 100).toFixed(1)}%). 실제 상담 성능이 아니에요.
+          </p>}
           {view.lastDecision && <p className="note muted">마지막 확정: {name(view.lastDecision.type)}</p>}
           {can("CONVERSATION_TYPE_DECIDE") && (
             <div className="inline-panel">

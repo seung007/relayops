@@ -23,7 +23,7 @@ from app.improvement import ProposalDraftRequest, ProposalDraftResponse, build_d
 from app.improvement.providers import DraftProvider
 from app.workflow import AnalysisWorkflow
 from app.cstype.contracts import ClassifyRequest, ClassifyResponse, TypeScore
-from app.cstype.model import Bundle, input_hash, load_bundle, suggest
+from app.cstype.model import Bundle, evaluation_summary, input_hash, load_bundle, suggest
 
 app = FastAPI(title="RelayOps AI", version="0.1.0")
 # 관측(R5): 지표는 별도 내부 포트, 접근 로그는 한 줄 JSON, Java가 보낸 traceparent를 이어 Zipkin에 보고(환경 변수가 있을 때만)
@@ -70,6 +70,15 @@ def classify(request: ClassifyRequest, bundle: Bundle = Depends(cstype_bundle)) 
         reason=result.reason, model_version=result.model_version,
         input_hash=input_hash(request.source_id, request.source_revision, request.input_cutoff, request.texts),
         elapsed_ms=result.elapsed_ms)
+
+
+@app.get("/ai/cstype/evaluation")
+def cstype_evaluation(caller: ServiceCaller = Depends(require_service_caller), bundle: Bundle = Depends(cstype_bundle)) -> dict[str, object]:
+    """사용 중 상담 유형 모델의 저장된 합성 평가 요약. 묶음이 안 실렸으면 404(규칙 판에는 평가 요약이 없음)."""
+    summary = evaluation_summary()
+    if bundle.model is None or summary is None or summary["modelVersion"] != bundle.version:
+        raise HTTPException(status_code=404, detail={"error": {"code": "NO_EVALUATION"}})
+    return summary
 
 
 @app.get("/health")

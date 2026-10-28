@@ -5,6 +5,7 @@ import { FormEvent, useState } from "react";
 import { crm, type CorrectionBatch } from "@/lib/crm-api";
 import { RunCard } from "@/lib/crm-ui";
 import { PolicyPanel } from "@/lib/policies";
+import { SuggestScopeCard } from "@/lib/suggest-scope";
 import { useSession } from "@/lib/session";
 import { PageHead } from "@/lib/shell";
 import { Forbidden, InlineProblem, Loading, Problem, Unavailable } from "@/lib/states";
@@ -15,7 +16,7 @@ const correctionStatus: Record<string, string> = { RUNNING: "진행 중", SUCCEE
 
 export default function SettingsPage() {
   const { can } = useSession();
-  const allowed = ["COMPENSATION_READ", "COMPENSATION_LIMIT_SET", "STATE_RUN", "STATE_CORRECTION_RUN", "POLICY_READ"].some(can);
+  const allowed = ["COMPENSATION_READ", "COMPENSATION_LIMIT_SET", "STATE_RUN", "STATE_CORRECTION_RUN", "POLICY_READ", "ML_SCOPE_READ"].some(can);
   if (!allowed) return <div className="page"><PageHead crumb="설정" title="설정" /><Forbidden /></div>;
   return (
     <div className="page">
@@ -28,6 +29,7 @@ export default function SettingsPage() {
         </div>
         <aside className="stack">
           <RunCard />
+          {can("ML_SCOPE_READ") && <SuggestScopeCard />}
           <section className="card rise">
             <div className="k">단계 기준·채널·직원 관리</div>
             <div style={{ marginTop: 8 }}><Unavailable title="이 설정들은 아직 연결 전이에요" /></div>

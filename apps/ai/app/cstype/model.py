@@ -47,6 +47,27 @@ def load_bundle(models_dir: Path | None = None) -> Bundle:
         return Bundle(RULES_VERSION, [], 1.0, None, f"BUNDLE_UNREADABLE:{type(error).__name__}")
 
 
+def evaluation_summary(models_dir: Path | None = None) -> dict[str, object] | None:
+    """사용 중 묶음의 저장된 평가 요약(합성 데이터 시험 분할, 임계값 선택 뒤 한 번 평가). 다시 계산하거나 조정하지 않는다."""
+    root = models_dir or Path(os.environ.get("RELAYOPS_CSTYPE_MODELS", DEFAULT_MODELS_DIR))
+    try:
+        version = (root / "ACTIVE").read_text(encoding="utf-8").strip()
+        manifest = json.loads((root / version / "manifest.json").read_text(encoding="utf-8"))
+        evaluation = json.loads((root / version / "evaluation.json").read_text(encoding="utf-8"))
+        chosen = evaluation["selection"]["chosen"]
+        test = evaluation["test"]
+        rejection = test["chosenWithRejection"]
+        return {
+            "modelVersion": version, "synthetic": bool(manifest.get("synthetic")), "status": evaluation.get("status"),
+            "testSize": evaluation["data"]["sizes"]["test"], "threshold": rejection["threshold"],
+            "testAccuracy": test["byMethod"][chosen]["accuracy"], "testMacroF1": test["byMethod"][chosen]["macroF1"],
+            "acceptedAccuracy": rejection["acceptedAccuracy"], "coverage": rejection["coverage"], "accepted": rejection["accepted"],
+            "errorsAfterRejection": rejection["errorsAfterRejection"],
+        }
+    except (OSError, KeyError, ValueError):
+        return None
+
+
 def input_hash(source_id: str, source_revision: int, input_cutoff: str, texts: list[str]) -> str:
     payload = json.dumps([source_id, source_revision, input_cutoff, texts], ensure_ascii=False).encode("utf-8")
     return hashlib.sha256(payload).hexdigest()

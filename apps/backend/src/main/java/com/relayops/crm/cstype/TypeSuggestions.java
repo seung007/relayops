@@ -43,6 +43,17 @@ public class TypeSuggestions {
         Reply classify(Request request);
     }
 
+    /**
+     * 회사 단위 제안 범위. 합성 설정에서만 빈이 있고(실제 회사 DB에는 없음), 전체 단계가 SHADOW인 모델을 그 회사에서만 SUGGEST로 본다.
+     * 빈이 없으면 전체 단계 그대로다.
+     */
+    public interface StageScope {
+        Optional<String> stage(long organizationId, String modelVersion);
+
+        /** 화면에 함께 보일 합성 평가 요약(저장값 그대로). */
+        Optional<Map<String, Object>> evaluation(long organizationId, String modelVersion);
+    }
+
     public record Snapshot(long sourceRevision, String inputCutoff, List<String> texts) {}
 
     public enum Result { STORED, STALE, NO_INPUT, NO_ALLOWED_MODEL, CLASSIFIER_FAILED, MISMATCH }
@@ -52,11 +63,17 @@ public class TypeSuggestions {
     private final JdbcTemplate db;
     private final TransactionTemplate transaction;
     private final ObjectMapper json;
+    private final Optional<StageScope> scope;
 
-    TypeSuggestions(JdbcTemplate db, TransactionTemplate transaction, ObjectMapper json) {
+    TypeSuggestions(JdbcTemplate db, TransactionTemplate transaction, ObjectMapper json, org.springframework.beans.factory.ObjectProvider<StageScope> scope) {
         this.db = db;
         this.transaction = transaction;
         this.json = json;
+        this.scope = Optional.ofNullable(scope.getIfAvailable());
+    }
+
+    public Optional<StageScope> scope() {
+        return scope;
     }
 
     public static boolean knownType(String type) {
@@ -87,6 +104,7 @@ public class TypeSuggestions {
         db.query("SELECT model_version, stage FROM ml_model_versions WHERE taxonomy_version = ? AND stage IN ('SHADOW', 'SUGGEST')",
                 rs -> { stages.put(rs.getString(1), rs.getString(2)); }, TAXONOMY);
         if (stages.isEmpty()) return new Outcome(Result.NO_ALLOWED_MODEL, null, null);
+        scope.ifPresent(s -> stages.replaceAll((model, stage) -> s.stage(organizationId, model).orElse(stage)));
 
         Snapshot input = snapshot.get();
         Request request = new Request(UUID.randomUUID().toString(), Long.toString(organizationId), Long.toString(conversationId), input.sourceRevision(),
