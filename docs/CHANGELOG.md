@@ -4,6 +4,11 @@
 
 ## Unreleased
 
+### Codex 검토 수정 R4 (2026-10-28, 브랜치 `feature/portfolio-page`)
+
+- R4: 공개 페이지 빌드 뒤 검사(`apps/portfolio/scripts/check.mjs`)가 `URL.pathname`을 파일 경로로 써서 Windows(`/C:/…`)·한글·공백 경로에서 ENOENT로 실패. `fileURLToPath`로 바꿈.
+- 확인: 한글·공백이 있는 Linux 경로에서 옛 코드 ENOENT(URL 인코딩된 경로), 고친 코드 통과. Windows 경로는 Node `fileURLToPath(…, {windows: true})`로 `C:\Users\…\내 폴더\…\out\` 변환 확인(실제 Windows 실행은 안 함). `npm run build` 통과. CI 6개 작업은 이 앱을 빌드하지 않으므로 CI 통과가 이 앱의 빌드를 증명하지 않음.
+
 ### 공개 포트폴리오 페이지(정적, Vercel용) (2026-10-28, 브랜치 `feature/portfolio-page`, base `perf/list-and-restore`)
 
 - 이유: 목표 변경 후속 지시. 이력서에 넣을 공개 주소용 설명 페이지. CRM 자체를 공개하지 않으며, 로그인·상담·승인 버튼을 만들지 않음.
