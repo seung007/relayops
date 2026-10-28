@@ -3,6 +3,7 @@ package com.relayops.crm.jobs;
 import com.relayops.crm.state.CrmProfile;
 import com.relayops.crm.state.CustomerStateService;
 import com.relayops.observability.CrmMeters;
+import com.relayops.runtime.RuntimeRole;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
@@ -35,15 +36,19 @@ public class DailyCustomerRuns {
     /** 예약 실행의 행위자. 감사 기록에는 SYSTEM으로 남는다. */
     public static final long SYSTEM = 0L;
     static final Duration LEASE = Duration.ofMinutes(5);
+    /** API 역할이 실행권을 작업자에게 넘겨 둘 때 실행자 자리에 붙이는 앞머리. 작업자가 이 행을 잡으면 자기 실행자 값으로 바꾼다. */
+    public static final String QUEUED = "queued:";
     private static final Logger log = LoggerFactory.getLogger(DailyCustomerRuns.class);
 
     private final JdbcTemplate db;
     private final TransactionTemplate transaction;
     private final CustomerStateService states;
     private final Clock clock;
+    private final RuntimeRole role;
 
-    DailyCustomerRuns(JdbcTemplate db, TransactionTemplate transaction, CustomerStateService states, BusinessClock clock) {
+    DailyCustomerRuns(JdbcTemplate db, TransactionTemplate transaction, CustomerStateService states, BusinessClock clock, RuntimeRole role) {
         this.db = db;
+        this.role = role;
         this.clock = clock.clock();
         this.transaction = transaction;
         this.states = states;
@@ -146,6 +151,7 @@ public class DailyCustomerRuns {
         if (started instanceof Run decided) return decided;
         Started run = (Started) started;
         Claim claim = run.claim();
+        if (role.handsOffRuns()) return handOff(organizationId, run);
         try {
             executor.execute(() -> {
                 try {
@@ -159,6 +165,60 @@ public class DailyCustomerRuns {
             return load(organizationId, claim.runId(), claim.attemptNo(), false, "EXECUTOR_BUSY");
         }
         return new Run(claim.runId(), run.basis(), "RUNNING", claim.attemptNo(), claim.processed(), claim.lastCustomerId(), false, false, null);
+    }
+
+    /**
+     * API 역할: 이 요청이 잡은 실행권(시도 행 포함)을 그대로 두고 실행자 값만 "queued:"로 바꿔 커밋한다. 작업자가 실행권이 살아 있는 동안 가져가고,
+     * 아무도 가져가지 않으면 실행권이 만료돼 지금처럼 같은 요청(또는 이어 가기)으로 다시 넘긴다. 응답은 지금과 같은 202 RUNNING.
+     */
+    private Run handOff(long organizationId, Started run) {
+        Claim claim = run.claim();
+        int moved = db.update("""
+                UPDATE job_runs SET lease_owner = ? WHERE organization_id = ? AND id = ? AND status = 'RUNNING' AND lease_owner = ?""",
+                QUEUED + run.owner(), organizationId, claim.runId(), run.owner());
+        log.info("daily_run_queued run={} attempt={} moved={}", claim.runId(), claim.attemptNo(), moved);
+        return new Run(claim.runId(), run.basis(), "RUNNING", claim.attemptNo(), claim.processed(), claim.lastCustomerId(), false, false, null);
+    }
+
+    private record Taken(String jobKey, long organizationId, long actorUserId, Started started) {}
+
+    /**
+     * 작업자 역할: 넘겨 둔 실행 하나를 잡는다. 여러 작업자가 동시에 불러도 SKIP LOCKED와 실행자 값 비교로 하나만 잡고, 실행권이 이미 만료된 행은
+     * 잡지 않는다(직원의 명시 이어 가기로만 다시 넘어옴). 잡으면 실행자 값을 이 작업자의 것으로 바꾸고 실행권을 새로 늘린 뒤 실행할 일을 돌려준다.
+     */
+    public Optional<Runnable> takeQueued(List<Job> jobs) {
+        String owner = UUID.randomUUID().toString();
+        Instant now = clock.instant();
+        Taken taken = transaction.execute(tx -> {
+            List<Map<String, Object>> rows = db.queryForList("""
+                    SELECT id, organization_id, job_key, basis_date, lease_owner, processed_count, (cursor->>'lastCustomerId')::bigint AS last_customer_id
+                    FROM job_runs WHERE purpose = 'SCHEDULED' AND status = 'RUNNING' AND lease_owner LIKE 'queued:%' AND lease_until > ?
+                    ORDER BY id LIMIT 1 FOR UPDATE SKIP LOCKED""", Timestamp.from(now));
+            if (rows.isEmpty()) return null;
+            Map<String, Object> row = rows.get(0);
+            long organizationId = ((Number) row.get("organization_id")).longValue();
+            long runId = ((Number) row.get("id")).longValue();
+            if (db.update("""
+                    UPDATE job_runs SET lease_owner = ?, lease_until = ?, heartbeat_at = now() WHERE organization_id = ? AND id = ? AND lease_owner = ?""",
+                    owner, Timestamp.from(now.plus(LEASE)), organizationId, runId, row.get("lease_owner")) != 1) return null;
+            Map<String, Object> attempt = db.queryForMap("""
+                    SELECT attempt_no, started_by FROM job_attempts WHERE organization_id = ? AND job_run_id = ? ORDER BY attempt_no DESC LIMIT 1""",
+                    organizationId, runId);
+            Long last = row.get("last_customer_id") == null ? null : ((Number) row.get("last_customer_id")).longValue();
+            long actor = attempt.get("started_by") == null ? SYSTEM : ((Number) attempt.get("started_by")).longValue();
+            Claim claim = new Claim(runId, ((Number) attempt.get("attempt_no")).intValue(), owner, last, ((Number) row.get("processed_count")).intValue());
+            return new Taken((String) row.get("job_key"), organizationId, actor, new Started(claim, ((Date) row.get("basis_date")).toLocalDate(), owner));
+        });
+        if (taken == null) return Optional.empty();
+        Claim claim = taken.started().claim();
+        Optional<Job> job = jobs.stream().filter(j -> j.key().equals(taken.jobKey())).findFirst();
+        if (job.isEmpty()) {
+            // 이 이미지가 모르는 작업: 넘겨 받은 실행권으로 실패를 남겨 화면에 드러나게 한다(조용히 붙잡고 있지 않음)
+            finish(taken.organizationId(), claim, owner, claim.lastCustomerId(), claim.processed(), "FAILED", "UNKNOWN_JOB", null);
+            return Optional.empty();
+        }
+        log.info("daily_run_taken run={} attempt={} job={}", claim.runId(), claim.attemptNo(), taken.jobKey());
+        return Optional.of(() -> execute(job.get(), taken.organizationId(), taken.actorUserId(), taken.started()));
     }
 
     private Object start(Job job, long organizationId, long actorUserId) {

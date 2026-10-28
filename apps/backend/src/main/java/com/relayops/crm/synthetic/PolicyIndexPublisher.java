@@ -7,6 +7,8 @@ import org.springframework.context.annotation.Profile;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
+import com.relayops.runtime.OnBackgroundRole;
+import org.springframework.context.annotation.Conditional;
 
 /**
  * 정책 색인 발행 처리(설계서 3부 7장 "회사 정책 색인 새 약속" 1번). 승인·폐기가 남긴 요청과, 시행·만료 시각이 지나 유효 집합이 사용 중 판과 달라진 회사를
@@ -14,6 +16,7 @@ import org.springframework.stereotype.Component;
  */
 @Component
 @Profile(CrmSynthetic.WITH_F0_CRM)
+@Conditional(OnBackgroundRole.class) // API 역할 복제본에서는 만들지 않음(한 곳에서만 돈다)
 class PolicyIndexPublisher {
     private static final Logger log = LoggerFactory.getLogger(PolicyIndexPublisher.class);
     private final PolicyWorkflow policies;

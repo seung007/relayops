@@ -12,6 +12,8 @@ import org.springframework.scheduling.annotation.EnableScheduling;
 import org.springframework.scheduling.annotation.Scheduled;
 
 import java.util.List;
+import com.relayops.runtime.OnBackgroundRole;
+import org.springframework.context.annotation.Conditional;
 
 /**
  * 합성 설정의 하루 실행 예약(부록 B-8 "CRM 합성 통합 검증 설정"). 예약 호출도 손 호출과 같은 job_run(회사·작업·기준일 하나)을 쓰므로
@@ -21,6 +23,7 @@ import java.util.List;
 @Profile(CrmSynthetic.WITH_F0_CRM)
 @EnableScheduling
 @ConditionalOnProperty(name = "relayops.crm.synthetic.scheduler-enabled", havingValue = "true")
+@Conditional(OnBackgroundRole.class) // API 역할 복제본에서는 만들지 않음(한 곳에서만 돈다)
 public class CrmDailyScheduler {
     private static final Logger log = LoggerFactory.getLogger(CrmDailyScheduler.class);
     private final DailyCustomerRuns runs;

@@ -6,6 +6,8 @@ import org.springframework.context.annotation.Profile;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
+import com.relayops.runtime.OnBackgroundRole;
+import org.springframework.context.annotation.Conditional;
 
 /**
  * 합성 데모에서 제안 범위를 켠 회사의 새 고객 글을 곧바로 분류한다(하루 한 번 그림자 실행을 기다리지 않음). 예측 기록·늦은 예측 STALE 규칙은
@@ -13,6 +15,7 @@ import org.springframework.stereotype.Component;
  */
 @Component
 @Profile(CrmSynthetic.WITH_F0_CRM)
+@Conditional(OnBackgroundRole.class) // API 역할 복제본에서는 만들지 않음(한 곳에서만 돈다)
 class SuggestDemoScanner {
     private static final Logger log = LoggerFactory.getLogger(SuggestDemoScanner.class);
     private final JdbcTemplate db;

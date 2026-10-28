@@ -10,6 +10,8 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.util.List;
+import com.relayops.runtime.OnBackgroundRole;
+import org.springframework.context.annotation.Conditional;
 
 /**
  * F0 검증용 합성 시드. f0 설정에서만 넣는다(F0 준비 문서 6절 4번). 회사 2개와 직원 6종 역할, 두 회사에 소속된 직원 1명(회사 전환 시험용).
@@ -18,6 +20,7 @@ import java.util.List;
  */
 @Component
 @Profile(F0Profile.NAME)
+@Conditional(OnBackgroundRole.class) // API 역할 복제본에서는 만들지 않음(한 곳에서만 돈다)
 public class F0SyntheticSeed implements ApplicationRunner {
     public static final String ORGANIZATION_A = "F0 시험 회사 A";
     public static final String ORGANIZATION_B = "F0 시험 회사 B";

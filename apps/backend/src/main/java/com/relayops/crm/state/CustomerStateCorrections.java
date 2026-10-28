@@ -1,6 +1,8 @@
 package com.relayops.crm.state;
 
+import com.relayops.crm.jobs.DailyCustomerRuns;
 import com.relayops.crm.lifecycle.LifecycleModel;
+import com.relayops.runtime.RuntimeRole;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.context.annotation.Profile;
@@ -57,8 +59,11 @@ public class CustomerStateCorrections {
         }
     }
 
-    CustomerStateCorrections(JdbcTemplate db, TransactionTemplate transaction, CustomerStateService states) {
+    private final RuntimeRole role;
+
+    CustomerStateCorrections(JdbcTemplate db, TransactionTemplate transaction, CustomerStateService states, RuntimeRole role) {
         this.db = db;
+        this.role = role;
         this.transaction = transaction;
         this.separate = new TransactionTemplate(java.util.Objects.requireNonNull(transaction.getTransactionManager()));
         this.separate.setPropagationBehavior(org.springframework.transaction.TransactionDefinition.PROPAGATION_REQUIRES_NEW);
@@ -89,6 +94,13 @@ public class CustomerStateCorrections {
     }
 
     private Batch submit(long organizationId, Claimed claimed, long actorUserId, Executor executor) {
+        if (role.handsOffRuns()) {
+            // API 역할: 실행권을 그대로 두고 실행자 값만 "queued:"로 바꿔 작업자에게 넘긴다(하루 실행과 같은 규칙, DailyCustomerRuns.handOff)
+            db.update("UPDATE crm_state_corrections SET lease_owner = ? WHERE organization_id = ? AND id = ? AND status = 'RUNNING' AND lease_owner = ?",
+                    DailyCustomerRuns.QUEUED + claimed.owner(), organizationId, claimed.id(), claimed.owner());
+            log.info("state_correction_queued correction={}", claimed.id());
+            return load(organizationId, claimed.id()).orElseThrow();
+        }
         try {
             executor.execute(() -> {
                 try {
@@ -106,6 +118,29 @@ public class CustomerStateCorrections {
                     Refusal.EXECUTOR_BUSY, true);
         }
         return load(organizationId, claimed.id()).orElseThrow();
+    }
+
+    /**
+     * 작업자 역할: 넘겨 둔 정정 묶음 하나를 잡는다(SKIP LOCKED + 실행자 값 비교, 실행권이 살아 있는 묶음만). 실행자는 묶음을 요청한 직원으로 남긴다.
+     */
+    public Optional<Runnable> takeQueued() {
+        String owner = UUID.randomUUID().toString();
+        long[] taken = transaction.execute(tx -> {
+            List<Map<String, Object>> rows = db.queryForList("""
+                    SELECT id, organization_id, requested_by, lease_owner FROM crm_state_corrections
+                    WHERE status = 'RUNNING' AND lease_owner LIKE 'queued:%' AND lease_until > now() ORDER BY id LIMIT 1 FOR UPDATE SKIP LOCKED""");
+            if (rows.isEmpty()) return null;
+            Map<String, Object> row = rows.get(0);
+            long organizationId = ((Number) row.get("organization_id")).longValue();
+            long id = ((Number) row.get("id")).longValue();
+            if (db.update("""
+                    UPDATE crm_state_corrections SET lease_owner = ?, lease_until = now() + ?::interval WHERE organization_id = ? AND id = ? AND lease_owner = ?""",
+                    owner, LEASE.toSeconds() + " seconds", organizationId, id, row.get("lease_owner")) != 1) return null;
+            return new long[]{organizationId, id, ((Number) row.get("requested_by")).longValue()};
+        });
+        if (taken == null) return Optional.empty();
+        log.info("state_correction_taken correction={}", taken[1]);
+        return Optional.of(() -> run(taken[0], taken[1], taken[2], owner));
     }
 
     private Object open(long organizationId, LocalDate fromDate, String reason, boolean confirmLongRange, long actorUserId) {

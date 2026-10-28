@@ -20,6 +20,8 @@ import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import com.relayops.runtime.OnBackgroundRole;
+import org.springframework.context.annotation.Conditional;
 
 /**
  * 흐름 메시지 발송 스캔(부록 B-9 실행 순서 4·5): 1초마다 회사별로 예약 시각이 된 메시지를 최대 100건 진행하고, 결과 미상은 5분마다 같은 키 조회로 대사한다.
@@ -30,6 +32,7 @@ import java.util.concurrent.Future;
 @Profile(CrmProfile.WITH_F0)
 @EnableScheduling
 @ConditionalOnProperty(name = "relayops.crm.flow-dispatch.scan-enabled", havingValue = "true")
+@Conditional(OnBackgroundRole.class) // API 역할 복제본에서는 만들지 않음(한 곳에서만 돈다)
 class FlowDispatchScanner {
     private static final Logger log = LoggerFactory.getLogger(FlowDispatchScanner.class);
     static final Duration RECONCILE_EVERY = Duration.ofMinutes(5);
