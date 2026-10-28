@@ -245,6 +245,13 @@ export const crm = {
   experiment: (id: string) => call<Experiment>("GET", `/experiments/${id}`),
   startExperiment: (variantBTemplate: string, reason: string, recruitDays?: number) =>
     call<Experiment>("POST", "/experiments", { variantBTemplate, reason, ...(recruitDays ? { recruitDays } : {}) }),
+  flowAdjustmentReview: () => call<FlowAdjustmentReview>("GET", "/crm/flow-adjustments/review"),
+  flowAdjustments: (status?: string) => call<{ items: FlowAdjustment[] }>("GET", `/crm/flow-adjustments${status ? `?status=${status}` : ""}`),
+  proposeFlowInquiry: (changeKind: FlowAdjustment["changeKind"], note: string, variantTemplate?: string) =>
+    call<{ status: string; adjustmentId: string | null }>("POST", "/crm/flow-adjustments/inquiry", { changeKind, note, ...(variantTemplate ? { variantTemplate } : {}) }),
+  reviewFlowEffect: () => call<{ status: string; adjustmentId: string | null }>("POST", "/crm/flow-adjustments/effect-review"),
+  decideFlowAdjustment: (id: string, decision: "APPROVE" | "REJECT", reason: string) =>
+    call<FlowAdjustment>("POST", `/crm/flow-adjustments/${id}/decision`, { decision, reason }),
   products: () => call<{ items: Product[] }>("GET", "/crm/products"),
   issueProposals: (issueId: number) => call<{ items: ProposalView[] }>("GET", `/crm/issues/${issueId}/proposals`),
   improvementActions: (includeDone = false) => call<{ items: ActionView[] }>("GET", `/crm/improvement-actions?includeDone=${includeDone}`),
@@ -269,6 +276,11 @@ export const crm = {
   // 반복 문제 탐지(기존 탐지 규칙). preview면 저장하지 않음
   detectIssues: (asOf: string, preview: boolean) => call<IssueDetection>("POST", "/crm/issue-detections", { asOf, preview }),
   proposalReport: (proposalId: number) => call<ReportView>("GET", `/crm/proposals/${proposalId}/report`),
+  // 생애 단계 이동표: 기간 시작·끝의 활성 발행 결과(정정 반영)를 고객별로 맞댄 합계
+  stageTransitions: (from?: string, to?: string) => {
+    const q = new URLSearchParams(); if (from) q.set("from", from); if (to) q.set("to", to);
+    return call<StageTransitions>("GET", `/crm/metrics/stage-transitions${q.toString() ? `?${q}` : ""}`);
+  },
   decisionContext: () => call<DecisionContext>("GET", "/crm/improvement-decision-context"),
   // 이 상담에 이을 수 있는 실제 흐름 메시지(서버가 같은 회사·고객·보낸 시각을 확인해 고른 것)
   messageLinkCandidates: (conversationId: string) => call<MessageLinkCandidates>("GET", `/conversations/${encodeURIComponent(conversationId)}/message-link-candidates`),
@@ -313,6 +325,10 @@ export const cautionReasonLabel: Record<string, string> = {
 };
 
 export type IssueDetection = { asOf: string; preview: boolean; previewReason?: string; runId?: string | number | null; items?: Array<Record<string, unknown>> } & Record<string, unknown>;
+export type StageSnapshot = { basisDate: string; stateRunId: string; purpose: "SCHEDULED" | "CORRECTION"; revision: number };
+export type StageTransitions = { timezone: string; latestPublishedDate: string | null; requestedFrom?: string; requestedTo?: string;
+  from?: StageSnapshot | null; to?: StageSnapshot | null; status: "OK" | "NOT_PUBLISHED" | "NO_START_SNAPSHOT" | "SAME_SNAPSHOT";
+  rows: Array<{ fromStage: string; toStage: string; customers: number }>; customers?: number };
 export type DecisionContext = { ownerCandidates: Array<{ userId: string; displayName: string; role: string }>; plannerCanApprove: boolean; syntheticData: boolean;
   outcomeMaturationDays: number };
 export type MessageLinkCandidates = { conversationId: string; linkedMessageAttemptId?: string | null;
@@ -345,6 +361,18 @@ export type FlowResults = {
   flowKey: string; dataKind: "FAKE"; metric: string; groups: Record<"TREATMENT" | "CONTROL", FlowGroup>; comparison: Comparison;
   inquiryRates: Array<{ step: number; acceptedCustomers: number; inquiredCustomers: number; linkedConversations: number; inquiryRate: number | null }>;
   asOfAt: string;
+};
+export type FlowAdjustment = {
+  id: string; layer: "INQUIRY" | "EFFECT"; changeKind: "REDUCE_TO_ONE_STEP" | "START_COPY_TEST"; variantTemplate: string | null;
+  status: "PROPOSED" | "APPROVED" | "REJECTED" | "STALE"; requestedBy: string | null; requester: string; requesterNote: string | null;
+  decider: string | null; decisionReason: string | null; decidedAt: string | null; createdAt: string;
+  applied: { stepSettingVersion?: number; stepCount?: number; experimentId?: string; appliesTo?: string } | null;
+};
+export type FlowAdjustmentReview = {
+  dataKind: "FAKE"; asOfAt: string; minimumAcceptedPerStep: number;
+  inquiryRates: Array<FlowResults["inquiryRates"][number] & { sampleEnough: boolean }>;
+  comparison?: Comparison; groups?: FlowResults["groups"];
+  stepSetting: { version: number; stepCount: 1 | 2 }; open: FlowAdjustment | null; templates: Record<string, string>;
 };
 export type FlowSwitch = { flow_key: string; enabled: boolean; activated_at: string | null; control_percent: number; emergency_paused: boolean; row_version: number };
 export type FlowEvaluation = { flowStatus: string; enrolledIds: string[]; missed: unknown; skippedReasons: Record<string, string> | string[] | null };

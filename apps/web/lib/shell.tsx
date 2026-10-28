@@ -19,7 +19,7 @@ export const NAV: NavItem[] = [
   { href: "/customers", label: "고객", icon: Search, any: ["CUSTOMER_SEARCH", "CUSTOMER_STATE_READ"] },
   { href: "/console", label: "상담", icon: MessagesSquare, any: ["CONVERSATION_READ", "CONVERSATION_TYPE_READ"] },
   { href: "/recovery", label: "관계 회복", icon: HeartHandshake, any: ["TASK_READ", "RECOVERY_RESULTS_READ", "RECOVERY_EVALUATE"] },
-  { href: "/flows", label: "메시지 흐름", icon: Repeat2, any: ["FLOW_RESULTS_READ", "FLOW_TOGGLE", "FLOW_EVALUATE", "PRODUCT_CYCLE_WRITE"] },
+  { href: "/flows", label: "메시지 흐름", icon: Repeat2, any: ["FLOW_RESULTS_READ", "FLOW_TOGGLE", "FLOW_EVALUATE", "PRODUCT_CYCLE_WRITE", "FLOW_ADJUSTMENT_READ"] },
   { href: "/approvals", label: "승인함", icon: CheckSquare, any: ["COMPENSATION_DECIDE", "PROPOSAL_DECIDE", "COMPENSATION_LIMIT_SET"] },
   { href: "/voc", label: "고객 의견", icon: MessageSquareQuote, any: ["VOC_READ"] },
   { href: "/issues", label: "반복 문제", icon: ShieldAlert, any: ["ISSUE_READ"] },

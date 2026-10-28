@@ -252,16 +252,22 @@ public class ConsumableFlowService {
                         if (due.size() > 1) reasons.add("OTHER_PRODUCTS_WAIT_FOR_CUSTOMER_SLOT");
                         // 문구는 진입 때 고정: 발송군만 진행 중 실험의 변형 또는 지금 기본 문구 판(설계서 2부 5장 "문구·혜택 A/B")
                         AbExperiments.Assignment message = "TREATMENT".equals(group) ? experiments.assign(organizationId, customerId, now) : null;
+                        // 단계 수도 진입 때 고정: 마케팅 담당자가 승인한 판(흐름 조정)이 있으면 그 판, 없으면 처음 설계의 2단계(판 없음)
+                        Map<String, Object> steps = db.queryForList("""
+                                SELECT version, step_count FROM crm_flow_step_settings WHERE organization_id = ? AND flow_key = ? ORDER BY version DESC LIMIT 1""",
+                                organizationId, FLOW).stream().findFirst().orElse(null);
                         enrolled.add(db.queryForObject("""
                                 INSERT INTO crm_flow_enrollments(organization_id, flow_key, customer_id, product_id, base_order_id, base_line_id,
                                     base_purchase_date, product_cycle_version, cycle_days, step1_at, step2_at, measure_end_at, experiment_group, enrolled_at,
-                                    input_snapshot, decision_reasons, message_template_key, message_version, ab_experiment_id, ab_variant, ab_sample)
-                                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?::jsonb, ?::jsonb, ?, ?, ?, ?, ?) RETURNING id""", Long.class,
+                                    input_snapshot, decision_reasons, message_template_key, message_version, ab_experiment_id, ab_variant, ab_sample,
+                                    step_count, step_setting_version)
+                                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?::jsonb, ?::jsonb, ?, ?, ?, ?, ?, ?, ?) RETURNING id""", Long.class,
                                 organizationId, FLOW, customerId, chosen.base().productId(), chosen.base().orderId(), chosen.base().lineId(), baseDate,
                                 chosen.cycle().version(), chosen.cycle().days(), Timestamp.from(chosen.step1()), Timestamp.from(step2),
                                 Timestamp.from(step2.atZone(zone).plusDays(5).toInstant()), group, Timestamp.from(now), json(snapshot), json(reasons),
                                 message == null ? null : message.templateKey(), message == null ? null : message.messageVersion(),
-                                message == null ? null : message.experimentId(), message == null ? null : message.variant(), message != null && message.sample()));
+                                message == null ? null : message.experimentId(), message == null ? null : message.variant(), message != null && message.sample(),
+                                steps == null ? 2 : ((Number) steps.get("step_count")).intValue(), steps == null ? null : ((Number) steps.get("version")).intValue()));
                         if (due.size() > 1) skipped.add("OTHER_PRODUCTS_WAIT_FOR_CUSTOMER_SLOT");
                     }
                 }
@@ -448,10 +454,12 @@ public class ConsumableFlowService {
             if (flow != null && flow.emergencyPaused()) return;
             String fixed = (String) e.get("message_template_key");
             if (!now.isBefore(step1)) dispatch(organizationId, customerId, id, 1, step1, zone, now, fixed);
-            if (!now.isBefore(step2)) dispatch(organizationId, customerId, id, 2, step2, zone, now, fixed);
+            // 1단계 판으로 진입한 고객은 2단계를 보내지 않는다(측정 끝은 그대로 2단계 예정 + 5일)
+            int stepCount = e.get("step_count") == null ? 2 : ((Number) e.get("step_count")).intValue();
+            if (stepCount == 2 && !now.isBefore(step2)) dispatch(organizationId, customerId, id, 2, step2, zone, now, fixed);
             Integer done = db.queryForObject("SELECT count(*) FROM crm_message_attempts WHERE enrollment_id = ? AND status = ANY (?)", Integer.class,
                     id, TERMINAL.toArray(new String[0]));
-            if (done != null && done == 2) complete(organizationId, id);
+            if (done != null && done >= stepCount) complete(organizationId, id);
         } else if (!now.isBefore(step2.plus(STEP_VALIDITY))) {
             complete(organizationId, id);
         }

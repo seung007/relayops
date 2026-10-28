@@ -9,6 +9,7 @@ import { useLoad } from "@/lib/use-load";
 import { RunCard } from "@/lib/crm-ui";
 import { CycleProposalCard } from "@/lib/cycle-proposals";
 import { ExperimentCard } from "@/lib/experiments";
+import { FlowAdjustmentCard } from "@/lib/flow-adjustments";
 import { FlowResultsCard } from "@/lib/results";
 import { useSession } from "@/lib/session";
 import { PageHead } from "@/lib/shell";
@@ -17,14 +18,14 @@ import { useAction } from "@/lib/use-load";
 
 export default function FlowsPage() {
   const { can } = useSession();
-  const allowed = ["FLOW_RESULTS_READ", "FLOW_TOGGLE", "FLOW_EVALUATE", "PRODUCT_CYCLE_WRITE"].some(can);
+  const allowed = ["FLOW_RESULTS_READ", "FLOW_TOGGLE", "FLOW_EVALUATE", "PRODUCT_CYCLE_WRITE", "FLOW_ADJUSTMENT_READ"].some(can);
   return (
     <div className="page">
       <PageHead crumb="메시지 흐름" title="소모품 재구매 흐름"
         desc="고객마다 다 쓸 때쯤 1차·2차 안내를 보내고, 같은 상품을 다시 샀는지 비교군과 견줘요. 지금 환경의 발송은 FAKE예요." />
       {!allowed && <Forbidden />}
       <div className="grid-2">
-        <div className="stack">{can("FLOW_RESULTS_READ") && <FlowResultsCard />}{can("AB_EXPERIMENT_READ") && <ExperimentCard />}{can("CYCLE_PROPOSAL_READ") && <CycleProposalCard />}</div>
+        <div className="stack">{can("FLOW_RESULTS_READ") && <FlowResultsCard />}{can("AB_EXPERIMENT_READ") && <ExperimentCard />}{can("FLOW_ADJUSTMENT_READ") && <FlowAdjustmentCard />}{can("CYCLE_PROPOSAL_READ") && <CycleProposalCard />}</div>
         <aside className="stack">
           {can("FLOW_TOGGLE") && <FlowToggleCard />}
           {can("PRODUCT_CYCLE_WRITE") && <ProductCycleCard />}
