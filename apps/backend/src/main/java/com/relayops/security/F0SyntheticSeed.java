@@ -37,13 +37,17 @@ public class F0SyntheticSeed implements ApplicationRunner {
     private final TransactionTemplate transaction;
     private final PasswordEncoder passwords;
     private final String seedPassword;
+    /** 켜면 이미 있는 시드 계정(합성 시험 직원 7명)만 지금 시드 비밀번호로 맞추고 그 계정의 기존 세션을 끊는다(비파괴 교체, 배포 문서 3장). */
+    private final boolean syncPassword;
 
     public F0SyntheticSeed(JdbcTemplate db, TransactionTemplate transaction, PasswordEncoder passwords,
-                           @Value("${relayops.f0.seed-password}") String seedPassword) {
+                           @Value("${relayops.f0.seed-password}") String seedPassword,
+                           @Value("${relayops.f0.seed-password-sync:false}") boolean syncPassword) {
         this.db = db;
         this.transaction = transaction;
         this.passwords = passwords;
         this.seedPassword = seedPassword;
+        this.syncPassword = syncPassword;
     }
 
     @Override
@@ -66,6 +70,12 @@ public class F0SyntheticSeed implements ApplicationRunner {
                             INSERT INTO users(display_name, email_normalized, password_hash, enabled, credentials_changed_at)
                             VALUES (?, ?, ?, TRUE, NULL) RETURNING id""", Long.class,
                             user.displayName(), user.email(), passwords.encode(seedPassword));
+                } else if (syncPassword) {
+                    String current = db.queryForObject("SELECT password_hash FROM users WHERE id = ?", String.class, id);
+                    if (current == null || !passwords.matches(seedPassword, current)) {
+                        // credentials_changed_at을 지금으로 두면 그 전에 로그인한 세션은 다음 요청에서 끊긴다(StaffSessions)
+                        db.update("UPDATE users SET password_hash = ?, credentials_changed_at = now() WHERE id = ?", passwords.encode(seedPassword), id);
+                    }
                 }
                 for (String[] membership : user.memberships()) {
                     db.update("""

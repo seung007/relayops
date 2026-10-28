@@ -42,13 +42,26 @@ public class CustomerStateCorrections {
     static final Duration LEASE = Duration.ofMinutes(5);
     private static final Logger log = LoggerFactory.getLogger(CustomerStateCorrections.class);
 
+    /** 한 날짜 안에서 실행권을 늘리는 간격(고객 수). 날짜 하나가 실행권(5분)보다 길어도 소유가 이어진다. */
+    static final int HEARTBEAT_EVERY = 200;
     private final JdbcTemplate db;
     private final TransactionTemplate transaction;
+    /** 날짜 트랜잭션 밖에서 바로 커밋되는 실행권 연장(다른 실행자에게 보이도록). */
+    private final TransactionTemplate separate;
     private final CustomerStateService states;
+
+    /** 날짜 계산 도중 다른 실행자가 이 묶음을 이어 받았다. 그 날짜 트랜잭션을 되돌리고 멈춘다(실패로 적지 않음). */
+    static final class LeaseLost extends RuntimeException {
+        LeaseLost() {
+            super("state correction lease lost", null, false, false);
+        }
+    }
 
     CustomerStateCorrections(JdbcTemplate db, TransactionTemplate transaction, CustomerStateService states) {
         this.db = db;
         this.transaction = transaction;
+        this.separate = new TransactionTemplate(java.util.Objects.requireNonNull(transaction.getTransactionManager()));
+        this.separate.setPropagationBehavior(org.springframework.transaction.TransactionDefinition.PROPAGATION_REQUIRES_NEW);
         this.states = states;
     }
 
@@ -165,13 +178,20 @@ public class CustomerStateCorrections {
             });
             try {
                 try {
-                    transaction.executeWithoutResult(tx -> correctDate(organizationId, correctionId, jobRunId, basis, revision, actorUserId));
+                    transaction.executeWithoutResult(tx -> correctDate(organizationId, correctionId, jobRunId, basis, revision, actorUserId, owner));
                 } finally {
                     states.releaseSharedPurchaseDates(organizationId);
                 }
+            } catch (LeaseLost lost) {
+                log.warn("state correction {} lost its lease during {}; another runner continues", correctionId, basis);
+                return load(organizationId, correctionId).orElseThrow();
             } catch (RuntimeException failure) {
                 log.error("state correction {} failed at {}; resume continues with the same run {}", correctionId, basis, jobRunId, failure);
                 transaction.executeWithoutResult(tx -> {
+                    // 실패 기록은 아직 이 실행자가 묶음을 가졌을 때만(이미 이어 받은 실행자가 그 날짜를 끝냈으면 덮지 않음)
+                    String holder = db.queryForObject("SELECT lease_owner FROM crm_state_corrections WHERE organization_id = ? AND id = ? FOR UPDATE",
+                            String.class, organizationId, correctionId);
+                    if (!owner.equals(holder)) return;
                     int attempt = nextAttempt(organizationId, jobRunId);
                     db.update("""
                             INSERT INTO job_attempts(organization_id, job_run_id, attempt_no, started_by, ended_at, result, error_code)
@@ -199,9 +219,10 @@ public class CustomerStateCorrections {
     }
 
     /** 한 날짜. 실행 행을 잠가 두 실행자가 같은 날짜를 동시에 하지 못하게 하고, 이미 끝났으면 건너뛴다. */
-    private void correctDate(long organizationId, long correctionId, long jobRunId, LocalDate basis, int revision, long actorUserId) {
+    private void correctDate(long organizationId, long correctionId, long jobRunId, LocalDate basis, int revision, long actorUserId, String owner) {
         String status = db.queryForObject("SELECT status FROM job_runs WHERE organization_id = ? AND id = ? FOR UPDATE", String.class, organizationId, jobRunId);
         if ("SUCCEEDED".equals(status)) return;
+        heartbeat(organizationId, correctionId, owner);
         int attempt = nextAttempt(organizationId, jobRunId);
         CorrectionInput correction = correctionInput(organizationId, correctionId, basis);
         CustomerStateService.StateInput input = correction.input();
@@ -231,7 +252,9 @@ public class CustomerStateCorrections {
         }
         StringBuilder hashInput = new StringBuilder();
         List<Long> customers = db.queryForList("SELECT id FROM customers WHERE organization_id = ? ORDER BY id", Long.class, organizationId);
+        int done = 0;
         for (Long customer : customers) {
+            if (++done % HEARTBEAT_EVERY == 0) heartbeat(organizationId, correctionId, owner);
             CustomerStateService.State state = states.state(organizationId, customer, basis, input);
             LifecycleModel.Result result = state.result();
             String stage = state.contactOnly() || result.stage() == null ? null : result.stage().name();
@@ -268,6 +291,15 @@ public class CustomerStateCorrections {
                 INSERT INTO audit_events(organization_id, aggregate_type, aggregate_id, event_type, actor_type, actor_id, reason)
                 VALUES (?, 'STATE_CORRECTION', ?, 'STATE_CORRECTION_DATE_PUBLISHED', ?, ?, ?)""", organizationId, correctionId,
                 actorUserId == 0 ? "SYSTEM" : "USER", actor(actorUserId), basis + " revision " + revision);
+    }
+
+    /** 따로 커밋해 실행권을 늘린다. 이미 다른 실행자가 가졌으면 LeaseLost로 이 날짜 트랜잭션을 되돌린다. */
+    private void heartbeat(long organizationId, long correctionId, String owner) {
+        Integer extended = separate.execute(tx -> db.update("""
+                UPDATE crm_state_corrections SET lease_until = now() + ?::interval
+                WHERE organization_id = ? AND id = ? AND status = 'RUNNING' AND lease_owner = ?""",
+                LEASE.toSeconds() + " seconds", organizationId, correctionId, owner));
+        if (extended == null || extended == 0) throw new LeaseLost();
     }
 
     record CorrectionInput(CustomerStateService.StateInput input, String snapshot) {}

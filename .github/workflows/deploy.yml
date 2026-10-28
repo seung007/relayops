@@ -173,7 +173,7 @@ jobs:
       - name: 배포 파일·릴리스 기록 전송
         run: |
           ssh server 'mkdir -p ~/relayops/releases'
-          scp deploy/compose.prod.yaml deploy/Caddyfile deploy/deploy.sh deploy/backup-offsite.sh deploy/compose.observability.yaml server:relayops/
+          scp deploy/compose.prod.yaml deploy/Caddyfile deploy/deploy.sh deploy/backup-offsite.sh deploy/compose.observability.yaml deploy/rotate-secret.sh server:relayops/
           # 관측 설정(대시보드·알림 규칙 포함). 백업 결과 지표 파일(textfile/*.prom)은 서버에서 생기므로 덮지 않는다
           tar cf - --exclude="*.prom" -C deploy observability | ssh server "tar xf - -C relayops"
           scp release.json "server:relayops/releases/${{ inputs.sha }}.json"

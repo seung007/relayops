@@ -41,6 +41,15 @@ public class CrmDailyScheduler {
     public void tick() {
         for (Long organization : db.queryForList("SELECT id FROM organizations ORDER BY id", Long.class)) {
             for (DailyCustomerRuns.Job job : jobs) {
+                // 자정을 넘겨 끊긴 지난 실행은 그 실행의 기준일·입력 경계로 먼저 끝낸다(오늘 실행과 섞지 않음)
+                try {
+                    for (Long earlier : runs.unfinishedBefore(job.key(), organization, runs.today(organization))) {
+                        log.info("daily run {} org {} resume earlier run {} → {}", job.key(), organization, earlier,
+                                runs.resumeNow(job, organization, earlier, DailyCustomerRuns.SYSTEM).map(DailyCustomerRuns.Run::status).orElse("NOT_FOUND"));
+                    }
+                } catch (RuntimeException failure) {
+                    log.error("daily run {} org {} earlier resume failed", job.key(), organization, failure);
+                }
                 try {
                     DailyCustomerRuns.Run run = runs.runToday(job, organization, DailyCustomerRuns.SYSTEM);
                     log.info("daily run {} org {} → {} skipped={} busy={}", job.key(), organization, run.status(), run.skipped(), run.busy());

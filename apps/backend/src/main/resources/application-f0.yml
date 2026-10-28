@@ -20,3 +20,4 @@ relayops:
   f0:
     # 합성 시드 직원(@f0.relayops.test)의 공통 초기 비밀번호. 검증 전용 값이며 실제 계정에 쓰지 않는다.
     seed-password: ${RELAYOPS_F0_SEED_PASSWORD:f0-synthetic-Passw0rd!}
+    seed-password-sync: ${RELAYOPS_F0_SEED_PASSWORD_SYNC:false}

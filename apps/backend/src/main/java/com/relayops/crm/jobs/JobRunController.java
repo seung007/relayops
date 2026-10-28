@@ -40,16 +40,88 @@ class JobRunController {
             Set<String> roles = readable.stream().flatMap(r -> r.roles().stream()).collect(Collectors.toUnmodifiableSet());
             return new OpenedRoute("GET", Pattern.compile("/api/console/crm/job-runs/[^/]+"), "JOB_RUN_READ", roles);
         }
+
+        @Bean
+        OpenedRoute jobRunUnfinishedRoute(List<RunReadable> readable) {
+            Set<String> roles = readable.stream().filter(r -> "SCHEDULED".equals(r.purpose())).flatMap(r -> r.roles().stream())
+                    .collect(Collectors.toUnmodifiableSet());
+            return new OpenedRoute("GET", Pattern.compile("/api/console/crm/job-runs"), "JOB_RUN_RESUME", roles);
+        }
+
+        @Bean
+        OpenedRoute jobRunResumeRoute(List<RunReadable> readable) {
+            Set<String> roles = readable.stream().filter(r -> "SCHEDULED".equals(r.purpose())).flatMap(r -> r.roles().stream())
+                    .collect(Collectors.toUnmodifiableSet());
+            return new OpenedRoute("POST", Pattern.compile("/api/console/crm/job-runs/[^/]+/resume"), "JOB_RUN_RESUME", roles);
+        }
     }
 
     private final StaffSessions sessions;
     private final DailyCustomerRuns runs;
     private final List<RunReadable> readable;
+    private final List<DailyCustomerRuns.Job> jobs;
+    private final java.util.concurrent.Executor executor;
 
-    JobRunController(StaffSessions sessions, DailyCustomerRuns runs, List<RunReadable> readable) {
+    JobRunController(StaffSessions sessions, DailyCustomerRuns runs, List<RunReadable> readable, List<DailyCustomerRuns.Job> jobs,
+                     @org.springframework.beans.factory.annotation.Qualifier(RunExecutorConfig.NAME) java.util.concurrent.Executor executor) {
         this.sessions = sessions;
         this.runs = runs;
         this.readable = readable;
+        this.jobs = jobs;
+        this.executor = executor;
+    }
+
+    /**
+     * 정해진 하루 실행 하나를 이어 간다(명시 재개). 그 실행의 기준일·기준 시각·원천 경계를 그대로 쓰므로 자정을 넘겨도 어제 실행이 어제 것으로 끝난다.
+     * 그 작업을 시작할 수 있는 역할만, 같은 회사 실행만. 정정 실행은 정정 주소의 재개를 쓴다.
+     */
+    @org.springframework.web.bind.annotation.PostMapping("/{id}/resume")
+    ResponseEntity<?> resume(@PathVariable("id") String id, HttpServletRequest request) {
+        Optional<StaffSessions.Current> current = sessions.resolve(request);
+        if (current.isEmpty()) return error(request, HttpStatus.UNAUTHORIZED, "UNAUTHENTICATED", "로그인이 필요합니다.");
+        Optional<StaffDirectory.Membership> membership = current.get().membership();
+        if (membership.isEmpty()) return error(request, HttpStatus.FORBIDDEN, "ORGANIZATION_NOT_SELECTED", "회사를 먼저 선택해 주세요.");
+        String role = membership.get().role();
+        long org = membership.get().organizationId();
+        Long runId;
+        try {
+            runId = Long.parseLong(id.trim());
+        } catch (NumberFormatException e) {
+            runId = null;
+        }
+        Optional<DailyCustomerRuns.Status> found = runId == null ? Optional.empty() : runs.status(org, runId)
+                .filter(s -> "SCHEDULED".equals(s.purpose()) && readable.stream().anyMatch(r -> r.allows(s.jobKey(), s.purpose(), role)));
+        Optional<DailyCustomerRuns.Job> job = found.flatMap(s -> jobs.stream().filter(j -> j.key().equals(s.jobKey())).findFirst());
+        if (job.isEmpty()) return error(request, HttpStatus.NOT_FOUND, "JOB_RUN_NOT_FOUND", "이어 갈 수 있는 실행이 없습니다.");
+        DailyCustomerRuns.Run run = runs.resume(job.get(), org, runId, current.get().staff().id(), executor).orElse(null);
+        if (run == null) return error(request, HttpStatus.NOT_FOUND, "JOB_RUN_NOT_FOUND", "이어 갈 수 있는 실행이 없습니다.");
+        if ("BLOCKED".equals(run.status())) return error(request, HttpStatus.CONFLICT, run.errorCode(), "이 실행의 선행 조건이 아직 맞지 않습니다.");
+        return RunReplies.of(request, run);
+    }
+
+    /** 오늘 이전에 끝나지 않은 하루 실행 중 이 역할이 이어 갈 수 있는 것(화면이 "어제 실행 이어 가기"를 띄움). */
+    @GetMapping
+    ResponseEntity<?> unfinished(HttpServletRequest request) {
+        Optional<StaffSessions.Current> current = sessions.resolve(request);
+        if (current.isEmpty()) return error(request, HttpStatus.UNAUTHORIZED, "UNAUTHENTICATED", "로그인이 필요합니다.");
+        Optional<StaffDirectory.Membership> membership = current.get().membership();
+        if (membership.isEmpty()) return error(request, HttpStatus.FORBIDDEN, "ORGANIZATION_NOT_SELECTED", "회사를 먼저 선택해 주세요.");
+        String role = membership.get().role();
+        long org = membership.get().organizationId();
+        List<Map<String, Object>> items = jobs.stream().filter(j -> readable.stream().anyMatch(r -> r.allows(j.key(), "SCHEDULED", role)))
+                .flatMap(j -> runs.unfinishedBefore(j.key(), org, runs.today(org)).stream())
+                .map(id -> runs.status(org, id).orElseThrow())
+                .map(s -> {
+                    Map<String, Object> row = new LinkedHashMap<>();
+                    row.put("runId", Long.toString(s.id()));
+                    row.put("jobKey", s.jobKey());
+                    row.put("basisDate", s.basisDate().toString());
+                    row.put("status", s.status());
+                    row.put("processedCount", s.processedCount());
+                    row.put("resumeUrl", RunReplies.STATUS_PATH + s.id() + "/resume");
+                    return row;
+                }).toList();
+        return ResponseEntity.ok(Map.of("items", items));
     }
 
     @GetMapping("/{id}")

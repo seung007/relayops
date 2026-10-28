@@ -20,7 +20,7 @@ add_secret() {
 if [ -f .env ]; then
   # 기존 .env에는 빠진 키만 더한다(다른 값은 건드리지 않음). 값은 화면에 찍지 않는다.
   for key in RELAYOPS_IDENTITY_HASH_KEY RELAYOPS_AI_SERVICE_TOKEN RELAYOPS_AUTH_KEY_HASH_SECRET RELAYOPS_VISITOR_CODE_SECRET RELAYOPS_F0_SEED_PASSWORD; do add_secret "$key"; done
-  echo ".env 있음: 유지 (비밀번호를 바꾸려면 서버에서 .env 를 지우고 다시 실행)"
+  echo ".env 있음: 유지 (비밀값을 바꾸려면 rotate-secret.sh 를 쓴다. .env 나 DB 볼륨을 지우지 않는다)"
   exit 0
 fi
 PW=$(cat)

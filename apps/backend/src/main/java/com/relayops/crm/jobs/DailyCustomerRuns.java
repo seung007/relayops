@@ -101,7 +101,48 @@ public class DailyCustomerRuns {
      * 지난 뒤 같은 요청이 커서 다음부터 이어 간다.
      */
     public Run accept(Job job, long organizationId, long actorUserId, Executor executor) {
-        Object started = start(job, organizationId, actorUserId);
+        return submit(job, organizationId, actorUserId, executor, start(job, organizationId, actorUserId));
+    }
+
+    /**
+     * 정해진 실행 하나를 이어 간다(명시 재개). 오늘 날짜를 다시 계산하지 않고 그 실행 행의 기준일·기준 시각·원천 사건 경계·설정 복사본을 그대로 쓴다.
+     * 자정을 넘겨 끊긴 어제 실행은 이 주소로만 이어 가고, 시작 요청은 늘 "오늘 실행"이다(설계서 부록 B-9 "실행 식별·재개").
+     */
+    public Optional<Run> resume(Job job, long organizationId, long runId, long actorUserId, Executor executor) {
+        List<Date> found = db.queryForList("""
+                SELECT basis_date FROM job_runs WHERE organization_id = ? AND id = ? AND job_key = ? AND purpose = 'SCHEDULED' AND revision = 0""",
+                Date.class, organizationId, runId, job.key());
+        if (found.isEmpty()) return Optional.empty();
+        LocalDate basis = found.get(0).toLocalDate();
+        String blocked = job.precondition(organizationId, basis);
+        if (blocked != null) return Optional.of(new Run(runId, basis, "BLOCKED", 0, 0, null, false, false, blocked));
+        Instant now = clock.instant();
+        String owner = UUID.randomUUID().toString();
+        Object claimed = transaction.execute(status -> claimExisting(job.key(), organizationId, runId, now, owner, actorUserId));
+        if (claimed instanceof Run decided) return Optional.of(decided);
+        return Optional.of(submit(job, organizationId, actorUserId, executor, new Started((Claim) claimed, basis, owner)));
+    }
+
+    /** 예약 실행용: 같은 스레드에서 끝까지 이어 간다. */
+    public Optional<Run> resumeNow(Job job, long organizationId, long runId, long actorUserId) {
+        Optional<Run> accepted = resume(job, organizationId, runId, actorUserId, Runnable::run);
+        return accepted.map(run -> "RUNNING".equals(run.status()) && !run.busy() ? load(organizationId, runId, run.attemptNo(), false, null) : run);
+    }
+
+    /** 그 회사 시간대의 오늘(업무 시계). */
+    public LocalDate today(long organizationId) {
+        return LocalDate.ofInstant(clock.instant(), states.settings(organizationId).zone());
+    }
+
+    /** 오늘 이전에 끝나지 않은 실행(실패했거나 실행자가 사라짐). 예약 실행과 화면이 오늘 실행과 따로 이어 가게 알린다. */
+    public List<Long> unfinishedBefore(String jobKey, long organizationId, LocalDate today) {
+        return db.queryForList("""
+                SELECT id FROM job_runs WHERE organization_id = ? AND job_key = ? AND purpose = 'SCHEDULED' AND revision = 0 AND basis_date < ?
+                  AND (status = 'FAILED' OR (status = 'RUNNING' AND lease_until <= ?)) ORDER BY basis_date""", Long.class,
+                organizationId, jobKey, Date.valueOf(today), Timestamp.from(clock.instant()));
+    }
+
+    private Run submit(Job job, long organizationId, long actorUserId, Executor executor, Object started) {
         if (started instanceof Run decided) return decided;
         Started run = (Started) started;
         Claim claim = run.claim();
@@ -140,7 +181,15 @@ public class DailyCustomerRuns {
         long started = System.nanoTime();
         String result = "FAILED";
         log.info("daily_run_start job={} attempt={} resumeAfterCustomer={}", job.key(), claim.attemptNo(), claim.lastCustomerId());
+        boolean began = false;
         try {
+            // 시작 울타리: 실행기 대기열에서 기다리는 동안 실행권이 만료되고 다른 실행자가 잡았으면, 준비·평가를 하나도 하지 않고 멈춘다
+            if (!fence(organizationId, claim, owner)) {
+                endAttempt(organizationId, claim, "LEASE_LOST", "LEASE_EXPIRED_BEFORE_START");
+                result = "LEASE_EXPIRED_BEFORE_START";
+                return load(organizationId, claim.runId(), claim.attemptNo(), false, "LEASE_EXPIRED_BEFORE_START");
+            }
+            began = true;
             Run run = attempt(job, organizationId, actorUserId, basis, owner, claim);
             result = run.errorCode() == null ? run.status() : run.errorCode();
             return run;
@@ -149,10 +198,13 @@ public class DailyCustomerRuns {
             log.info("daily_run_end job={} attempt={} result={} tookMs={}", job.key(), claim.attemptNo(), result, took.toMillis());
             CrmMeters.jobRun(job.key(), result, claim.attemptNo(), took);
             MDC.remove("runId");
-            try {
-                job.end(organizationId, claim.runId());
-            } catch (RuntimeException failure) {
-                log.warn("Daily run {} end hook failed", claim.runId(), failure);
+            // 끝 정리는 이 시도가 시작했고 다른 실행자가 이 실행을 잡고 있지 않을 때만(새 실행자의 공유 상태를 건드리지 않음)
+            if (began && !takenOver(organizationId, claim.runId(), owner)) {
+                try {
+                    job.end(organizationId, claim.runId());
+                } catch (RuntimeException failure) {
+                    log.warn("Daily run {} end hook failed", claim.runId(), failure);
+                }
             }
         }
     }
@@ -171,7 +223,16 @@ public class DailyCustomerRuns {
         while (true) {
             List<Long> customers = job.candidates(organizationId, basis, last == null ? 0L : last, BATCH);
             if (customers.isEmpty()) break;
+            if (!fence(organizationId, claim, owner)) {
+                endAttempt(organizationId, claim, "LEASE_LOST", "LEASE_LOST");
+                return load(organizationId, claim.runId(), claim.attemptNo(), false, "LEASE_LOST");
+            }
             for (Long customer : customers) {
+                // 고객 한 명을 쓰기 전마다 아직 이 실행자의 실행권인지 본다(실행권을 잃은 뒤에는 한 명도 더 쓰지 않음)
+                if (!owns(organizationId, claim, owner)) {
+                    endAttempt(organizationId, claim, "LEASE_LOST", "LEASE_LOST");
+                    return load(organizationId, claim.runId(), claim.attemptNo(), false, "LEASE_LOST");
+                }
                 try {
                     job.evaluateInRun(organizationId, customer, actorUserId, claim.runId(), basis);
                 } catch (RuntimeException failure) {
@@ -213,6 +274,10 @@ public class DailyCustomerRuns {
                 SELECT id, status, lease_until, processed_count, (cursor->>'lastCustomerId')::bigint AS last_customer_id FROM job_runs
                 WHERE organization_id = ? AND job_key = ? AND basis_date = ? AND purpose = 'SCHEDULED' AND revision = 0 FOR UPDATE""",
                 organizationId, jobKey, Date.valueOf(basis));
+        return claimLocked(organizationId, run, basis, now, owner, actorUserId);
+    }
+
+    private Object claimLocked(long organizationId, Map<String, Object> run, LocalDate basis, Instant now, String owner, long actorUserId) {
         long runId = ((Number) run.get("id")).longValue();
         int attempts = db.queryForObject("SELECT count(*) FROM job_attempts WHERE organization_id = ? AND job_run_id = ?", Integer.class, organizationId, runId);
         if ("SUCCEEDED".equals(run.get("status"))) return load(organizationId, runId, attempts, true, null);
@@ -229,6 +294,39 @@ public class DailyCustomerRuns {
                 organizationId, runId, attempts + 1, actorUserId == SYSTEM ? null : actorUserId);
         Long last = run.get("last_customer_id") == null ? null : ((Number) run.get("last_customer_id")).longValue();
         return new Claim(runId, attempts + 1, owner, last, ((Number) run.get("processed_count")).intValue());
+    }
+
+    /** 명시 재개용: 실행 번호로 그 행을 잠그고 같은 규칙(끝났으면 그대로, 살아 있는 실행자가 있으면 409)으로 새 시도를 연다. */
+    private Object claimExisting(String jobKey, long organizationId, long runId, Instant now, String owner, long actorUserId) {
+        List<Map<String, Object>> rows = db.queryForList("""
+                SELECT id, basis_date, status, lease_until, processed_count, (cursor->>'lastCustomerId')::bigint AS last_customer_id FROM job_runs
+                WHERE organization_id = ? AND id = ? AND job_key = ? AND purpose = 'SCHEDULED' AND revision = 0 FOR UPDATE""",
+                organizationId, runId, jobKey);
+        if (rows.isEmpty()) throw new IllegalStateException("job run disappeared " + runId);
+        return claimLocked(organizationId, rows.get(0), ((Date) rows.get(0).get("basis_date")).toLocalDate(), now, owner, actorUserId);
+    }
+
+    /** 실행권이 아직 이 실행자의 것이면 늘리고 true. 만료됐거나 다른 실행자가 잡았으면 false(아무것도 바꾸지 않음). */
+    private boolean fence(long organizationId, Claim claim, String owner) {
+        Instant now = clock.instant();
+        return db.update("""
+                UPDATE job_runs SET lease_until = ?, heartbeat_at = now() WHERE organization_id = ? AND id = ? AND status = 'RUNNING' AND lease_owner = ?
+                  AND lease_until > ?""", Timestamp.from(now.plus(LEASE)), organizationId, claim.runId(), owner, Timestamp.from(now)) == 1;
+    }
+
+    /** 읽기만 하는 소유 확인. 실행권이 절반 넘게 지났으면 그때만 늘린다(고객마다 행을 고쳐 쓰지 않음). */
+    private boolean owns(long organizationId, Claim claim, String owner) {
+        Instant now = clock.instant();
+        List<Timestamp> lease = db.queryForList("""
+                SELECT lease_until FROM job_runs WHERE organization_id = ? AND id = ? AND status = 'RUNNING' AND lease_owner = ? AND lease_until > ?""",
+                Timestamp.class, organizationId, claim.runId(), owner, Timestamp.from(now));
+        if (lease.isEmpty()) return false;
+        return lease.get(0).toInstant().isAfter(now.plus(LEASE.dividedBy(2))) || fence(organizationId, claim, owner);
+    }
+
+    private boolean takenOver(long organizationId, long runId, String owner) {
+        return db.queryForObject("SELECT count(*) FROM job_runs WHERE organization_id = ? AND id = ? AND lease_owner IS NOT NULL AND lease_owner <> ?",
+                Integer.class, organizationId, runId, owner) > 0;
     }
 
     private boolean checkpoint(long organizationId, Claim claim, String owner, Long last, int processed) {

@@ -241,7 +241,35 @@ export function RunCard() {
       <div className="k">하루 실행</div>
       <p className="note">자동 예약은 꺼져 있어요. 재구매 흐름은 오늘 상태 계산이 끝난 뒤에 돌아요. 누르면 접수하고, 진행은 아래에 보여요.</p>
       {runs.map((run) => <RunRow key={run.key} runKey={run.key} label={run.label} call={run.call} />)}
+      {can("JOB_RUN_RESUME") && <EarlierRuns />}
     </section>
+  );
+}
+
+const jobLabel = (key: string) => key.startsWith("crm.customer-state") ? "고객 상태 계산" : key.startsWith("crm.recovery") ? "관계 회복 평가"
+  : key.startsWith("crm.flow-evaluation") ? "재구매 흐름 평가" : key;
+
+/** 자정을 넘겨 끊긴 지난 실행. 오늘 실행과 섞지 않고 그 실행의 기준일 그대로 이어 간다. */
+function EarlierRuns() {
+  const list = useLoad(() => crm.unfinishedRuns(), []);
+  if (!list.data?.items.length) return null;
+  return (
+    <div className="stack" style={{ marginTop: 8 }}>
+      <p className="note" style={{ margin: 0 }}>끝나지 않은 지난 실행이 있어요. 그날 기준으로 이어 가요.</p>
+      {list.data.items.map((item) => <EarlierRun key={item.runId} item={item} onDone={list.reload} />)}
+    </div>
+  );
+}
+
+function EarlierRun({ item, onDone }: { item: { runId: string; jobKey: string; basisDate: string; processedCount: number }; onDone: () => Promise<void> }) {
+  const job = useLongRun<RunResult>(`resume.${item.runId}`);
+  return (
+    <div className="inline-panel">
+      <button className="btn small" disabled={job.running} onClick={() => void job.start(() => crm.resumeRun(item.runId)).then(onDone)}>
+        {job.running ? "이어 가는 중" : `${item.basisDate} ${jobLabel(item.jobKey)} 이어 가기`}</button>
+      {job.view && <span className="note" role="status">처리 <span className="num">{job.view.processedCount}</span>명 · {runStatus[job.view.status] ?? job.view.status}</span>}
+      <InlineProblem error={job.error} />
+    </div>
   );
 }
 

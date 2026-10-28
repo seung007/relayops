@@ -123,12 +123,33 @@ class ImprovementSessionController {
         return new Staff(membership.get().organizationId(), current.get().staff().id(), membership.get().role(), null);
     }
 
+    /** 지난 판단 기준 시각을 받아도 되는 허용 오차. 실제 회사는 지금(이 오차 안)만, 합성 회사만 과거를 고를 수 있다. */
+    static final java.time.Duration PAST_TOLERANCE = java.time.Duration.ofMinutes(10);
+
+    /**
+     * 과거 판단 기준 시각은 합성 회사에서만 받는다(설계서 부록 B-8 "개선 업무 화면 완주 보강"의 결과 단계 재현). 실제 회사가 지난 시각을 보내면 422.
+     * 형식 오류·미래 시각 거절은 서비스가 그대로 한다.
+     */
+    private ResponseEntity<?> pastAsOfRefused(HttpServletRequest request, long organizationId, String text) {
+        if (text == null || outcomes.syntheticOrganization(organizationId)) return null;
+        java.time.Instant at;
+        try {
+            at = java.time.OffsetDateTime.parse(text).toInstant();
+        } catch (java.time.format.DateTimeParseException e) {
+            return null;
+        }
+        if (!at.isBefore(java.time.Instant.now().minus(PAST_TOLERANCE))) return null;
+        return error(request, HttpStatus.UNPROCESSABLE_ENTITY, "PAST_AS_OF_SYNTHETIC_ONLY", "지난 판단 기준 시각은 합성 회사에서만 고를 수 있습니다.");
+    }
+
     /** 반복 문제 탐지(기존 IssueService.detect). asOf 필수, preview면 저장하지 않음. 규칙·기간·원천·중복 처리는 서비스 그대로. */
     @PostMapping("/issue-detections")
     ResponseEntity<?> detect(@RequestBody(required = false) JsonNode body, HttpServletRequest request) {
         Staff staff = staff(request, ISSUE_DECIDE);
         if (staff.denied() != null) return staff.denied();
         boolean preview = body != null && body.hasNonNull("preview") && body.get("preview").asBoolean();
+        ResponseEntity<?> past = pastAsOfRefused(request, staff.organizationId(), body == null ? null : text(body, "asOf"));
+        if (past != null) return past;
         return ResponseEntity.ok(issues.detect(staff.organizationId(), staff.userId(), body == null ? null : text(body, "asOf"), preview));
     }
 
@@ -214,6 +235,8 @@ class ImprovementSessionController {
     ResponseEntity<?> decideIssue(@PathVariable("id") long id, @RequestBody JsonNode body, HttpServletRequest request) {
         Staff staff = staff(request, ISSUE_DECIDE);
         if (staff.denied() != null) return staff.denied();
+        ResponseEntity<?> past = pastAsOfRefused(request, staff.organizationId(), text(body, "decidedAsOf"));
+        if (past != null) return past;
         return ResponseEntity.ok(issues.decide(staff.organizationId(), staff.userId(), id, text(body, "decision"), text(body, "reason"), text(body, "decidedAsOf")));
     }
 
@@ -239,6 +262,8 @@ class ImprovementSessionController {
     ResponseEntity<?> decideProposal(@PathVariable("id") long id, @RequestBody JsonNode body, HttpServletRequest request) {
         Staff staff = staff(request, PROPOSAL_DECIDE);
         if (staff.denied() != null) return staff.denied();
+        ResponseEntity<?> past = pastAsOfRefused(request, staff.organizationId(), text(body, "asOf"));
+        if (past != null) return past;
         List<String> secondary = new ArrayList<>();
         if (body.has("secondaryTargets")) body.get("secondaryTargets").forEach(t -> secondary.add(t.asText()));
         ImprovementService.Approval approval = new ImprovementService.Approval(text(body, "decision"), text(body, "reason"),
@@ -258,6 +283,8 @@ class ImprovementSessionController {
     ResponseEntity<?> outcome(@PathVariable("id") long id, @RequestBody JsonNode body, HttpServletRequest request) {
         Staff staff = staff(request, ACTION_WRITE);
         if (staff.denied() != null) return staff.denied();
+        ResponseEntity<?> past = pastAsOfRefused(request, staff.organizationId(), text(body, "asOf"));
+        if (past != null) return past;
         return ResponseEntity.ok(outcomes.record(staff.organizationId(), staff.userId(), id, text(body, "asOf"), text(body, "externalFactors"),
                 text(body, "limitations")));
     }

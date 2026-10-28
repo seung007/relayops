@@ -55,7 +55,15 @@ PR·push
 | `*_IMAGE` | `deploy.sh`가 릴리스 기록의 digest로 채움 |
 | 파일 권한 | 600 |
 
-비밀번호를 바꾸려면 `DEMO_PASSWORD`를 고치고 서버의 `.env`를 지운 뒤 다시 배포한다. 이때 DB 비밀번호도 새로 만들어지므로 `docker volume rm relayops_pgdata`로 데모 DB도 함께 지운다(시드로 다시 생성됨).
+비밀값은 `.env`나 DB 볼륨을 지우지 않고 `rotate-secret.sh`로 하나씩 바꾼다(데이터 보존). 바꾸기 전 `.env`를 `.env.bak-<UTC 시각>`(600)으로 남기고 그 줄만 바꾼다.
+
+| 바꿀 것 | 서버에서 | 다시 뜨는 것 |
+|---|---|---|
+| 검토자 기본 인증 | `printf '%s' "$새비밀번호" \| bash rotate-secret.sh demo-password` (저장소 비밀값 `DEMO_PASSWORD`도 같은 값으로 고침) | caddy |
+| 앱 DB 계정 | `bash rotate-secret.sh db-password`: DB에서 `ALTER ROLE`(값은 표준 입력) → `.env` → backend 순서 | backend |
+| 합성 시험 직원 7명 | `bash rotate-secret.sh staff-password`: 새 값과 `RELAYOPS_F0_SEED_PASSWORD_SYNC=true`를 적음. backend가 시작할 때 시드 계정만 새 값으로 맞추고 그 계정의 기존 세션을 끊음 | backend |
+
+DB 계정을 바꾸다 실패하면(ALTER 실패) `.env`는 그대로다. `.env`를 고친 뒤 backend가 뜨지 않으면 보관본으로 되돌리고 backend만 다시 띄운다.
 
 직접 만들 때는 `.env.example`을 복사하고 `docker run --rm caddy:2-alpine caddy hash-password --plaintext '비밀번호'` 결과를 작은따옴표로 감싸 넣는다.
 
@@ -308,8 +316,8 @@ ARM 확인: 이 작업 환경(x86)에서 qemu 에뮬레이션으로 네 이미�
 
 - compose가 늘 넘기는 값: 내부 AI 이름 `ai`, 예약 실행 꺼짐, 발송 스캔 꺼짐. 업무 시계 차이는 넣지 않는다(실제 시각). 값이 있으면 합성 설정이 아닌 실행이 시작을 거부하고, 시간 이동은 격리된 시험 환경에서만 쓴다.
 - 합성 가드가 시작 때 확인하는 것: 확인 값 true, DB에 합성 회사(RelayOps Demo·F0 시험 회사 A·B)만 있음, Python 주소가 내부 이름·사설 주소, 서비스 토큰. 하나라도 어긋나면 Java가 시작하지 않는다. 실제 고객 DB에 합성 데모를 켜지 않는다.
-- 열리는 주소(직원 세션): `POST /api/console/crm/policy-index/rebuild`(운영 관리자), `POST /api/console/crm/policy-search`(팀장·담당자), `POST /api/console/crm/type-shadow-runs`(운영 관리자). 모델은 SHADOW 그대로(직원 화면에 제안을 보이지 않음). SUGGEST 승격·유료 LLM·실제 발송은 열지 않는다. 관리 포트·Python·DB는 밖에 열지 않는다.
-- 직원 시험 계정: `bootstrap-env.sh`가 `RELAYOPS_F0_SEED_PASSWORD`를 무작위로 만든다(화면에 찍지 않음). 서버에서 `grep '^RELAYOPS_F0_SEED_PASSWORD=' ~/relayops/.env`로 읽어 검토자에게 기본 인증 비밀번호와 따로 전한다. 시드는 계정이 없을 때만 만들므로 이미 시험용 기본값으로 만든 DB는 비밀번호가 바뀌지 않는다. 그런 DB는 새 DB로 시작하거나 계정을 지우고 다시 시드한다(서버에서 사람이 판단).
+- 열리는 주소(직원 세션): `POST /api/console/crm/policy-index/rebuild`(운영 관리자), `POST /api/console/crm/policy-search`(팀장·담당자), `POST /api/console/crm/type-shadow-runs`(운영 관리자). 모델 전체 단계는 SHADOW 그대로다. 합성 설정에서만 운영 관리자가 설정 화면 "상담 유형 모델 제안"에서 사유를 남기고 합성 회사 하나의 직원 화면 제안을 켤 수 있다(`/api/console/crm/ml/suggest-scope`, 설계서 부록 B-8 "첫 범위 빠진 연결"). 유료 LLM·실제 발송은 열지 않는다. 관리 포트·Python·DB는 밖에 열지 않는다.
+- 직원 시험 계정: `bootstrap-env.sh`가 `RELAYOPS_F0_SEED_PASSWORD`를 무작위로 만든다(화면에 찍지 않음). 서버에서 `grep '^RELAYOPS_F0_SEED_PASSWORD=' ~/relayops/.env`로 읽어 검토자에게 기본 인증 비밀번호와 따로 전한다. 시드는 계정이 없을 때만 만들므로, 이미 시험용 기본값으로 만든 DB는 `bash rotate-secret.sh staff-password`로 시드 계정만 새 값으로 맞춘다(3장, DB·다른 계정은 그대로).
 
 ### 실행 확인(2026-10-28, 로컬 x86, 배포 아님)
 

@@ -67,6 +67,8 @@ services:
       # f0 합성 시드 직원 계정의 첫 비밀번호. 저장소에 적힌 시험용 기본값을 바깥 접속 계정에 쓰지 않도록 서버에서 만든 값을 필수로 받는다.
       # 시드는 계정이 없을 때만 만들므로 이미 만든 DB의 비밀번호는 바뀌지 않는다(docs/DEPLOYMENT.md 15장).
       RELAYOPS_F0_SEED_PASSWORD: ${RELAYOPS_F0_SEED_PASSWORD:?RELAYOPS_F0_SEED_PASSWORD 필요(bootstrap-env.sh가 만듦)}
+      # true면 시작할 때 시드 직원 계정만 위 값으로 맞추고 기존 세션을 끊음(rotate-secret.sh staff-password가 켬). 다른 계정·데이터는 그대로
+      RELAYOPS_F0_SEED_PASSWORD_SYNC: ${RELAYOPS_F0_SEED_PASSWORD_SYNC:-false}
       # 합성 데모(N6, docs/DEPLOYMENT.md 15장): RELAYOPS_PROFILES=f0,crm,crm-synthetic 이고 RELAYOPS_SYNTHETIC_ACKNOWLEDGED=true일 때만
       # Java→Python의 정책 검색·유형 그림자 경로가 열린다. 합성 가드가 DB에 합성 회사만 있는지·Python 주소가 내부 이름(ai)·사설 주소인지·
       # 서비스 토큰이 있는지 시작 때 확인한다. 예약 실행·발송 스캔은 끈다. 업무 시계 차이(business-clock-offset)는 넣지 않는다:

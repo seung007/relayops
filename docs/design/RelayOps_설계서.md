@@ -2698,6 +2698,9 @@ teams·team_members(용량·응대 상태·마지막 배정), saved_views(검증
 - 회사별 상태 계산 lane을 하나로 제한한다. 정기·정정 실행은 같은 state lease를 선점하며 동시에 활성 결과를 발행하지 못한다. active_run 교체는 예상 이전 active_run과 lease token을 함께 비교한다. SIMULATION은 운영 active_run을 교체하거나 흐름·집계를 발행하지 않는다.
 - 상태 계산 청크는 고객 ID 1,000명. 청크 결과와 마지막 고객 ID를 함께 커밋한다. 같은 청크 재처리는 run·customer 유일 키로 덮어쓰기 일치성을 검증한다.
 
+- 지금 구현(2026-10-28 S2, `feature/run-fencing`, 위 120초·30초는 목표값이고 구현은 5분 실행권): 실행기 대기열에서 시작할 때 실행권을 다시 확인해 만료·인수됐으면 준비·평가를 하나도 하지 않음(`LEASE_EXPIRED_BEFORE_START`). 묶음마다 실행권을 늘리고, 고객 한 명을 쓰기 전마다 소유를 읽어 확인하며 절반이 지났을 때만 늘림. 발행·실패 기록은 소유 확인과 같은 쓰기. 끝 정리(공유 메모리 해제)는 다른 실행자가 잡고 있지 않을 때만. 정정은 날짜 하나 안에서도 200명마다 따로 커밋해 실행권을 늘리고, 다른 실행자가 이어 받았으면 그 날짜 트랜잭션을 되돌리고 멈춤. 정정 실패 기록은 아직 이 실행자가 묶음을 가졌을 때만(이어 받은 실행자가 끝낸 날짜를 FAILED로 덮지 않음).
+- 자정 넘김: 시작 요청은 늘 그 회사의 오늘 실행. 지난 날짜의 미완료 실행(FAILED 또는 실행권 만료)은 `GET /api/console/crm/job-runs`로 보이고 `POST /api/console/crm/job-runs/{id}/resume`(그 작업을 시작할 수 있는 역할)으로 그 실행의 기준일·기준 시각·원천 경계·설정 복사본 그대로 이어 감. 합성 설정 예약 실행은 오늘 실행 전에 지난 미완료 실행을 먼저 이어 감. 근거: `crm/jobs/DailyCustomerRuns.java`, `crm/jobs/JobRunController.java`, `crm/state/CustomerStateCorrections.java`, 시험 `RunFencingTest` [코드 확인]
+
 #### 메시지 상태와 외부 호출
 
 PENDING → CLAIMED → DISPATCHING → ACCEPTED → DELIVERED이다. 부가 종료 상태는 FAILED / SKIPPED / EXPIRED이고 결과 미확정은 UNKNOWN이다.
