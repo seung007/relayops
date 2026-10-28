@@ -677,64 +677,67 @@ public class ConversationRepository {
      * 닫힌 상담은 AI 처리 중·사람 응답 필요·결정 대기·실행 실패·해결 확인 큐에 들어가지 않는다(옛 식도 상태·미결 행으로만 셈).
      */
     Map<String, Long> queueCountsFast(long organizationId, long userId) {
-        Map<String, Object> open = jdbc.sql("""
+        // 열린 상담·닫힌 상담의 미결 행·닫힌 수를 한 문장으로 읽는다. 한 문장은 한 스냅샷을 보므로, 도중에 다른 거래가 상담을 닫아도
+        // 같은 상담을 열린 쪽과 닫힌 쪽에서 두 번 세지 않는다(Codex 검토 R3, 기본 READ COMMITTED 그대로).
+        Map<String, Object> row = jdbc.sql("""
                 WITH pend AS (
                     SELECT conversation_id, (array_agg(required_authority ORDER BY id DESC))[1] AS authority
                     FROM approvals WHERE organization_id = :organizationId AND status = 'PENDING' GROUP BY conversation_id),
                 aip AS (SELECT DISTINCT conversation_id FROM ax_analysis_runs WHERE organization_id = :organizationId AND decided_at IS NULL),
-                tf AS (SELECT DISTINCT conversation_id FROM task_runs WHERE organization_id = :organizationId AND status = 'FAILED')
-                SELECT count(*) AS all_count,
-                       count(*) FILTER (WHERE COALESCE(mk.last_message_id, 0) > COALESCE(cr.last_read_message_id, 0)) AS unread,
-                       count(*) FILTER (WHERE aip.conversation_id IS NOT NULL) AS ai_processing,
-                       count(*) FILTER (WHERE c.status = 'IN_PROGRESS' AND (
-                           (c.handoff_reason IS NOT NULL AND c.handoff_reason <> 'TOOL_FAILURE') OR
-                           COALESCE(mk.last_customer_message_id, 0) > COALESCE(mk.last_public_agent_message_id, 0))) AS human_response_required,
-                       count(*) FILTER (WHERE pend.authority = 'AGENT') AS execution_confirmation,
-                       count(*) FILTER (WHERE pend.authority = 'MANAGER') AS exception_approval,
-                       count(*) FILTER (WHERE tf.conversation_id IS NOT NULL) AS execution_failed,
-                       count(*) FILTER (WHERE c.status = 'RESOLVED') AS resolution_confirmation
-                FROM conversations c
-                LEFT JOIN conversation_message_marks mk ON mk.organization_id = c.organization_id AND mk.conversation_id = c.id
-                LEFT JOIN conversation_reads cr ON cr.organization_id = c.organization_id AND cr.conversation_id = c.id AND cr.user_id = :userId
-                LEFT JOIN pend ON pend.conversation_id = c.id
-                LEFT JOIN aip ON aip.conversation_id = c.id
-                LEFT JOIN tf ON tf.conversation_id = c.id
-                WHERE c.organization_id = :organizationId AND c.status <> 'CLOSED'
+                tf AS (SELECT DISTINCT conversation_id FROM task_runs WHERE organization_id = :organizationId AND status = 'FAILED'),
+                open_counts AS (
+                    SELECT count(*) AS all_count,
+                           count(*) FILTER (WHERE COALESCE(mk.last_message_id, 0) > COALESCE(cr.last_read_message_id, 0)) AS unread,
+                           count(*) FILTER (WHERE aip.conversation_id IS NOT NULL) AS ai_processing,
+                           count(*) FILTER (WHERE c.status = 'IN_PROGRESS' AND (
+                               (c.handoff_reason IS NOT NULL AND c.handoff_reason <> 'TOOL_FAILURE') OR
+                               COALESCE(mk.last_customer_message_id, 0) > COALESCE(mk.last_public_agent_message_id, 0))) AS human_response_required,
+                           count(*) FILTER (WHERE pend.authority = 'AGENT') AS execution_confirmation,
+                           count(*) FILTER (WHERE pend.authority = 'MANAGER') AS exception_approval,
+                           count(*) FILTER (WHERE tf.conversation_id IS NOT NULL) AS execution_failed,
+                           count(*) FILTER (WHERE c.status = 'RESOLVED') AS resolution_confirmation
+                    FROM conversations c
+                    LEFT JOIN conversation_message_marks mk ON mk.organization_id = c.organization_id AND mk.conversation_id = c.id
+                    LEFT JOIN conversation_reads cr ON cr.organization_id = c.organization_id AND cr.conversation_id = c.id AND cr.user_id = :userId
+                    LEFT JOIN pend ON pend.conversation_id = c.id
+                    LEFT JOIN aip ON aip.conversation_id = c.id
+                    LEFT JOIN tf ON tf.conversation_id = c.id
+                    WHERE c.organization_id = :organizationId AND c.status <> 'CLOSED'),
+                -- 닫힌 상담의 AI 처리 중·결정 대기·실행 실패 행은 옛 식에서도 셌으므로 따로 더한다(대부분 0, 색인으로 좁힘)
+                closed_flags AS (
+                    SELECT count(DISTINCT a.conversation_id) FILTER (WHERE a.kind = 'AIP') AS ai_processing,
+                           count(DISTINCT a.conversation_id) FILTER (WHERE a.kind = 'AGENT') AS execution_confirmation,
+                           count(DISTINCT a.conversation_id) FILTER (WHERE a.kind = 'MANAGER') AS exception_approval,
+                           count(DISTINCT a.conversation_id) FILTER (WHERE a.kind = 'TF') AS execution_failed
+                    FROM (SELECT conversation_id, 'AIP' AS kind FROM aip
+                          UNION ALL
+                          SELECT conversation_id, authority FROM pend
+                          UNION ALL
+                          SELECT conversation_id, 'TF' FROM tf) a
+                    JOIN conversations c ON c.organization_id = :organizationId AND c.id = a.conversation_id AND c.status = 'CLOSED'),
+                closed_totals AS (
+                    SELECT COALESCE((SELECT closed_count FROM conversation_closed_counts WHERE organization_id = :organizationId), 0) AS closed,
+                           COALESCE((SELECT closed_with_messages FROM conversation_closed_counts WHERE organization_id = :organizationId), 0) AS with_messages,
+                           (SELECT count(*) FROM conversation_reads cr
+                            JOIN conversation_message_marks mk ON mk.organization_id = cr.organization_id AND mk.conversation_id = cr.conversation_id
+                            JOIN conversations c ON c.organization_id = cr.organization_id AND c.id = cr.conversation_id AND c.status = 'CLOSED'
+                            WHERE cr.organization_id = :organizationId AND cr.user_id = :userId AND cr.last_read_message_id >= mk.last_message_id) AS read_closed)
+                SELECT o.*, f.ai_processing AS closed_ai_processing, f.execution_confirmation AS closed_execution_confirmation,
+                       f.exception_approval AS closed_exception_approval, f.execution_failed AS closed_execution_failed,
+                       t.closed, t.with_messages, t.read_closed
+                FROM open_counts o CROSS JOIN closed_flags f CROSS JOIN closed_totals t
                 """).param("organizationId", organizationId).param("userId", userId).query().singleRow();
-        // 닫힌 상담의 AI 처리 중·결정 대기·실행 실패 행은 옛 식에서도 셌으므로 따로 더한다(대부분 0, 색인으로 좁힘)
-        Map<String, Object> closedFlags = jdbc.sql("""
-                SELECT count(DISTINCT a.conversation_id) FILTER (WHERE a.kind = 'AIP') AS ai_processing,
-                       count(DISTINCT a.conversation_id) FILTER (WHERE a.kind = 'AGENT') AS execution_confirmation,
-                       count(DISTINCT a.conversation_id) FILTER (WHERE a.kind = 'MANAGER') AS exception_approval,
-                       count(DISTINCT a.conversation_id) FILTER (WHERE a.kind = 'TF') AS execution_failed
-                FROM (SELECT conversation_id, 'AIP' AS kind FROM ax_analysis_runs WHERE organization_id = :organizationId AND decided_at IS NULL
-                      UNION ALL
-                      SELECT conversation_id, authority FROM (SELECT conversation_id, (array_agg(required_authority ORDER BY id DESC))[1] AS authority
-                                                              FROM approvals WHERE organization_id = :organizationId AND status = 'PENDING'
-                                                              GROUP BY conversation_id) p
-                      UNION ALL
-                      SELECT conversation_id, 'TF' FROM task_runs WHERE organization_id = :organizationId AND status = 'FAILED') a
-                JOIN conversations c ON c.organization_id = :organizationId AND c.id = a.conversation_id AND c.status = 'CLOSED'
-                """).param("organizationId", organizationId).query().singleRow();
-        Map<String, Object> closed = jdbc.sql("""
-                SELECT COALESCE((SELECT closed_count FROM conversation_closed_counts WHERE organization_id = :organizationId), 0) AS closed,
-                       COALESCE((SELECT closed_with_messages FROM conversation_closed_counts WHERE organization_id = :organizationId), 0) AS with_messages,
-                       (SELECT count(*) FROM conversation_reads cr
-                        JOIN conversation_message_marks mk ON mk.organization_id = cr.organization_id AND mk.conversation_id = cr.conversation_id
-                        JOIN conversations c ON c.organization_id = cr.organization_id AND c.id = cr.conversation_id AND c.status = 'CLOSED'
-                        WHERE cr.organization_id = :organizationId AND cr.user_id = :userId AND cr.last_read_message_id >= mk.last_message_id) AS read_closed
-                """).param("organizationId", organizationId).param("userId", userId).query().singleRow();
-        long closedCount = ((Number) closed.get("closed")).longValue();
-        long closedUnread = ((Number) closed.get("with_messages")).longValue() - ((Number) closed.get("read_closed")).longValue();
+        long closedCount = ((Number) row.get("closed")).longValue();
+        long closedUnread = ((Number) row.get("with_messages")).longValue() - ((Number) row.get("read_closed")).longValue();
         Map<String, Long> counts = new java.util.LinkedHashMap<>();
-        counts.put("ALL", ((Number) open.get("all_count")).longValue() + closedCount);
+        counts.put("ALL", ((Number) row.get("all_count")).longValue() + closedCount);
         for (ConversationService.QueueKey queue : ConversationService.QueueKey.values()) {
             if (queue == ConversationService.QueueKey.ALL) continue;
             String column = queue.name().toLowerCase();
             long value = switch (queue) {
                 case CLOSED -> closedCount;
-                case UNREAD -> ((Number) open.get("unread")).longValue() + closedUnread;
-                default -> ((Number) open.get(column)).longValue() + (closedFlags.containsKey(column) ? ((Number) closedFlags.get(column)).longValue() : 0);
+                case UNREAD -> ((Number) row.get("unread")).longValue() + closedUnread;
+                default -> ((Number) row.get(column)).longValue() + (row.containsKey("closed_" + column) ? ((Number) row.get("closed_" + column)).longValue() : 0);
             };
             counts.put(queue.name(), value);
         }

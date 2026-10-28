@@ -9,6 +9,10 @@
 - 이유: 목표 변경 후속 지시. 이력서에 넣을 공개 주소용 설명 페이지. CRM 자체를 공개하지 않으며, 로그인·상담·승인 버튼을 만들지 않음.
 - `apps/portfolio`: Next.js 정적 내보내기, 정의·대상·문제, 고객 기록 → 판단 → 직책별 업무 → 결과 → 개선 흐름, 합성 재현 환경의 실제 화면 10장(캡처 당시 CRM `c03d434`), 설계 선택 5가지, 실행·확인 범위와 설계만 한 범위 구분, 측정 표(당시 SHA·환경). 영상·PDF·구조도·GitHub 링크는 값이 있을 때만 보임(저장소 비공개라 GitHub 링크는 꺼 둠).
 - 검증: `npm ci` → `npm run build` 통과, `scripts/check.mjs`(내부 주소·비밀값 없음, 링크 대상 있음) 통과, 데스크톱 1440·모바일 390 너비에서 가로 넘침 없음·요청 실패 0. Vercel 게시는 아직(사용자 계정 환경에서 연결).
+### Codex 검토 수정 R3 (2026-10-28, 브랜치 `perf/list-and-restore`)
+
+- R3: 상담 목록 첫 쪽 큐별 수의 빠른 길이 열린 상담·닫힌 상담의 미결 행·닫힌 수를 세 SQL로 나눠 읽어, 사이에 다른 거래가 상담을 닫으면 같은 상담을 두 번 셀 수 있었음(기본 READ COMMITTED). 세 집계를 한 SQL 문장으로 합쳐 한 스냅샷에서 계산. 식과 색인은 그대로, 앱 전체 격리 수준은 바꾸지 않음.
+- 시험: `QueueCountMarksTest.oneResponseCountsFromOneSnapshotEvenIfAConversationClosesMidway`. 집계의 첫 SQL 실행 직후 다른 연결이 해결 확인 상담을 닫고 커밋하게 끼워 넣음. 고치기 전 ALL 5(기대 4)로 실패, 고친 뒤 통과. 기존 옛 식 대조 시험도 통과.
 
 ### 포트폴리오 전용 목표 변경 반영과 S3 재현 검증 (2026-10-28, 브랜치 `perf/list-and-restore`)
 
@@ -33,6 +37,10 @@
 - 비밀값: `deploy/rotate-secret.sh`(검토자 기본 인증·앱 DB 계정·합성 시험 직원 비밀번호를 한 값씩, `.env` 보관본 600, DB 볼륨·다른 값 그대로), 시드 직원 비밀번호 동기화(`RELAYOPS_F0_SEED_PASSWORD_SYNC`, 시드 계정만 다시 맞추고 기존 세션 끊음), 배포 문서 3·15장 안내 교체, CI에 문법·시험 추가, 배포 작업이 스크립트를 서버로 복사.
 - 개선 주소의 지난 판단 시각(탐지·문제 결정·제안 결정·결과 기록)은 합성 회사만, 실제 회사는 10분 넘게 지난 시각이면 422 `PAST_AS_OF_SYNTHETIC_ONLY`.
 - 검증: 새 `RunFencingTest` 6(대기열 만료 뒤 옛 실행자 평가 0·끝 정리 0, 도중 소유 상실 뒤 다음 고객 미평가, 어제 미완료 실행 명시 재개가 어제 기준일·커서 다음부터, 재개 주소 202→SUCCEEDED·어제 결과 발행·권한 없는 역할 404, 시드 비밀번호 동기화와 옛 세션 401·데이터 그대로, 지난 시각 422/합성 200) 통과, `AsyncRunApiTest` 5·`ImprovementClosureApiTest` 3·`CrmSyntheticSchedulerTest` 3 통과, `deploy/tests/rotate-secret-test.sh`·`synthetic-demo-config-test.sh` 통과. 백엔드 전체 94개 묶음 610건 실패 0, `docs:all` 오류 0·경고 50.
+### Codex 검토 수정 R1·R2 (2026-10-28, 브랜치 `feature/first-scope-closure`)
+
+- R1: CS 팀장이 흐름 조정 목록·검토 카드를 볼 때 각 제안의 근거(basis)에서 흐름 효과 지표(`comparison`·`groups`·`trigger`)를 중첩된 곳까지 뺌. 마케팅 담당자 응답은 그대로. 시험 `FlowAdjustmentApiTest.managerNeverReceivesEffectMetricsEvenNestedInBasis`(고치기 전 실패 확인).
+- R2: 저장된 모델 제안을 보이거나 제안 번호로 확정할 때 지금 그 회사의 모델 단계(전체 단계, 합성 범위가 있으면 회사 범위)가 SUGGEST인지 다시 봄. 끈 뒤에는 숨기고 제안 기반 확정은 422 `PREDICTION_NOT_APPLICABLE`, 수동 확정과 예측 이력은 그대로. 시험 `TypeSuggestionApiTest.aStoredSuggestionIsHiddenAndNotAcceptedOnceTheModelLeavesSuggest`(고치기 전 실패 확인), `LocalPythonIntegrationTest` 합성 회사 범위 SHADOW 전환 단계 추가.
 
 ### 첫 범위 빠진 연결: 이동표·문의 결과 기준 조정·내가 낸 요청·정책 최소 업무·직원 화면 모델 제안·고객 기본 진입 (2026-10-28, 브랜치 `feature/first-scope-closure`, base `feature/synthetic-demo-release`)
 

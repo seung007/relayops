@@ -6,14 +6,22 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.context.ActiveProfiles;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
+import javax.sql.DataSource;
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Proxy;
+import java.sql.Connection;
+import java.sql.PreparedStatement;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Random;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import static com.relayops.security.F0Flows.*;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -31,6 +39,7 @@ class QueueCountMarksTest {
 
     @Autowired JdbcTemplate db;
     @Autowired ConversationRepository conversations;
+    @Autowired DataSource dataSource;
 
     /** 옛 식(V58까지의 queueCounts, 유형 거르기 없음)을 그대로 옮긴 독립 계산. */
     Map<String, Long> reference(long org, long user) {
@@ -114,5 +123,76 @@ class QueueCountMarksTest {
         }
         assertThat(conversations.queueCounts(org, user, null)).as("닫힌 뒤 글").isEqualTo(reference(org, user));
         assertThat(conversations.queueCounts(org, userId(db, OWNER), null)).as("읽음 기록 없는 다른 직원").isEqualTo(reference(org, userId(db, OWNER)));
+    }
+
+    /**
+     * 한 응답의 큐별 수는 한 스냅샷에서 나온다(Codex 검토 R3). 집계의 첫 SQL이 실행된 바로 뒤에 다른 연결이 해결 확인 상담 하나를 닫고 커밋하게 끼워 넣는다.
+     * 여러 문장으로 나눠 읽으면 그 상담을 열린 쪽과 닫힌 쪽에서 두 번 세어(ALL이 하나 늘어) 전·후 어느 쪽과도 맞지 않는다.
+     */
+    @Test
+    void oneResponseCountsFromOneSnapshotEvenIfAConversationClosesMidway() {
+        long org = Long.parseLong(organizationId(db, F0SyntheticSeed.ORGANIZATION_B));
+        long user = userId(db, MANAGER);
+        long target = 0;
+        for (int i = 0; i < 4; i++) {
+            long customer = db.queryForObject("INSERT INTO customers(organization_id, external_key, name) VALUES (?, ?, '합성') RETURNING id", Long.class,
+                    org, "snap-" + i + "-" + System.nanoTime());
+            long c = db.queryForObject("INSERT INTO conversations(organization_id, customer_id, subject, status) VALUES (?, ?, '합성', 'IN_PROGRESS') RETURNING id",
+                    Long.class, org, customer);
+            message(org, c, "CUSTOMER", false);
+            if (i == 0) {
+                db.update("UPDATE conversations SET status = 'RESOLVED' WHERE id = ?", c);
+                target = c;
+            }
+        }
+        long closing = target;
+        Map<String, Long> before = reference(org, user);
+
+        AtomicBoolean armed = new AtomicBoolean(true);
+        Runnable closeElsewhere = () -> {
+            try (Connection other = dataSource.getConnection()) {
+                other.setAutoCommit(true);
+                try (PreparedStatement update = other.prepareStatement(
+                        "UPDATE conversations SET status = 'CLOSED', resolution_outcome = 'CONFIRMED_RESOLVED' WHERE id = ?")) {
+                    update.setLong(1, closing);
+                    update.executeUpdate();
+                }
+            } catch (java.sql.SQLException e) {
+                throw new IllegalStateException(e);
+            }
+        };
+        ConversationRepository hooked = new ConversationRepository(JdbcClient.create(afterFirstQuery(dataSource, armed, closeElsewhere)));
+        Map<String, Long> seen = hooked.queueCounts(org, user, null);
+        Map<String, Long> after = reference(org, user);
+
+        assertThat(armed.get()).as("끼워 넣은 커밋이 실제로 일어남").isFalse();
+        assertThat(after).isNotEqualTo(before);
+        assertThat(seen.get("ALL")).as("같은 상담을 두 번 세지 않음").isEqualTo(before.get("ALL"));
+        assertThat(List.of(before, after)).as("전 또는 후 한쪽과 같음").contains(seen);
+    }
+
+    /** 첫 executeQuery가 끝난 바로 뒤에 hook을 한 번 실행하는 연결 공급자. */
+    static DataSource afterFirstQuery(DataSource real, AtomicBoolean armed, Runnable hook) {
+        return (DataSource) Proxy.newProxyInstance(DataSource.class.getClassLoader(), new Class<?>[]{DataSource.class}, (dsProxy, dsMethod, dsArgs) -> {
+            Object result = invoke(real, dsMethod, dsArgs);
+            if (!(result instanceof Connection connection)) return result;
+            return Proxy.newProxyInstance(Connection.class.getClassLoader(), new Class<?>[]{Connection.class}, (cProxy, cMethod, cArgs) -> {
+                Object made = invoke(connection, cMethod, cArgs);
+                if (!(made instanceof PreparedStatement statement)) return made;
+                return Proxy.newProxyInstance(PreparedStatement.class.getClassLoader(), new Class<?>[]{PreparedStatement.class}, (sProxy, sMethod, sArgs) -> {
+                    Object value = invoke(statement, sMethod, sArgs);
+                    if ("executeQuery".equals(sMethod.getName()) && armed.getAndSet(false)) hook.run();
+                    return value;
+                });
+            });
+        });
+    }
+
+    private static Object invoke(Object target, java.lang.reflect.Method method, Object[] args) throws Throwable {
+        try {
+            return method.invoke(target, args);
+        } catch (InvocationTargetException e) {
+            throw e.getCause();
+        }
     }
 }

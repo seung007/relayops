@@ -114,6 +114,36 @@ class FlowAdjustmentApiTest {
     }
 
     @Test
+    void managerNeverReceivesEffectMetricsEvenNestedInBasis() {
+        String effect = """
+                {"inquiryRates": [], "comparison": {"status": "NO_CLEAR_DIFFERENCE"}, "groups": {"TREATMENT": {"assigned": 40}, "CONTROL": {"assigned": 40}},
+                 "trigger": {"treatmentConsentStopShare": 0.1, "controlConsentStopShare": 0.0}}""";
+        db.update("""
+                INSERT INTO crm_flow_adjustments(organization_id, flow_key, layer, change_kind, basis)
+                VALUES (?, 'CONSUMABLE_REORDER_V1', 'EFFECT', 'REDUCE_TO_ONE_STEP', ?::jsonb)""", orgA, effect);
+        // 문의 층 제안의 근거 카드에 앞서 열린 효과 제안이 통째로 들어간 경우(중첩 basis)
+        db.update("""
+                INSERT INTO crm_flow_adjustments(organization_id, flow_key, layer, change_kind, basis, requested_by, requester_note, status, decided_at)
+                VALUES (?, 'CONSUMABLE_REORDER_V1', 'INQUIRY', 'REDUCE_TO_ONE_STEP', ?::jsonb, ?, '시험 제안', 'REJECTED', now())""",
+                orgA, "{\"inquiryRates\": [], \"open\": {\"layer\": \"EFFECT\", \"basis\": " + effect + "}}", userId(db, MANAGER));
+
+        Session manager = as(MANAGER);
+        JsonNode list = manager.http().get(BASE).json().get("items");
+        JsonNode review = manager.http().get(BASE + "/review").json();
+        assertThat(list).hasSize(2);
+        assertThat(review.get("open").get("layer").asText()).as("열린 효과 제안 자체는 보임").isEqualTo("EFFECT");
+        for (JsonNode seen : List.of(list, review)) {
+            for (String key : List.of("comparison", "groups", "trigger")) {
+                assertThat(seen.findValue(key)).as("CS 팀장 응답 어디에도 " + key + " 없음").isNull();
+            }
+        }
+
+        JsonNode marketerList = as(MARKETER).http().get(BASE).json().get("items");
+        assertThat(marketerList.findValue("comparison")).as("마케팅 담당자는 그대로 봄").isNotNull();
+        assertThat(marketerList.findValue("trigger")).isNotNull();
+    }
+
+    @Test
     void agentAndPlannerCannotSeeIt() {
         assertThat(as(AGENT).http().get(BASE + "/review").status()).isEqualTo(403);
         assertThat(as(PLANNER).http().get(BASE).status()).isEqualTo(403);
