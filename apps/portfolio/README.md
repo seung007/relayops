@@ -14,12 +14,23 @@ npm run build   # next build(정적 내보내기 out/) + scripts/check.mjs
 
 ## Vercel 연결(기존 계정, 무료 Hobby)
 
-1. Vercel → Add New → Project → 이 저장소를 고른다. 다른 기존 프로젝트를 고치지 않고 새 프로젝트로 만든다.
-2. Root Directory: `apps/portfolio`. Framework Preset: Next.js(자동). Build Command·Output은 기본값.
-3. 환경 변수: 없음. 비밀값을 넣지 않는다.
-4. 배포 뒤 비로그인 브라우저(시크릿 창)와 휴대폰에서 주소를 열어 본다.
+| 항목 | 값 |
+|---|---|
+| 저장소 | `seung007/relayops`(비공개라 Vercel GitHub 앱에 이 저장소 접근 허용 필요) |
+| 브랜치 | 병합 전에는 `feature/portfolio-page`(미리보기 배포), 병합 뒤에는 `main`(Production Branch) |
+| Root Directory | `apps/portfolio` |
+| Framework Preset | Next.js(자동 감지) |
+| Install Command | `npm ci`(기본값 그대로 두어도 같음) |
+| Build Command | `npm run build`(기본값. `next build` 뒤 `scripts/check.mjs`가 돌아 실패하면 배포 중단) |
+| Output Directory | 기본값(Next.js 프리셋이 정적 내보내기를 처리) |
+| Node.js | 20.x 이상(`package.json` `engines`) |
+| 환경 변수 | 없음. 이름도 값도 넣지 않는다 |
 
-저장소가 비공개면 Vercel이 저장소를 읽을 권한(GitHub 앱 연결)이 필요하다. 페이지의 GitHub 링크는 `content/site.ts`의 `github.public`을 `true`로 바꿀 때만 보인다(비공개 저장소 링크는 방문자에게 404).
+1. Vercel → Add New → Project → 위 저장소를 고른다. 다른 기존 프로젝트를 고치지 않고 새 프로젝트로 만든다.
+2. 위 표대로 설정하고 Deploy.
+3. 배포 뒤 비로그인 브라우저(시크릿 창)와 휴대폰 폭에서 주소를 열어 본다. 화면 10장·표·바닥글이 보이고, 가로로 넘치지 않고, 요청 실패가 없어야 한다.
+
+페이지의 GitHub 링크는 `content/site.ts`의 `github.public`을 `true`로 바꿀 때만 보인다(비공개 저장소 링크는 방문자에게 404).
 
 ## 자료 연결
 

@@ -35,7 +35,8 @@ const results = [
   { what: "강제 종료 뒤 재개(하루 흐름 평가)", value: "100명 처리 뒤 SIGKILL → 같은 run이 고객 102 다음부터 끝까지, 진입 2,753·중복 0", env: `합성 재현, ${site.crmSha}` },
   { what: "AI 서버 장애 격리", value: "Python 정지 중 업무 조회 200, 정책 검색은 503(사람 확인 안내), 사용 중 색인 판 유지", env: `합성 재현, ${site.crmSha}` },
   { what: "전체 서비스 복원", value: "별도 환경에 DB 복원 → 행 수 일치, 모델 해시 통과, 정책 색인 다시 만들기 뒤 검색·대표 업무 정상", env: `로컬 재현(실제 서버 밖 저장소 복원은 미실행), ${site.crmSha}` },
-  { what: "상담 목록 큐별 수 SQL", value: "400~421ms → 116~136ms (DB 시간만, HTTP 부하 재측정은 미실행)", env: `고객 10만 명 합성 자료, ${site.crmSha}` },
+  { what: "상담 목록 큐별 수 SQL", value: "400~421ms → 116~136ms (DB 시간)", env: `고객 10만 명 합성 자료, ${site.crmSha}` },
+  { what: "상담 목록 첫 쪽 HTTP", value: "초당 2건: p95 434ms → 123ms, 초당 10건: 바꾸기 전은 밀려 2,015건 실패 → 바꾼 뒤 p95 122ms·오류 0 (상담 목록만 잼)", env: `고객 10만 명 합성 자료 사본, 세션 20·600초, ${site.crmSha}` },
   { what: "상담 유형 모델(합성 시험 1,120건)", value: "전체 정확도 0.567, macro-F1 0.4803. 문턱 이상만 제안: 93건(8.3%) 중 정확도 0.9462", env: "합성 데이터 평가. 실제 상담 성능이 아님" },
   { what: "백엔드 자동 시험", value: "95개 묶음 611건 실패 0", env: `${site.crmSha}` },
 ];
@@ -136,7 +137,7 @@ export default function Home() {
             <tbody>{results.map((r) => <tr key={r.what}><th scope="row">{r.what}</th><td>{r.value}</td><td>{r.env}</td></tr>)}</tbody>
           </table>
         </div>
-        <p className="sub">한계: 합성 데이터 결과이며 실제 운영 성과가 아닙니다. 상담 목록 HTTP 지연은 고객 10만 명 자료로 다시 재지 못했습니다. 모델 제안 정확도 0.9462는 문턱을 넘은 8.3%에 대한 값이고 전체 정확도는 0.567입니다.</p>
+        <p className="sub">한계: 합성 데이터 결과이며 실제 운영 성과가 아닙니다. 상담 목록 HTTP는 그 요청만 따로 쟀고, 다섯 가지 조회를 섞으며 상태 계산을 함께 돌린 원래 조건으로는 다시 재지 않았습니다. 모델 제안 정확도 0.9462는 문턱을 넘은 8.3%에 대한 값이고 전체 정확도는 0.567입니다.</p>
       </section>
 
       <footer className="foot">
