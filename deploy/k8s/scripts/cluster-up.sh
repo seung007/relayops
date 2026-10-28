@@ -27,6 +27,7 @@ print("\n".join(out))
 PY
     log "검증 환경용 runc 감싸개를 씀(음수 oom_score_adj → 0)"
   fi
+  ensure_kind_network
   "$KIND" create cluster --config "$config" --wait 240s
 fi
 require_context

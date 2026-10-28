@@ -39,6 +39,23 @@ import_image() {
 }
 
 # kind Docker 네트워크의 IPv4 대역과, 그 대역 끝쪽의 고정 주소(DB .x.255.10 꼴, 노드가 받는 앞쪽 주소와 겹치지 않음)
+# kind가 만드는 "kind" 네트워크는 Docker 판에 따라 IPv4 대역이 자동 할당이라 고정 주소(--ip)를 거절한다(GitHub 러너에서 확인).
+# 클러스터를 만들기 전에 겹치지 않는 IPv4 대역으로 직접 만들어 두면 kind는 있는 네트워크를 그대로 쓴다. 이미 있으면 건드리지 않는다.
+ensure_kind_network() {
+  docker network inspect kind >/dev/null 2>&1 && return 0
+  local subnet
+  subnet=$(docker network ls -q | xargs -r docker network inspect -f '{{range .IPAM.Config}}{{.Subnet}} {{end}}' | python3 -c '
+import ipaddress, sys
+used = [ipaddress.ip_network(x) for x in sys.stdin.read().split() if "." in x]
+for third in range(30, 15, -1):
+    net = ipaddress.ip_network(f"172.{third}.0.0/16")
+    if not any(net.overlaps(u) for u in used):
+        print(net); break
+')
+  [ -n "$subnet" ] || die "kind 네트워크에 쓸 빈 IPv4 대역(172.16~30.0.0/16)이 없음"
+  docker network create -d bridge -o com.docker.network.bridge.enable_ip_masquerade=true --subnet "$subnet" kind >/dev/null
+  log "kind 네트워크를 고정 대역 $subnet 으로 만듦"
+}
 kind_subnet() { docker network inspect kind -f '{{range .IPAM.Config}}{{.Subnet}} {{end}}' | tr ' ' '\n' | grep -m1 '\.'; }
 fixed_ip() { python3 -c "import ipaddress,sys; n=ipaddress.ip_network(sys.argv[1]); print(n.broadcast_address-int(sys.argv[2]))" "$(kind_subnet)" "$1"; }
 db_ip() { fixed_ip 245; }

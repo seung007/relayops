@@ -19,7 +19,7 @@ up() {
     docker run -d --name "$DB_CONTAINER" --network kind --ip "$ip" --restart unless-stopped \
       -e POSTGRES_DB=relayops -e POSTGRES_USER=relayops -e POSTGRES_PASSWORD="$password" \
       -v "$DB_VOLUME:/var/lib/postgresql/data" --health-cmd "pg_isready -U relayops -d relayops" --health-interval 5s \
-      "$PG_IMAGE" >/dev/null
+      "$PG_IMAGE" >/dev/null || die "DB 컨테이너를 kind 네트워크 고정 주소 $ip 로 만들지 못함. kind 네트워크를 cluster-up.sh가 만들었는지 확인(다른 도구가 만든 경우 대역이 자동 할당이라 고정 주소를 거절함)"
     log "DB 컨테이너 $DB_CONTAINER($ip, 볼륨 $DB_VOLUME)"
   fi
   wait_ready

@@ -500,10 +500,28 @@ powershell -ExecutionPolicy Bypass -File .\deploy\pc\tunnel.ps1 -CopySecret # �
 
 구성과 이유는 설계서 6부 3장 "Kubernetes 확장 배치 계약", 파일은 `deploy/k8s/`. 기존 Compose(16·17장)와 따로 돈다: DB 사본·포트(입구 127.0.0.1:18892)·볼륨이 다르다. 두 환경을 동시에 켜도 되지만 같은 DB를 쓰지 않는다.
 
+두 실행 방식은 함께 남긴다. 공개 시연의 기본은 PC·터널(17장)이고, Kubernetes는 분산 실행(복제본·작업자 분리·장애 복구·무중단 배포·자동 확장)을 보이는 별도 환경이다.
+
+| 항목 | PC·터널(17장, 기본) | Kubernetes(이 장) |
+|---|---|---|
+| 셸 | Windows PowerShell | WSL2 Ubuntu bash |
+| 시작 | `powershell -ExecutionPolicy Bypass -File .\deploy\pc\start.ps1`(다시 켤 때 `-SkipBuild`) | `bash deploy/k8s/scripts/start.sh`(처음은 18-2) |
+| 멈춤 | `stop.ps1` | `bash deploy/k8s/scripts/stop.sh` |
+| 입구(터널이 잇는 곳) | `127.0.0.1:18890` | `127.0.0.1:18892` |
+| 로컬 화면 | `127.0.0.1:18880`(직원)·`18881`(고객) | 없음(Vercel 화면만) |
+| 실행 | Compose 한 벌: Java 1개가 화면 요청과 긴 작업을 함께 처리 | Java API 2개 + 작업자(긴 작업 전담), 입구 2개, Python 1개 |
+| 비밀값 파일 | `deploy\synthetic\.env` | `deploy/k8s/.env` |
+| DB | Docker 볼륨(`relayops-synthetic` 묶음) | `relayops-k8s-postgres` 컨테이너 볼륨(별도 사본) |
+| 시연 DB 복원 | `restore-db.ps1 -DumpPath … -Sha256 …` | `db.sh restore <덤프> <sha256>` |
+| 초기화(지움) | `reset.ps1`(확인 문구) | `destroy.sh`(확인 문구, DB는 `--with-db`와 두 번째 확인) |
+
+Vercel은 한 번에 한 입구만 가리킨다. 두 환경의 `RELAYOPS_EDGE_SECRET`은 따로 만들어지므로, 입구를 바꿀 때는 `RELAYOPS_BACKEND_URL`과 `RELAYOPS_EDGE_SECRET`을 함께 바꾸고 두 앱을 다시 배포한다.
+
 ### 18-1. 준비물
 
 - Windows: Docker Desktop(WSL2 엔진). **명령은 WSL2 Ubuntu 셸에서** 저장소 폴더로 실행한다(kind·kubectl·bash 스크립트). Docker Desktop 설정 → Resources에서 WSL에 CPU 4개·메모리 10GB 이상, 디스크 여유 15GB 이상 권장(검증 환경: CPU 4·메모리 15GB에서 클러스터+앱+관측 실행).
 - Docker Desktop의 Kubernetes 기능은 켜지 않는다(kind가 따로 만듦).
+- `cluster-up.sh`는 kind보다 먼저 `kind` Docker 네트워크를 겹치지 않는 IPv4 대역(172.30.0.0/16부터 내려가며)으로 만든다. DB 컨테이너가 이 네트워크의 고정 주소를 쓰는데, kind가 직접 만든 네트워크는 Docker 판에 따라 대역이 자동 할당이라 고정 주소를 거절한다. 이미 `kind` 네트워크가 있으면 건드리지 않는다.
 - 도구: `bash deploy/k8s/scripts/install-tools.sh`(kind v0.27.0·kubectl v1.32.2, SHA-256 확인 뒤 `~/.local/bin`에 설치). Java 17(이미지용 jar 빌드), Node 22(점검 스크립트).
 
 ### 18-2. 처음 한 번
