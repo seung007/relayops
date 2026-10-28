@@ -263,6 +263,42 @@ export const crm = {
   requestProposalApproval: (proposalId: number) => call<unknown>("POST", `/crm/proposals/${proposalId}/approval-requests`),
   decideProposal: (proposalId: number, body: ProposalDecision) =>
     call<unknown>("POST", `/crm/proposals/${proposalId}/decision`, { ...body, asOf: new Date().toISOString() }),
+  // 고정 업무 보기 한 쪽(기본 50건·최대 100건). 담당자는 자기 담당만, 나머지는 회사 전체(설계서 부록 B-3)
+  workView: (view: WorkViewName, size = 50, cursor?: string | null) =>
+    call<WorkViewPage>("GET", `/crm/work-views/${view}?size=${size}${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`),
+  caution: (customerId: string) => call<CautionSummary>("GET", `/crm/customers/${encodeURIComponent(customerId)}/caution`),
+  setCaution: (customerId: string, body: { reasonCode: string; evidenceConversationId: string; description: string; protectedUserId: string; reviewDueOn?: string }) =>
+    call<CautionFlag>("POST", `/crm/customers/${encodeURIComponent(customerId)}/caution`, body),
+  reviewCaution: (flag: CautionFlag, note: string) =>
+    call<CautionFlag>("POST", `/crm/customers/${encodeURIComponent(flag.customerId)}/caution/${flag.id}/review`, { rowVersion: flag.rowVersion, note }),
+  releaseCaution: (flag: CautionFlag, reason: string) =>
+    call<CautionFlag>("POST", `/crm/customers/${encodeURIComponent(flag.customerId)}/caution/${flag.id}/release`, { rowVersion: flag.rowVersion, reason }),
+  cautionReviews: () => call<{ items: CautionFlag[] }>("GET", "/crm/caution-reviews"),
+  handoff: (conversationId: string, body: { toUserId: string | null; reason: string; request: string; doneSoFar?: string; cautions?: string; evidenceRefs?: string }) =>
+    call<unknown>("POST", `/crm/conversations/${encodeURIComponent(conversationId)}/handoff`, body),
+  handoffs: (conversationId: string) => call<{ items: Handoff[] }>("GET", `/crm/conversations/${encodeURIComponent(conversationId)}/handoffs`),
+};
+
+export type WorkViewName = "REFUND" | "APPROVAL" | "CAUTION";
+export type WorkViewItem = {
+  conversationId: string; customerId: string; status?: string; assigneeId?: string; assigneeName?: string; createdAt?: string; updatedAt?: string;
+  confirmedType?: string; refundDueOn?: string; openClaims?: number; approvalPending?: boolean;
+  approvalId?: string; expiresAt?: string; expired?: boolean; requiredAuthority?: string; authorityReason?: string; reason?: string; requestedAt?: string;
+  requester?: string; amountKrw?: number; requestedByMe?: boolean;
+  cautionId?: string; reasonCode?: string; guidance?: string; reviewDueOn?: string; protectedUser?: string;
+};
+export type WorkViewPage = { view: WorkViewName; scope: "PERSONAL" | "TEAM"; items: WorkViewItem[]; page: { size: number; hasNext: boolean; nextCursor?: string } };
+export type CautionFlag = {
+  id: string; customerId: string; status: "ACTIVE" | "RELEASED"; reasonCode: string; evidenceConversationId: string; description?: string;
+  protectedUserId: string; protectedUserName?: string; reviewDueOn: string; createdBy?: string; createdAt: string; releasedAt?: string; releaseReason?: string; rowVersion: number;
+};
+export type CautionSummary = {
+  active?: CautionFlag; automationExcluded: boolean;
+  history: Array<{ id: string; flagId: string; action: "SET" | "REVIEWED" | "RELEASED"; note?: string; reviewDueOn?: string; occurredAt: string; actor?: string }>;
+};
+export type Handoff = { id: string; from?: string; to?: string; by?: string; reason: string; request: string; doneSoFar?: string; cautions?: string; evidenceRefs?: string; createdAt: string };
+export const cautionReasonLabel: Record<string, string> = {
+  ABUSIVE_LANGUAGE: "폭언·욕설", THREAT: "위협", REPEATED_UNREASONABLE_DEMAND: "반복된 무리한 요구", RETURN_ABUSE: "반품 악용", OTHER_CONDUCT: "기타 응대 곤란 행동",
 };
 
 export type ConversationPageQuery = { queue?: string; type?: string; size?: number; cursor?: string };
@@ -333,6 +369,7 @@ export const timelineLabel: Record<string, string> = {
   IN_PROGRESS: "진행 중", SNOOZED: "대기",
   CANDIDATE: "후보", CONFIRMED: "확정", REJECTED: "반려", CLOSED: "종결", DRAFT: "작성 중", APPROVED: "승인",
   PLANNED: "계획", MEASURING: "측정 중", COMPLETED: "완료", CANCELED: "취소",
+  CAUTION_FLAG_SET: "주의 표시 등록", CAUTION_FLAG_REVIEWED: "주의 표시 재검토", CAUTION_FLAG_RELEASED: "주의 표시 해제",
 };
 export const taskLabel: Record<string, string> = {
   RECOVERY_CHECK: "회복 확인", SEVERE_REVIEW: "심각 의견 즉시 검토", NOT_READY_BY_WAIT_DEADLINE: "대기 기한까지 처리 준비 안 됨",

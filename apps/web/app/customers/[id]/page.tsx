@@ -7,7 +7,7 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
-  compensationLabel, conditionLabel, crm, type CustomerRisk, type CustomerState, reasonLabel, stageLabel, stateRunStatusLabel, taskLabel, type Timeline,
+  cautionReasonLabel, compensationLabel, conditionLabel, crm, type CustomerRisk, type CustomerState, reasonLabel, stageLabel, stateRunStatusLabel, taskLabel, type Timeline,
   type TimelineItem, timelineLabel,
 } from "@/lib/crm-api";
 import type { CustomerProfile } from "@/lib/contracts";
@@ -15,6 +15,7 @@ import { formatDate, formatDateTime } from "@/lib/shell";
 import { useSession } from "@/lib/session";
 import { Empty, Forbidden, InlineProblem, Loading, Problem, Waiting } from "@/lib/states";
 import { useAction, useLoad } from "@/lib/use-load";
+import { CautionCard } from "@/lib/caution";
 
 type Kind = "order" | "back" | "cs" | "message" | "care";
 type Event = { id: string; at: Date; kind: Kind; title: string; meta: string; hot: boolean };
@@ -32,8 +33,8 @@ function toEvent(item: TimelineItem, index: number): Event {
   const meta = [
     item.orderId && `주문 ${item.orderId}`, item.conversationId && `상담 ${item.conversationId}`,
     item.messagePurpose && `${timelineLabel[item.messagePurpose] ?? "메시지"}${item.messageStep ? ` ${item.messageStep}차` : ""}`,
-    item.status && (timelineLabel[item.status] ?? taskLabel[item.status] ?? "상태 변경"), item.score !== undefined && `${item.score}점`,
-    item.validOrder === false && "유효 주문 아님", item.detail && (taskLabel[item.detail] ?? compensationLabel[item.detail] ?? null),
+    item.status && !item.type.startsWith("CAUTION_") && (timelineLabel[item.status] ?? taskLabel[item.status] ?? "상태 변경"), item.score !== undefined && `${item.score}점`,
+    item.validOrder === false && "유효 주문 아님", item.detail && (taskLabel[item.detail] ?? compensationLabel[item.detail] ?? cautionReasonLabel[item.detail] ?? null),
     item.amountKrw !== undefined && `${item.amountKrw.toLocaleString("ko-KR")}원`, item.basisRevision && item.type !== "RECOVERY_ENTERED" && `근거 ${item.basisRevision}판`,
     item.outcome && (timelineLabel[item.outcome] ?? "결과 확인"),
   ].filter(Boolean).join(" · ");
@@ -86,6 +87,7 @@ export default function CustomerDetailPage() {
       <div className="grid-2">
         <StateCard state={view} />
         <aside className="stack">
+          {can("CAUTION_READ") && <CautionCard customerId={id} />}
           {can("CUSTOMER_RISK_READ") && <RiskCard customerId={id} risk={risk.data} error={risk.error} retry={risk.reload} />}
           {profile.data?.value !== undefined && <ValueCard value={profile.data.value} />}
           {can("FLOW_EVALUATE") && <FlowEvaluateCard customerId={id} />}

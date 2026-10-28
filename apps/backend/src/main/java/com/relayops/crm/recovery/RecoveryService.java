@@ -1,5 +1,6 @@
 package com.relayops.crm.recovery;
 
+import com.relayops.crm.caution.CustomerCaution;
 import com.relayops.crm.risk.CustomerRiskService;
 import com.relayops.crm.risk.RiskModel;
 import com.relayops.crm.risk.RiskModel.Evidence;
@@ -216,7 +217,7 @@ public class RecoveryService {
         } else if (!"GRANTED".equals(messages.consent(organizationId, customerId))) {
             status = "SKIPPED";
             reason = "CONSENT_NOT_GRANTED";
-        } else if (Boolean.TRUE.equals(db.queryForObject("SELECT automation_excluded FROM customers WHERE organization_id = ? AND id = ?",
+        } else if (Boolean.TRUE.equals(db.queryForObject(CustomerCaution.AUTOMATION_EXCLUDED_SQL,
                 Boolean.class, organizationId, customerId))) {
             status = "SKIPPED";
             reason = "CAUTION_FLAG";
@@ -280,7 +281,7 @@ public class RecoveryService {
             if (!now.isBefore(entry.enteredAt().plus(RecoveryConfirmations.TOKEN_LIFETIME))) return refuse(entry, RequestFailure.OBSERVATION_CLOSED, null);
             if (!allReady(organizationId, entry.basisConversationIds())) return refuse(entry, RequestFailure.BASIS_NOT_READY, null);
             if (!"GRANTED".equals(messages.consent(organizationId, customerId))) return refuse(entry, RequestFailure.CONSENT_NOT_GRANTED, null);
-            if (Boolean.TRUE.equals(db.queryForObject("SELECT automation_excluded FROM customers WHERE organization_id = ? AND id = ?", Boolean.class,
+            if (Boolean.TRUE.equals(db.queryForObject(CustomerCaution.AUTOMATION_EXCLUDED_SQL, Boolean.class,
                     organizationId, customerId))) return refuse(entry, RequestFailure.CAUTION_FLAG, null);
             Instant allowed = RecoveryMessages.firstAllowed(now, zone);
             if (allowed.isAfter(now)) return refuse(entry, RequestFailure.OUTSIDE_SEND_WINDOW, allowed);

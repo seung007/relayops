@@ -1,5 +1,6 @@
 package com.relayops.crm.recovery;
 
+import com.relayops.crm.caution.CustomerCaution;
 import com.relayops.crm.state.CrmProfile;
 import org.springframework.context.annotation.Profile;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -71,7 +72,7 @@ public class RecoveryMessages {
             return finish(organizationId, key, "EXPIRED", "SEND_WINDOW_PASSED", now);
         }
         if (!"GRANTED".equals(consent(organizationId, customerId))) return finish(organizationId, key, "SKIPPED", "CONSENT_NOT_GRANTED", now);
-        Boolean caution = db.queryForObject("SELECT automation_excluded FROM customers WHERE organization_id = ? AND id = ?", Boolean.class,
+        Boolean caution = db.queryForObject(CustomerCaution.AUTOMATION_EXCLUDED_SQL, Boolean.class,
                 organizationId, customerId);
         if (Boolean.TRUE.equals(caution)) return finish(organizationId, key, "SKIPPED", "CAUTION_FLAG", now);
         if (now.isBefore(firstAllowed(now, zone)) || now.isBefore(scheduled)) {

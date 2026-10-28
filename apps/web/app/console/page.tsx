@@ -13,6 +13,7 @@ import { formatDateTime, PageHead } from "@/lib/shell";
 import { Empty, Forbidden, InlineProblem, Loading, Problem } from "@/lib/states";
 import { useAction, useLoad } from "@/lib/use-load";
 import { useConversationPages } from "@/lib/use-pages";
+import { CautionReviewList, HandoffForm, HandoffHistory, WorkViews } from "@/lib/caution";
 
 const statusLabel: Record<string, string> = { IN_PROGRESS: "진행 중", SNOOZED: "고객 대기", RESOLVED: "해결됨", CLOSED: "종료" };
 const statusPill: Record<string, string> = { IN_PROGRESS: "sky", SNOOZED: "butter", RESOLVED: "mint", CLOSED: "" };
@@ -52,6 +53,8 @@ export default function ConsolePage() {
             )}
         </section>
         <aside className="stack">
+          <WorkViews picked={picked} onPick={setPicked} />
+          {can("CAUTION_MANAGE") && <section className="card rise"><div className="k">주의 표시 재검토</div><CautionReviewList key={`${generation}:${version}`} /></section>}
           {picked ? <ConversationPanel key={picked} id={picked} onChanged={() => setVersion((n) => n + 1)} />
             : <section className="card rise"><Empty title="왼쪽에서 상담을 고르세요" mascot={false} /></section>}
           {can("CONVERSATION_TYPE_READ") && <TypeCard conversationId={picked} />}
@@ -104,6 +107,8 @@ function ConversationPanel({ id, onChanged }: { id: string; onChanged: () => voi
       {can("CONVERSATION_WRITE") && open && <ReplyForm id={id} onDone={reload} />}
       {can("CONVERSATION_WRITE") && open && <StatusForm id={id} status={conversation.status} onDone={reload} />}
       {can("CONVERSATION_ASSIGN") && <AssignForm id={id} current={conversation.assignedUserId ? String(conversation.assignedUserId) : null} onDone={reload} />}
+      {can("CONVERSATION_HANDOFF") && open && <HandoffForm conversationId={id} onDone={reload} />}
+      <HandoffHistory key={`${id}:${conversation.assignedUserId ?? ""}`} conversationId={id} />
       {(data.commerce?.cancellations ?? []).filter((c) => c.approvalStatus === "PENDING").map((c) => (
         can("TRANSACTION_APPROVAL_DECIDE") && <ApprovalForm key={c.approvalId} approvalId={c.approvalId} authority={c.requiredAuthority} onDone={reload} />
       ))}

@@ -11,6 +11,7 @@ import com.relayops.conversation.Conversation;
 import com.relayops.conversation.ConversationRepository;
 import com.relayops.conversation.ConversationStatus;
 import com.relayops.conversation.BusinessTimeService;
+import com.relayops.crm.caution.CustomerCaution;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
@@ -536,7 +537,7 @@ public class AxRoutingService {
         if ("AI_BLOCKED".equals(conversation.automationMode()) || conversation.autoReplyBlocked()) {
             return "AUTO_REPLY_LIMIT_REACHED";
         }
-        Boolean excluded = db.queryForObject("SELECT automation_excluded FROM customers WHERE organization_id=? AND id=?",
+        Boolean excluded = db.queryForObject(CustomerCaution.AUTOMATION_EXCLUDED_SQL,
                 Boolean.class, conversation.organizationId(), conversation.customerId());
         return Boolean.TRUE.equals(excluded) ? "AUTOMATION_EXCLUDED_CUSTOMER" : null;
     }

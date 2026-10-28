@@ -35,14 +35,14 @@
 
 ## 3. 다음 한 단계
 
-2026-10-28 무료 배포 최종 보강(R5 관측 포함)까지 구현·검증이 끝났고, 최종 후보는 `feature/observability` 머리(PR #40, base PR #39)다. main 병합·클라우드 자원·배포는 보류 중이다.
+2026-10-28 무료 배포 최종 보강(R5 관측 포함)까지 구현·검증이 끝났고, 최종 후보는 `feature/observability` 머리(PR #40, base PR #39)다. main 병합·클라우드 자원·배포는 보류 중이다. PR #40 후속(전달문 10절)은 주의 표시·인수인계·고정 업무 보기를 `feature/caution-views`(base `feature/observability`)에 구현했고, 다음은 긴 작업 접수·상태 조회·재개(202+runId) 별도 PR이다.
 
 1. 사용자: PR을 #5 → #6 → … → #20 → #22 → #24 → #25 → … → #34 → #35 → #36 → #37 → #38 → #39 → #40 순서로 검토·병합한다(#21·#23은 뒤 브랜치에 이미 들어 있어 따로 병합하지 않음).
 2. 사용자: 결정 질문(반복 문제 탐지 세션 주소, 타임라인의 메시지 번호, 결과 단계 합성 업무 시계, 발송 스캔 켜기, 상담 목록 수 집계 주기, 무료 안 확정, 바깥 알림 채널·운영 추적 표본 비율·서버 밖 살아 있음 확인)에 답한다.
 3. 사용자: Oracle 계정·A1 용량·보안 목록·저장소 비밀값·Object Storage 키를 준비한다(배포 문서 13장).
 4. 그 뒤 main SHA로 Release(platforms 기본값) → 배포 문서 12·13장 순서로 배포·확인 → 관측은 14장(`OBS_ENABLED=1`·두 비밀값·`monitor-role.sh`).
 
-재개 명령: `git fetch origin feature/improvement-chain-ui && git checkout feature/improvement-chain-ui && cd apps/backend && ./gradlew test --no-daemon`(Java 17·Docker 필요), `cd apps/ai && uv sync --group dev && uv run pytest`, `cd apps/web && npm ci && npx tsc --noEmit`, `npm run docs:all`, `bash deploy/tests/release-ci-gate-test.sh`, `bash deploy/tests/observability-config-test.sh`. 서버 밖 백업 시험은 `MOTO=<moto_server> bash deploy/tests/backup-offsite-test.sh <폴더>`.
+재개 명령: `git fetch origin feature/caution-views && git checkout feature/caution-views && cd apps/backend && ./gradlew test --no-daemon`(Java 17·Docker 필요), `cd apps/ai && uv sync --group dev && uv run pytest`, `cd apps/web && npm ci && npx tsc --noEmit`, `npm run docs:all`, `bash deploy/tests/release-ci-gate-test.sh`, `bash deploy/tests/observability-config-test.sh`. 서버 밖 백업 시험은 `MOTO=<moto_server> bash deploy/tests/backup-offsite-test.sh <폴더>`.
 
 ## 4. 승인 경계
 

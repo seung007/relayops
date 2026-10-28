@@ -7,6 +7,7 @@ import com.relayops.commerce.CancellationService;
 import com.relayops.conversation.ConversationRepository;
 import com.relayops.conversation.ConversationService;
 import com.relayops.conversation.ConversationSummary;
+import com.relayops.crm.caution.HandoffService;
 import com.relayops.crm.state.CrmProfile;
 import com.relayops.crm.state.CustomerStateService;
 import com.relayops.security.OpenedRoute;
@@ -90,15 +91,17 @@ class SessionConversationController {
     private final AgentAssistService agentAssist;
     private final CustomerStateService states;
     private final JdbcTemplate db;
+    private final HandoffService handoffs;
 
     SessionConversationController(SessionGate gate, ConversationService conversations, CancellationService cancellations,
-                                  AgentAssistService agentAssist, CustomerStateService states, JdbcTemplate db) {
+                                  AgentAssistService agentAssist, CustomerStateService states, JdbcTemplate db, HandoffService handoffs) {
         this.gate = gate;
         this.conversations = conversations;
         this.cancellations = cancellations;
         this.agentAssist = agentAssist;
         this.states = states;
         this.db = db;
+        this.handoffs = handoffs;
     }
 
     static final int DEFAULT_SIZE = 20;
@@ -206,6 +209,9 @@ class SessionConversationController {
         if (staff.denied() != null) return staff.denied();
         Long conversation = visible(staff, id);
         if (conversation == null) return notFound(request);
+        // 활성 주의 표시의 보호 대상 직원에게는 이 고객 상담을 다시 배정하지 않는다(부록 B-3)
+        handoffs.requireNotProtected(staff.organizationId(), db.queryForObject("SELECT customer_id FROM conversations WHERE organization_id = ? AND id = ?",
+                Long.class, staff.organizationId(), conversation), body.assigneeId());
         return ResponseEntity.ok(conversations.assign(staff.organizationId(), staff.userId(), conversation, body.assigneeId(), body.reason()));
     }
 

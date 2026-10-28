@@ -24,7 +24,9 @@ public class CustomerTimelineService {
     public static final List<String> KINDS = List.of("ORDER_PLACED", "ORDER_CANCELED", "RETURN_REQUESTED", "RETURN_REFUNDED",
             "CONVERSATION_STATUS_CHANGED", "SATISFACTION_SUBMITTED", "MESSAGE_SENT", "CONVERSATION_LINKED_TO_MESSAGE",
             "RECOVERY_ENTERED", "RECOVERY_BASIS_EXTENDED", "RECOVERY_TASK_CREATED", "RECOVERY_TASK_CLOSED", "COMPENSATION_REQUESTED",
-            "COMPENSATION_DECIDED", "RECOVERY_CONFIRMED", "RECOVERY_WINDOW_CLOSED");
+            "COMPENSATION_DECIDED", "RECOVERY_CONFIRMED", "RECOVERY_WINDOW_CLOSED", "CAUTION_FLAG_SET", "CAUTION_FLAG_REVIEWED", "CAUTION_FLAG_RELEASED");
+    /** 주의 표시 이력은 상담을 다루는 역할에게만(부록 B-3). 마케팅 담당자 응답에서는 뺀다. */
+    static final Set<String> CAUTION_ROLES = Set.of("OWNER", "ADMIN", "MANAGER", "AGENT");
     /** 업무 금액(보상 요청 금액)을 보는 역할(3부 1장 "업무 금액"). 마케팅 담당자는 주문만 보므로 보상 금액을 빼고 준다. */
     static final Set<String> AMOUNT_ROLES = Set.of("OWNER", "ADMIN", "MANAGER", "AGENT");
     static final Set<String> SCORE_ROLES = Set.of("OWNER", "ADMIN", "MANAGER", "AGENT");
@@ -86,7 +88,12 @@ public class CustomerTimelineService {
             FROM recovery_confirmation_events r WHERE r.organization_id = :org AND r.customer_id = :customer
             UNION ALL
             SELECT 'RECOVERY_WINDOW_CLOSED', e.id, e.entered_at + interval '37 days', NULL, NULL, NULL, NULL, NULL, 'RECOVERY', NULL, NULL, NULL
-            FROM crm_recovery_entries e WHERE e.organization_id = :org AND e.customer_id = :customer AND e.entered_at + interval '37 days' <= now()""";
+            FROM crm_recovery_entries e WHERE e.organization_id = :org AND e.customer_id = :customer AND e.entered_at + interval '37 days' <= now()
+            UNION ALL
+            SELECT 'CAUTION_FLAG_' || CASE ce.action WHEN 'SET' THEN 'SET' WHEN 'REVIEWED' THEN 'REVIEWED' ELSE 'RELEASED' END, ce.id, ce.occurred_at,
+                   NULL, NULL, ce.action, NULL, NULL, NULL, NULL, f.reason_code, NULL
+            FROM customer_caution_events ce JOIN customer_caution_flags f ON f.id = ce.flag_id AND f.organization_id = ce.organization_id
+            WHERE ce.organization_id = :org AND ce.customer_id = :customer""";
 
     private final JdbcTemplate db;
     private final com.relayops.crm.risk.CustomerRiskService risks;
@@ -116,13 +123,13 @@ public class CustomerTimelineService {
         Instant asOf = Instant.now();
         List<Object> args = new ArrayList<>();
         String inner = EVENTS.replace(":org", "?").replace(":customer", "?");
-        // EVENTS 안의 자리표시자 순서대로 회사·고객을 채운다(사건 종류마다 각 1개씩).
-        for (int i = 0; i < KINDS.size(); i++) {
+        // EVENTS 안의 자리표시자 순서대로 회사·고객을 채운다(원천 SELECT마다 각 1개씩. 주의 표시 세 종류는 SELECT 하나)
+        for (int i = 0; i < KINDS.size() - 2; i++) {
             args.add(organizationId);
             args.add(customerId);
         }
         StringBuilder sql = new StringBuilder("SELECT * FROM (").append(inner).append(") t WHERE t.occurred_at IS NOT NULL AND t.kind = ANY (?)");
-        args.add(kinds.toArray(new String[0]));
+        args.add(kinds.stream().filter(k -> CAUTION_ROLES.contains(role) || !k.startsWith("CAUTION_")).toArray(String[]::new));
         if (after != null) {
             sql.append(" AND (t.occurred_at, t.kind, t.ref_id) < (?, ?, ?)");
             args.add(Timestamp.from(after.occurredAt()));

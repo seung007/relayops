@@ -209,3 +209,14 @@
 - 2026-10-27T21:02:44.206Z · changed · `apps/backend/src/test/java/com/relayops/observability/ManagementPortTest.java`
 - 2026-10-27T21:09:22.717Z · changed · `deploy/compose.observability.yaml`
 - 2026-10-27T21:51:08.630Z · changed · `apps/backend/src/main/java/com/relayops/observability/TraceTagFilter.java`
+- 2026-10-28T01:33:24.217Z · changed · `apps/backend/src/main/resources/db/migration/V54__customer_caution_flags_and_handoffs.sql`
+- 2026-10-28T01:33:42.903Z · changed · `apps/backend/src/main/java/com/relayops/crm/caution/CustomerCaution.java`
+- 2026-10-28T01:34:32.210Z · changed · `apps/backend/src/main/java/com/relayops/crm/caution/CautionService.java`
+- 2026-10-28T01:35:14.043Z · changed · `apps/backend/src/main/java/com/relayops/crm/caution/HandoffService.java`
+- 2026-10-28T01:35:44.207Z · changed · `apps/backend/src/main/java/com/relayops/crm/caution/CautionController.java`
+- 2026-10-28T01:37:42.264Z · changed · `apps/backend/src/test/java/com/relayops/security/CautionFlagApiTest.java`
+- 2026-10-28T01:42:23.952Z · changed · `apps/backend/src/main/java/com/relayops/crm/session/WorkViewService.java`
+- 2026-10-28T01:42:45.769Z · changed · `apps/backend/src/main/java/com/relayops/crm/session/SessionWorkViewController.java`
+- 2026-10-28T01:43:48.004Z · changed · `apps/backend/src/test/java/com/relayops/security/WorkViewApiTest.java`
+- 2026-10-28T01:47:40.584Z · changed · `apps/web/lib/caution.tsx`
+- 2026-10-28T01:57:31.385Z · changed · `docs/design/RelayOps_설계서.md`

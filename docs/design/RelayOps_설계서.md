@@ -1983,6 +1983,19 @@ Jev 비교·군집화·확장 인프라는 지도에 그대로 두고, 그 기�
 
 뷰 공유는 PERSONAL 또는 TEAM이다. AGENT는 개인 뷰만 작성하고 MANAGER는 팀 뷰를 관리한다. 기본 페이지는 50, 최대 100, 정렬값+id의 키셋 커서를 사용한다.
 
+#### 구현 현황(2026-10-28, `feature/caution-views`)
+
+| 항목 | 구현 | 위 규칙과 다른 점 |
+|---|---|---|
+| 주의 표시 | 별도 표(`customer_caution_flags`·`customer_caution_events`, V54). 고객당 활성 1개. 사유 코드 5종·근거 상담(같은 고객)·설명·보호 대상(AGENT·MANAGER)·검토 예정일(비우면 30일 뒤, 오늘~30일 안) 필수. 등록·재검토·해제는 MANAGER, 읽기는 OWNER·ADMIN·MANAGER·근거 있는 AGENT. 해제·재검토는 행 판 번호로 동시 변경을 막음 | 30일 재검토는 사람 작업을 따로 만들지 않고 표시 자체의 예정일로 "재검토할 표시" 목록(`GET /api/console/crm/caution-reviews`)에 올림. 회복 확인 작업 표에 넣으면 회복과 섞이기 때문 |
+| 자동 처리 제외 | 판촉·회복·회복 문구·자동 답변 경로가 같은 질의(`CustomerCaution.AUTOMATION_EXCLUDED_SQL`)로 `customers.automation_excluded` 또는 활성 주의 표시를 봄. 등록은 고객 잠금 아래에서 함 | 등록 순간 기존 판촉 진입을 STOPPED로 바꾸지 않음. 다음 발송 검사(같은 고객 잠금)에서 주의 표시로 멈춤. 해제해도 다른 이유의 자동 처리 제외는 그대로 |
+| 인수인계 | `POST /api/console/crm/conversations/{id}/handoff`(MANAGER). 내부 메모 "[인수인계] …" + 구조화 기록(`conversation_handoffs`: 사유·요청·지금까지 처리·주의·근거) + 담당 변경을 한 트랜잭션으로. 받는 사람은 배정 가능한 AGENT 또는 팀장 대기열 | 메시지 유형 칸(`HANDOFF`)을 새로 두지 않고 내부 메모 + 기록 표로 저장. 별도 사람 작업은 만들지 않음(담당 변경 자체가 할 일) |
+| 보호 대상 | 활성 주의 표시의 보호 대상 직원에게는 인수인계·일반 배정 모두 409 `CAUTION_PROTECTED_USER` | — |
+| 고객 기록 | 고객 기록에 등록·재검토·해제가 보임(마케터·기획 담당자에게는 숨김). 고객용 응답에는 싣지 않음 | — |
+| 업무 보기 | `GET /api/console/crm/work-views/{REFUND·APPROVAL·CAUTION}`. 기본 50·최대 100, 보기 이름이 든 키셋 커서. AGENT는 자기 담당만(PERSONAL), 나머지는 회사 전체(TEAM). 환불 = 직원이 확정한 최신 유형이 C1~C5·D3이거나 미결 취소 청구, 종료 아님, 기록된 환급 기한 순(없으면 뒤) | 저장·공유 기능은 없고 고정 보기 3개만. 환불 유형 묶음은 상담 유형 경로표(5부 3장)에서 고른 것이라 사용자 확인 필요. 모델 예측만 있는 상담은 넣지 않음 |
+
+근거: `apps/backend/src/main/java/com/relayops/crm/caution/`, `crm/session/WorkViewService.java`, 시험 `CautionFlagApiTest`·`WorkViewApiTest`, 화면 `apps/web/lib/caution.tsx` [코드 확인]
+
 ### B-4. 로그인 설계
 
 - 첫 버전은 초대된 직원만 로그인한다. 공개 회원가입·비밀번호 복구 메일·외부 SSO는 만들지 않는다. 시연 계정은 초기화 시드로 제공하며 운영 전 초기 비밀번호 변경을 요구한다.

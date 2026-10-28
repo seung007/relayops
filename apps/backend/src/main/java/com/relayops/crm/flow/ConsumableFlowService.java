@@ -2,6 +2,7 @@ package com.relayops.crm.flow;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.relayops.crm.caution.CustomerCaution;
 import com.relayops.crm.recovery.RecoveryMessages;
 import com.relayops.crm.risk.CustomerRiskService;
 import com.relayops.crm.risk.RiskModel;
@@ -156,7 +157,7 @@ public class ConsumableFlowService {
     }
 
     boolean caution(long organizationId, long customerId) {
-        return Boolean.TRUE.equals(db.queryForObject("SELECT automation_excluded FROM customers WHERE organization_id = ? AND id = ?", Boolean.class,
+        return Boolean.TRUE.equals(db.queryForObject(CustomerCaution.AUTOMATION_EXCLUDED_SQL, Boolean.class,
                 organizationId, customerId));
     }
 
