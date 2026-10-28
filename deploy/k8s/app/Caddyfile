@@ -1,4 +1,5 @@
-# 제한 API 입구(Kubernetes). deploy/synthetic/Caddyfile의 :18890 블록과 같은 규칙이다(deploy/k8s/tests/config-test.sh가 두 블록이 같은지 확인).
+# 제한 API 입구(Kubernetes). deploy/synthetic/Caddyfile의 :18890 블록과 같은 허용 규칙이다. 다른 것은 Java로 넘기는 방법(Pod별 분산)뿐이다
+# (deploy/k8s/tests/config-test.sh가 허용·차단·머리글 줄이 같은지 확인).
 {
 	admin off
 }
@@ -14,7 +15,17 @@
 		request_header -X-RelayOps-Edge
 		request_header -X-Actor-Id
 		request_header -X-Customer-Id
-		reverse_proxy {$GATEWAY_UPSTREAM:backend:8080} {
+		# Kubernetes에서는 Service 주소 하나로 연결을 재사용하면(keep-alive) 요청이 한 Pod로만 간다(K01에서 확인).
+		# 준비된 API Pod 주소를 DNS(headless Service)로 5초마다 받아 요청마다 차례로 나누고, 연결이 안 되는 Pod는 10초 빼고 다른 Pod로 다시 보낸다.
+		reverse_proxy {
+			dynamic a {
+				name {$GATEWAY_UPSTREAM_NAME:api-headless.relayops.svc.cluster.local}
+				port 8080
+				refresh 5s
+			}
+			lb_policy round_robin
+			lb_try_duration 5s
+			fail_duration 10s
 			# 방문자 주소는 Vercel이 넣은 값을 화면 서버가 옮긴 것만 쓴다(터널·Cloudflare가 붙인 주소는 Vercel 서버 주소라 쓰지 않음)
 			header_up X-Forwarded-For {http.request.header.X-RelayOps-Client-IP}
 			header_up -X-RelayOps-Client-IP

@@ -4,12 +4,19 @@ apiVersion: apps/v1
 kind: Deployment
 metadata: {name: gateway, labels: {app: gateway}}
 spec:
-  replicas: 1
+  replicas: 2   # 입구를 바꾸는 동안에도 한 개는 받게(노드마다 하나)
+  strategy: {type: RollingUpdate, rollingUpdate: {maxSurge: 1, maxUnavailable: 0}}
   selector: {matchLabels: {app: gateway}}
   template:
     metadata:
       labels: {app: gateway}
     spec:
+      topologySpreadConstraints:
+        - {maxSkew: 1, topologyKey: kubernetes.io/hostname, whenUnsatisfiable: ScheduleAnyway, labelSelector: {matchLabels: {app: gateway}}}
+      affinity:
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms: [{matchExpressions: [{key: relayops.io/zone, operator: In, values: [a, b]}]}]
       containers:
         - name: caddy
           image: docker.io/library/caddy:2-alpine
@@ -17,7 +24,6 @@ spec:
           args: ["caddy", "run", "--config", "/etc/caddy/Caddyfile", "--adapter", "caddyfile"]
           ports: [{name: edge, containerPort: 18890}]
           env:
-            - {name: GATEWAY_UPSTREAM, value: "api:8080"}
             - {name: RELAYOPS_EDGE_SECRET, valueFrom: {secretKeyRef: {name: relayops-secrets, key: RELAYOPS_EDGE_SECRET}}}
           resources: {requests: {cpu: 50m, memory: 32Mi}, limits: {memory: 128Mi}}
           readinessProbe: {tcpSocket: {port: 18890}, periodSeconds: 5}

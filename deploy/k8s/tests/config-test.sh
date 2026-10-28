@@ -6,9 +6,11 @@ K8S=$(cd "$(dirname "$0")/.." && pwd); ROOT=$(cd "$K8S/../.." && pwd)
 KUBECTL=${KUBECTL:-kubectl}
 fail() { echo "FAIL $*"; exit 1; }
 out=$("$KUBECTL" kustomize "$K8S/app")
-block() { awk '/^:18890 \{/{f=1} f{print} f&&/^\}/{exit}' "$1"; }
-diff <(block "$ROOT/deploy/synthetic/Caddyfile") <(block "$K8S/app/Caddyfile") >/dev/null || fail "입구 Caddy 규칙이 Compose와 다름"
-echo "OK  입구 규칙 = Compose :18890"
+# 허용·차단·머리글 줄만 비교한다(Java로 넘기는 방법은 Kubernetes에서 Pod별 분산이라 다름)
+rules() { awk '/^:18890 \{/{f=1} f{print} f&&/^\}/{exit}' "$1" | grep -E '^[[:space:]]*(@edge|path |expression |handle|request_header |header_up |respond )' | sed 's/^[[:space:]]*//'; }
+diff <(rules "$ROOT/deploy/synthetic/Caddyfile") <(rules "$K8S/app/Caddyfile") >/dev/null || fail "입구 Caddy 허용 규칙이 Compose와 다름"
+[ "$(rules "$K8S/app/Caddyfile" | wc -l)" -ge 10 ] || fail "입구 규칙 줄을 찾지 못함"
+echo "OK  입구 허용·차단·머리글 규칙 = Compose :18890"
 for want in "RELAYOPS_RUNTIME_ROLE" "value: api" "value: worker" "kind: HorizontalPodAutoscaler" "kind: PodDisruptionBudget" "name: default-deny" \
             "topologyKey: kubernetes.io/hostname" "RELAYOPS_MIGRATE_ONLY" ; do
   case "$want" in RELAYOPS_MIGRATE_ONLY) grep -q "$want" "$K8S/scripts/deploy.sh" || fail "$want 없음";; *) grep -q "$want" <<<"$out" || fail "$want 없음";; esac

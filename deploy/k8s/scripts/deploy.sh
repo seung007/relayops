@@ -73,11 +73,15 @@ ok=1
 for d in ai worker api gateway; do
   kn rollout status "deploy/$d" --timeout="$ROLLOUT_TIMEOUT" >/dev/null 2>&1 || { log "rollout 실패: $d"; ok=0; }
 done
-# 4) 입구 확인: 비밀값 없이 404, 있으면 업무 API 401(로그인 전)
+# 4) 입구 확인: 비밀값 없이 404, 있으면 업무 API 401(로그인 전). 입구 Pod 교체 직후의 짧은 끊김을 넘기려 30초까지 다시 본다
 if [ $ok = 1 ]; then
   secret=$(env_value RELAYOPS_EDGE_SECRET)
-  plain=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:18892/api/console/me || true)
-  edged=$(curl -s -o /dev/null -w '%{http_code}' -H "X-RelayOps-Edge: $secret" http://127.0.0.1:18892/api/console/me || true)
+  for _ in $(seq 1 15); do
+    plain=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:18892/api/console/me || true)
+    edged=$(curl -s -o /dev/null -w '%{http_code}' -H "X-RelayOps-Edge: $secret" http://127.0.0.1:18892/api/console/me || true)
+    [ "$plain" = 404 ] && [ "$edged" = 401 ] && break
+    sleep 2
+  done
   [ "$plain" = 404 ] && [ "$edged" = 401 ] || { log "입구 확인 실패(비밀값 없음 $plain, 있음 $edged)"; ok=0; }
 fi
 if [ $ok = 1 ]; then
@@ -89,7 +93,13 @@ if [ "$after" != "$before" ]; then
   die "배포 실패. 이번 배포가 스키마 판을 $before → $after로 올렸으므로 자동으로 되돌리지 않음(옛 이미지가 새 스키마와 맞는지 확인 필요)"
 fi
 log "배포 실패 → 스키마 판이 같으므로 api·worker를 이전 판으로 되돌림"
-kn rollout undo deploy/api >/dev/null && kn rollout undo deploy/worker >/dev/null
-kn rollout status deploy/api --timeout="$ROLLOUT_TIMEOUT" >/dev/null && kn rollout status deploy/worker --timeout="$ROLLOUT_TIMEOUT" >/dev/null \
-  && log "복귀 완료: api $(kn get deploy api -o jsonpath='{.spec.template.spec.containers[0].image}')" || log "복귀도 실패: 사람이 확인"
+restored=1
+for d in api worker; do
+  if kn rollout undo "deploy/$d" >/dev/null 2>&1; then
+    kn rollout status "deploy/$d" --timeout="$ROLLOUT_TIMEOUT" >/dev/null || restored=0
+  else
+    log "$d: 되돌릴 이전 판이 없음(이번 배포가 같은 판이었거나 첫 배포)"; restored=0
+  fi
+done
+[ $restored = 1 ] && log "복귀 완료: api $(kn get deploy api -o jsonpath='{.spec.template.spec.containers[0].image}')" || log "복귀를 끝내지 못함: 사람이 확인(kubectl rollout history)"
 exit 1
