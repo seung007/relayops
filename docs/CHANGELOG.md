@@ -12,6 +12,7 @@
 - 두 앱 `next.config.ts`: Vercel 빌드(`VERCEL=1`)에서 `RELAYOPS_BACKEND_URL`이 https 주소가 아니면 빌드 실패. 고객 앱은 방문자 회사 번호가 없거나 시험 고객 선택기를 켜면 실패. 로컬·Docker 빌드는 그대로.
 - 문서: 설계서 6부 3장 "화면을 Vercel에 둘 때", 배포 문서 1장(신뢰 주소)·16장(Vercel 설정·서버 값·외부 확인 순서).
 - 검증: Caddyfile 두 경우(API 입구 있음·없음) `caddy validate` 통과, CI의 compose 검사(설정·밖에 여는 포트) 통과, 관측·합성 데모·비밀값 교체 구성 시험 통과. 실제 Vercel·실제 서버 배포는 안 함.
+- 로컬 배포 경로 확인: `next build`·`next start` → rewrites → 같은 Caddyfile의 API 입구 → Java(합성 재현 묶음)로 HTTP 15건 통과(로그인·CSRF·직책 403·로그아웃·방문자 문의 접수·직원 화면에서 보임, 관리 주소 404, Cache-Control no-store). Vercel 빌드 보호 네 경우 실패 확인. 세션 쿠키 `Secure`가 붙지 않는 것은 이전부터의 동작으로 남은 문제에 적음(배포 문서 16장).
 
 ### Codex 검토 수정 R3 (2026-10-28, 브랜치 `perf/list-and-restore`)
 
