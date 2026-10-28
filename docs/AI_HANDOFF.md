@@ -40,7 +40,7 @@
 1. S3 나머지: 10만 명 HTTP 부하 다시 재기(아래 E19)는 기존 측정 DB를 새 판으로 올려야 해서 막힘(자동 권한 검사가 "되돌릴 수 없는 변경"으로 거절, 디스크 0.9GB). 사용자가 그 DB 변경 또는 디스크 정리를 허락하면 실행.
 2. Codex 검토 묶음(PR #46~#48 head/base SHA, 변경·시험 근거)을 사용자에게 넘김.
 3. 자료 담당 인계(후보 SHA·화면·측정 원출력 위치·인프라 변경점·재현 방법).
-4. Vercel 공개 포트폴리오 페이지를 별도 PR로 만들고 빌드 검증. 계정 연결·게시는 사용자 크롬 환경에서.
+4. Vercel 공개 포트폴리오 페이지: `apps/portfolio`(브랜치 `feature/portfolio-page`) 구현·빌드 검증 끝. 계정 연결·게시는 사용자 크롬 환경에서(`apps/portfolio/README.md`). 게시 전에는 "공개 완료"가 아님.
 
 재개 명령: `git fetch origin perf/list-and-restore && git checkout perf/list-and-restore`, 백엔드 `cd apps/backend && ./gradlew test --no-daemon`, 합성 재현 `deploy/synthetic/local-repro.sh up`(이 작업 환경은 프록시 인증서 때문에 이미지는 따로 빌드 후 `REPRO_PREBUILT=1`), `npm run docs:all`.
 

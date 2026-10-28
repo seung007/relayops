@@ -1,0 +1,43 @@
+/* RelayOps 화면의 색·모서리·글꼴 값을 그대로 쓴다(apps/web/app/globals.css :root). 공개 페이지는 정적이고 외부 요청이 없다. */
+@font-face { font-family: "SUIT"; src: url("/fonts/SUIT-Variable.woff2") format("woff2"); font-weight: 100 900; font-display: swap; }
+:root {
+  --canvas: #F6F4FB; --paper: #FFFFFF; --ink: #221A45; --ink-2: #4A4368; --muted: #5F5880; --line: #E8E4F1;
+  --clay: #5B3FD6; --clay-soft: #ECE7FF; --clay-ink: #4A30C0; --amber-soft: #FBF0C9; --r-card: 14px;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body { margin: 0; background: var(--canvas); color: var(--ink); font-family: "SUIT", system-ui, sans-serif; line-height: 1.6; word-break: keep-all; overflow-wrap: anywhere; }
+.wrap { max-width: 1120px; margin: 0 auto; padding: 32px 16px 48px; }
+.hero { padding: 24px 0 8px; }
+.brand { display: flex; align-items: center; gap: 10px; font-weight: 800; font-size: 20px; }
+.brand img { width: 44px; height: 44px; border-radius: 12px; background: var(--clay-soft); }
+h1 { font-size: clamp(26px, 4.4vw, 42px); line-height: 1.25; margin: 20px 0 12px; letter-spacing: -0.02em; }
+h2 { font-size: 24px; margin: 48px 0 12px; }
+h3 { font-size: 17px; margin: 0 0 6px; }
+.lead { font-size: 18px; color: var(--ink-2); max-width: 760px; }
+.notice { background: var(--amber-soft); border-radius: 10px; padding: 12px 14px; color: var(--ink); max-width: 860px; }
+.sub { color: var(--muted); margin: 0 0 16px; }
+.links { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 16px; }
+.btn { display: inline-block; padding: 10px 16px; border-radius: 10px; background: var(--clay); color: #fff; text-decoration: none; font-weight: 700; }
+.btn.ghost { background: var(--paper); color: var(--clay-ink); border: 1px solid var(--line); }
+.card { background: var(--paper); border: 1px solid var(--line); border-radius: var(--r-card); padding: 18px; }
+.card p { margin: 0; color: var(--ink-2); }
+.grid2, .grid3 { display: grid; gap: 14px; }
+@media (min-width: 760px) { .grid2 { grid-template-columns: 1fr 1fr; } .grid3 { grid-template-columns: repeat(3, 1fr); } }
+.flow { list-style: none; padding: 0; margin: 0; display: grid; gap: 12px; }
+@media (min-width: 900px) { .flow { grid-template-columns: repeat(5, 1fr); } }
+.flow .num { display: inline-flex; width: 28px; height: 28px; border-radius: 50%; background: var(--clay); color: #fff; align-items: center; justify-content: center; font-weight: 800; margin-bottom: 8px; }
+.shots { display: grid; gap: 16px; }
+@media (min-width: 900px) { .shots { grid-template-columns: 1fr 1fr; } }
+.shot { margin: 0; padding: 10px; }
+.shot img { width: 100%; height: auto; display: block; border-radius: 8px; border: 1px solid var(--line); }
+.shot figcaption { margin-top: 8px; color: var(--ink-2); font-size: 15px; }
+.shot.mobile img { max-width: 320px; margin: 0 auto; }
+.video { width: 100%; padding: 0; overflow: hidden; }
+.infra { width: 100%; height: auto; padding: 0; margin-bottom: 14px; }
+ul { margin: 0; padding-left: 18px; color: var(--ink-2); }
+.table { margin-top: 14px; overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; font-size: 15px; min-width: 620px; }
+th, td { text-align: left; vertical-align: top; padding: 10px 8px; border-bottom: 1px solid var(--line); }
+thead th { color: var(--muted); font-weight: 700; }
+.foot { margin-top: 48px; color: var(--muted); font-size: 14px; }
