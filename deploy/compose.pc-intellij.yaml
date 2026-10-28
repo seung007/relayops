@@ -1,0 +1,32 @@
+# 선택: Java를 IntelliJ에서 직접 실행·디버깅할 때만 compose.synthetic.yaml 위에 겹쳐 쓴다(배포 문서 17장 "IntelliJ로 Java 실행").
+#   docker compose -f deploy/compose.synthetic.yaml -f deploy/compose.pc-intellij.yaml --env-file deploy/synthetic/.env up -d
+# - 컨테이너 Java는 띄우지 않는다(replicas 0). 같은 역할의 Java가 둘 뜨지 않게.
+# - PostgreSQL(55432)·Python(18000)을 이 컴퓨터 안(127.0.0.1)에만 연다. 바깥·터널로는 열지 않는다.
+#   두 컨테이너는 원래 바깥 연결이 없는 내부 네트워크에만 있어 포트를 열 수 없으므로, 이 겹쳐 쓰기에서만 pclocal 네트워크를 더 붙인다.
+# - 게이트웨이·두 화면 서버는 이 컴퓨터의 Java(host.docker.internal:8080)로 보낸다.
+services:
+  backend:
+    deploy:
+      replicas: 0
+  postgres:
+    ports:
+      - "127.0.0.1:55432:5432"
+    networks: [data, pclocal]
+  ai:
+    ports:
+      - "127.0.0.1:18000:8000"
+    networks: [app, pclocal]
+  caddy:
+    environment:
+      GATEWAY_UPSTREAM: host.docker.internal:8080
+    extra_hosts: ["host.docker.internal:host-gateway"]
+  web:
+    environment:
+      RELAYOPS_BACKEND_URL: http://host.docker.internal:8080
+    extra_hosts: ["host.docker.internal:host-gateway"]
+  customer:
+    environment:
+      RELAYOPS_BACKEND_URL: http://host.docker.internal:8080
+    extra_hosts: ["host.docker.internal:host-gateway"]
+networks:
+  pclocal: {}

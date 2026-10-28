@@ -27,7 +27,7 @@ import java.time.Duration;
 /**
  * F0 검증 설정(profile f0)의 보안 규칙(설계서 부록 B-4, F0 준비 문서 3-3·3-6절).
  * <ul>
- *   <li>서버 세션: Spring Session JDBC(공식 스키마 V25). 쿠키 HttpOnly·SameSite=Lax, HTTPS 요청이면 Secure, 유휴 30분. 절대 8시간은 {@link StaffSessions}.</li>
+ *   <li>서버 세션: Spring Session JDBC(공식 스키마 V25). 쿠키 HttpOnly·SameSite=Lax, HTTPS 요청이거나 공개 입구가 확인한 요청이면 Secure({@link PublicHttpsCookieSerializer}), 유휴 30분. 절대 8시간은 {@link StaffSessions}.</li>
  *   <li>비밀번호: Spring Security의 Argon2id 인코더.</li>
  *   <li>CSRF: 세션에 둔 토큰. 로그인 전 GET /auth/csrf → login → 로그인 뒤 GET /auth/csrf 다시.</li>
  *   <li>허용 목록 밖 주소는 {@link F0AccessFilter}가 CSRF보다 먼저 막는다. 보안 필터의 401·403도 {code,message,requestId,details}.</li>
@@ -48,13 +48,18 @@ public class F0SecurityConfig {
     }
 
     @Bean
-    CookieSerializer staffSessionCookie() {
+    CookieSerializer staffSessionCookie(ClientAddress clientAddress) {
+        // Secure: 요청이 HTTPS이거나, 공개 입구가 확인한 요청(신뢰 프록시에서 온 공개 HTTPS 표시)일 때. 그 밖(로컬 HTTP)은 붙이지 않는다.
+        return new PublicHttpsCookieSerializer(sessionCookie(null), sessionCookie(true), clientAddress);
+    }
+
+    private static DefaultCookieSerializer sessionCookie(Boolean secure) {
         DefaultCookieSerializer cookie = new DefaultCookieSerializer();
         cookie.setCookieName("RELAYOPS_SESSION");
         cookie.setCookiePath("/");
         cookie.setUseHttpOnlyCookie(true);
         cookie.setSameSite("Lax");
-        // Secure는 정하지 않으면 요청이 HTTPS일 때만 붙는다(DefaultCookieSerializer 기본 동작).
+        if (secure != null) cookie.setUseSecureCookie(secure);
         return cookie;
     }
 

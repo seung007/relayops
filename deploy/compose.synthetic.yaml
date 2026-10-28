@@ -63,8 +63,9 @@ services:
       RELAYOPS_VISITOR_FAKE_CODE_VISIBLE: "true"
       RELAYOPS_VISITOR_CODE_SECRET: ${RELAYOPS_VISITOR_CODE_SECRET:?RELAYOPS_VISITOR_CODE_SECRET 필요}
       RELAYOPS_AUTH_KEY_HASH_SECRET: ${RELAYOPS_AUTH_KEY_HASH_SECRET:?RELAYOPS_AUTH_KEY_HASH_SECRET 필요}
-      # 입구와 두 화면 서버의 고정 주소만 X-Forwarded-For를 믿는다(로그인 실패 제한을 실제 접속자별로). 대역 전체를 믿으면 게이트웨이를 거친 접속자도 프록시로 보게 된다.
-      RELAYOPS_AUTH_TRUSTED_PROXIES: 172.28.0.10,172.27.0.20,172.27.0.21
+      # 입구(edge .10)·PC 공개 입구(app .10)·두 화면 서버의 고정 주소만 X-Forwarded-For를 믿는다(로그인 실패 제한을 실제 접속자별로).
+      # 공개 입구는 Vercel 출처 확인 값이 맞은 요청에만 방문자 주소를 넘긴다. 대역 전체를 믿으면 게이트웨이를 거친 접속자도 프록시로 보게 된다.
+      RELAYOPS_AUTH_TRUSTED_PROXIES: 172.28.0.10,172.27.0.10,172.27.0.20,172.27.0.21
       # 관측(R5, docs/DEPLOYMENT.md 14장): 지표·상태 확인은 업무 포트와 다른 관리 포트에서만, 포트는 밖에 열지 않는다.
       MANAGEMENT_SERVER_PORT: "9464"
       RELAYOPS_MANAGEMENT_EXPOSE: health,prometheus
@@ -119,10 +120,18 @@ services:
     ports:
       - "127.0.0.1:18880:18880"
       - "127.0.0.1:18881:18881"
+      # PC 공개 입구(게이트웨이). 이 컴퓨터 안에서만 열고, 바깥은 Cloudflare Quick Tunnel이 이 포트만 잇는다(배포 문서 17장)
+      - "127.0.0.1:18890:18890"
+    environment:
+      RELAYOPS_EDGE_SECRET: ${RELAYOPS_EDGE_SECRET:?RELAYOPS_EDGE_SECRET 필요(local-repro.sh가 .env에 만듦)}
+      # Java를 IntelliJ로 따로 띄울 때만 host.docker.internal:8080으로 바꾼다(compose.pc-intellij.yaml)
+      GATEWAY_UPSTREAM: ${GATEWAY_UPSTREAM:-backend:8080}
     volumes:
       - ./synthetic/Caddyfile:/etc/caddy/Caddyfile:ro
     networks:
       edge: {ipv4_address: 172.28.0.10}
+      # 공개 입구가 Java에 닿는 길(app은 바깥 연결이 없는 내부 네트워크 그대로)
+      app: {ipv4_address: 172.27.0.10}
 
 networks:
   edge:

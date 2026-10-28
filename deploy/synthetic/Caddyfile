@@ -11,3 +11,29 @@
 		header_up X-Forwarded-For {remote_host}
 	}
 }
+
+# PC 공개 입구(게이트웨이): Cloudflare Quick Tunnel이 이 포트(127.0.0.1:18890)만 바깥에 잇는다. 직원·고객 API만, Vercel 출처 확인 값이 맞을 때만.
+# 관리 주소·Python·DB·관측 도구는 여기로 열지 않는다(배포 문서 17장).
+:18890 {
+	encode gzip
+	# Vercel 화면 서버(proxy.ts)가 붙인 출처 확인 값이 맞고(32자 이상) 직원·고객 API 경로일 때만 Java로 넘긴다. 값이 비어 있으면 아무것도 통과하지 않는다.
+	@edge {
+		path /api/console/* /api/customer/*
+		expression `{http.request.header.X-RelayOps-Edge} == "{$RELAYOPS_EDGE_SECRET}" && size("{$RELAYOPS_EDGE_SECRET}") >= 32`
+	}
+	handle @edge {
+		request_header -X-RelayOps-Edge
+		request_header -X-Actor-Id
+		request_header -X-Customer-Id
+		reverse_proxy {$GATEWAY_UPSTREAM:backend:8080} {
+			# 방문자 주소는 Vercel이 넣은 값을 화면 서버가 옮긴 것만 쓴다(터널·Cloudflare가 붙인 주소는 Vercel 서버 주소라 쓰지 않음)
+			header_up X-Forwarded-For {http.request.header.X-RelayOps-Client-IP}
+			header_up -X-RelayOps-Client-IP
+			# TLS는 앞단에서 끝났으므로 Java에 공개 HTTPS 요청임을 알린다(Java는 신뢰 프록시에서 온 이 값만 믿음)
+			header_up X-RelayOps-Public-Https 1
+		}
+	}
+	handle {
+		respond 404
+	}
+}

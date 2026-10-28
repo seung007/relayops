@@ -2,7 +2,8 @@
 # 합성 환경 로컬 재현과 점검(검토 보완 v2 S5). 이미지는 이 컴퓨터에서만 만들고 어디에도 올리지 않는다. 합성 회사만, 실제 발송·결제·유료 LLM 없음.
 #   deploy/synthetic/local-repro.sh up      # jar 빌드 → 이미지 빌드 → 기동 → 점검
 #   deploy/synthetic/local-repro.sh check   # 떠 있는 묶음 점검만
-#   deploy/synthetic/local-repro.sh down    # 이 묶음의 컨테이너·볼륨만 지움(다른 DB·볼륨은 건드리지 않음)
+#   deploy/synthetic/local-repro.sh down    # 이 묶음의 컨테이너만 내림(DB·정책 색인 볼륨은 남김)
+#   deploy/synthetic/local-repro.sh reset   # 이 묶음의 볼륨까지 지움(확인 문구를 직접 입력해야 진행, 다른 DB·볼륨은 건드리지 않음)
 #   REPRO_PREBUILT=1 …/local-repro.sh up    # relayops-*:synthetic-local 이미지를 미리 만들어 둔 경우(사내 프록시 등으로 빌드를 따로 할 때) 빌드 생략
 # 비밀값은 deploy/synthetic/.env에 무작위로 한 번 만들고(저장소에 올리지 않음) 화면·로그에 찍지 않는다.
 set -euo pipefail
@@ -19,10 +20,13 @@ ng() { echo "NG  $*"; fail=$((fail + 1)); }
 expect() { if [ "$1" = "$2" ]; then ok "$3 ($1)"; else ng "$3 (기대 $2, 실제 $1)"; fi; }
 
 secrets() {
-  [ -f "$ENV" ] && return
   umask 077
-  { echo "RELAYOPS_DB_PASSWORD=$(openssl rand -hex 16)"; echo "RELAYOPS_AI_SERVICE_TOKEN=$(openssl rand -hex 24)";
-    echo "RELAYOPS_VISITOR_CODE_SECRET=$(openssl rand -hex 32)"; echo "RELAYOPS_AUTH_KEY_HASH_SECRET=$(openssl rand -hex 32)"; } > "$ENV"
+  if [ ! -f "$ENV" ]; then
+    { echo "RELAYOPS_DB_PASSWORD=$(openssl rand -hex 16)"; echo "RELAYOPS_AI_SERVICE_TOKEN=$(openssl rand -hex 24)";
+      echo "RELAYOPS_VISITOR_CODE_SECRET=$(openssl rand -hex 32)"; echo "RELAYOPS_AUTH_KEY_HASH_SECRET=$(openssl rand -hex 32)"; } > "$ENV"
+  fi
+  # PC 공개 입구가 Vercel 화면 서버를 알아보는 값(서버 전용). 예전 .env에는 없으므로 없을 때만 덧붙인다(다른 값은 그대로)
+  grep -q '^RELAYOPS_EDGE_SECRET=' "$ENV" || echo "RELAYOPS_EDGE_SECRET=$(openssl rand -hex 32)" >> "$ENV"
 }
 
 up() {
@@ -114,6 +118,13 @@ PY
 case "${1:-up}" in
   up) up ;;
   check) check ;;
-  down) $DC down -v ;;
-  *) echo "사용법: $0 up|check|down" >&2; exit 2 ;;
+  # 멈춤: 컨테이너만 내리고 DB·정책 색인 볼륨은 남긴다(다시 up 하면 같은 자료)
+  down|stop) $DC down ;;
+  # 초기화: 이 묶음의 볼륨까지 지운다. 되돌릴 수 없으므로 프로젝트 이름을 직접 입력해야 진행한다
+  reset)
+    echo "relayops-synthetic 묶음의 DB·정책 색인 볼륨을 지웁니다(되돌릴 수 없음). 진행하려면 RESET-RELAYOPS-SYNTHETIC 을 입력:" >&2
+    read -r answer
+    [ "$answer" = "RESET-RELAYOPS-SYNTHETIC" ] || { echo "취소" >&2; exit 1; }
+    $DC down -v ;;
+  *) echo "사용법: $0 up|check|down|reset" >&2; exit 2 ;;
 esac

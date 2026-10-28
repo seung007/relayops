@@ -22,17 +22,26 @@
 }
 
 # 화면을 Vercel에 둘 때의 Java API 입구(공개 데모). Vercel의 두 앱이 /backend/… 요청을 이 주소로 넘긴다(rewrites).
-# Java의 직원·고객 API 경로만 넘기고 나머지(관리 주소·상태 확인 등)는 404. Vercel 서버는 기본 인증을 붙여 보내지 못하므로 이 입구에는 걸지 않는다.
+# Java의 직원·고객 API 경로만, 화면 서버가 붙인 출처 확인 값(RELAYOPS_EDGE_SECRET)이 맞을 때만 넘기고 나머지는 404. 기본 인증은 Vercel 서버가 붙여 보내지 못해 걸지 않는다.
 # 직원 API는 Java 로그인 세션·CSRF가, 고객 API는 방문자 확인이 막는다. 옛 신원 머리글은 Java(f0)가 무시하지만 입구에서도 지운다.
 # API_SITE_ADDRESS가 없으면 바깥에 열지 않은 컨테이너 포트(8090)에만 떠 있다(compose ports에 없음).
 {$API_SITE_ADDRESS:http://:8090} {
 	encode gzip
-	@api path /api/console/* /api/customer/*
-	handle @api {
+	# Vercel 화면 서버(proxy.ts)가 붙인 출처 확인 값이 맞고(32자 이상) 직원·고객 API 경로일 때만 Java로 넘긴다. 값이 비어 있으면 아무것도 통과하지 않는다.
+	@edge {
+		path /api/console/* /api/customer/*
+		expression `{http.request.header.X-RelayOps-Edge} == "{$RELAYOPS_EDGE_SECRET}" && size("{$RELAYOPS_EDGE_SECRET}") >= 32`
+	}
+	handle @edge {
+		request_header -X-RelayOps-Edge
 		request_header -X-Actor-Id
 		request_header -X-Customer-Id
-		reverse_proxy backend:8080 {
-			header_up X-Forwarded-For {remote_host}
+		reverse_proxy {$GATEWAY_UPSTREAM:backend:8080} {
+			# 방문자 주소는 Vercel이 넣은 값을 화면 서버가 옮긴 것만 쓴다(터널·Cloudflare가 붙인 주소는 Vercel 서버 주소라 쓰지 않음)
+			header_up X-Forwarded-For {http.request.header.X-RelayOps-Client-IP}
+			header_up -X-RelayOps-Client-IP
+			# TLS는 앞단에서 끝났으므로 Java에 공개 HTTPS 요청임을 알린다(Java는 신뢰 프록시에서 온 이 값만 믿음)
+			header_up X-RelayOps-Public-Https 1
 		}
 	}
 	handle {
