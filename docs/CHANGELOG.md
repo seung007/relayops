@@ -4,6 +4,12 @@
 
 ## Unreleased
 
+### 관측 수집 대상 누락 검사 (2026-10-28, 브랜치 `feature/obs-job-check`)
+
+- 이유: PR #40 후속 전달문 N5. 구성 검사가 backend·ai 대상 주소만 보고 나머지 7개 수집 대상의 누락·중복은 잡지 못했음.
+- `deploy/tests/observability-config-test.sh`가 수집 대상 9개(backend·ai·postgres·node·prometheus·loki·alloy·zipkin·grafana)를 빠짐·중복·추가 없이 확인하고, postgres 대상을 지운 사본으로 같은 검사가 실패하는지(음성 시험)도 돌림.
+- 검증: 로컬에서 검사 통과(대상 9개, 음성 시험이 누락을 잡음, 대시보드 3·알림 규칙 15).
+
 ### 야간 위임 P1~P5 (2026-10-26, 브랜치 `crm-overnight`, F0 인수 보강 최종 커밋 3f45d37에서 시작)
 
 - 이유: 통합 명령문 0절의 실행 위임. F0 보강과 섞이지 않게 별도 브랜치에서 진행. 각 묶음은 설계서의 해당 절에 계약을 먼저 적고 구현했다.
