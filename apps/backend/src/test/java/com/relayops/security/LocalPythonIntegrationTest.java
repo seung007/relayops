@@ -238,7 +238,20 @@ class LocalPythonIntegrationTest {
         assertThat(stale.json().get("code").asText()).isEqualTo("STALE_REVISION");
         assertThat(agent.http().get("/api/console/conversations/" + foreign + "/type-suggestion").status()).as("다른 회사 상담").isEqualTo(404);
 
+        long pending = conversation(orgA, "사이즈가 안 맞아서 반품하고 싶어요");
+        classifications.runOnce(orgA);
+        JsonNode pendingView = agent.http().get("/api/console/conversations/" + pending + "/type-suggestion").json();
+        assertThat(pendingView.get("suggestion").isNull()).as("켜져 있을 때 보임").isFalse();
+
         assertThat(admin.post("/api/console/crm/ml/suggest-scope", Map.of("modelVersion", model, "stage", "SHADOW", "reason", "시연 끝")).status()).isEqualTo(200);
+        assertThat(agent.http().get("/api/console/conversations/" + pending + "/type-suggestion").json().get("suggestion").isNull())
+                .as("끈 뒤에는 이미 저장된 제안도 숨김").isTrue();
+        HttpProbe.Reply afterOff = agent.post("/api/console/conversations/" + pending + "/type-decisions", Map.of("type", "C1",
+                "sourceRevision", pendingView.get("sourceRevision").asLong(), "predictionId", pendingView.get("suggestion").get("predictionId").asText()));
+        assertThat(afterOff.status()).as("끈 뒤 지난 제안으로 확정 거절").isEqualTo(422);
+        HttpProbe.Reply manualAfterOff = agent.post("/api/console/conversations/" + pending + "/type-decisions", Map.of("type", "C1",
+                "sourceRevision", pendingView.get("sourceRevision").asLong()));
+        assertThat(manualAfterOff.json().get("decision").asText()).as("수동 확정은 됨").isEqualTo("MANUAL");
         long after = conversation(orgA, "사이즈가 안 맞아서 반품하고 싶어요");
         classifications.runOnce(orgA);
         assertThat(db.queryForObject("SELECT status FROM ml_predictions WHERE conversation_id = ?", String.class, after)).as("끄면 다시 그림자").isEqualTo("SHADOW");

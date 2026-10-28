@@ -151,6 +151,30 @@ class TypeSuggestionApiTest {
     }
 
     @Test
+    void aStoredSuggestionIsHiddenAndNotAcceptedOnceTheModelLeavesSuggest() {
+        long c = conversation(AGENT, "주문한 지 열흘인데 아직 안 왔어요");
+        assertThat(suggestions.suggest(orgA, c, echo("B1")).result()).isEqualTo(TypeSuggestions.Result.STORED);
+        Session agent = as(AGENT);
+        JsonNode view = agent.http().get("/api/console/conversations/" + c + "/type-suggestion").json();
+        String prediction = view.get("suggestion").get("predictionId").asText();
+        long revision = view.get("sourceRevision").asLong();
+
+        db.update("UPDATE ml_model_versions SET stage = 'SHADOW' WHERE model_version = ?", MODEL);
+        assertThat(agent.http().get("/api/console/conversations/" + c + "/type-suggestion").json().get("suggestion").isNull())
+                .as("제안을 끈 뒤에는 저장된 제안도 보이지 않음").isTrue();
+        HttpProbe.Reply accepted = agent.http().post("/api/console/conversations/" + c + "/type-decisions",
+                Map.of("type", "B1", "predictionId", prediction, "sourceRevision", revision), CSRF_HEADER, agent.token());
+        assertThat(accepted.status()).isEqualTo(422);
+        assertThat(accepted.json().get("code").asText()).isEqualTo("PREDICTION_NOT_APPLICABLE");
+        HttpProbe.Reply manual = agent.http().post("/api/console/conversations/" + c + "/type-decisions",
+                Map.of("type", "B1", "sourceRevision", revision), CSRF_HEADER, agent.token());
+        assertThat(manual.status()).as(manual.body()).isEqualTo(201);
+        assertThat(manual.json().get("decision").asText()).isEqualTo("MANUAL");
+        assertThat(db.queryForObject("SELECT status FROM ml_predictions WHERE id = ?", String.class, Long.parseLong(prediction)))
+                .as("예측 이력은 그대로").isEqualTo("SUGGESTED");
+    }
+
+    @Test
     void shadowPredictionsAreRecordedButHidden() {
         db.update("UPDATE ml_model_versions SET stage = 'SHADOW' WHERE model_version = ?", MODEL);
         long c = conversation(null, "사이즈가 안 맞아 반품할게요");

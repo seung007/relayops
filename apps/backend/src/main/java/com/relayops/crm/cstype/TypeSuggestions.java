@@ -76,6 +76,15 @@ public class TypeSuggestions {
         return scope;
     }
 
+    /** 지금 이 회사에서 그 모델이 제안 단계인가(전체 단계, 합성 범위가 있으면 회사 범위). 이미 저장된 제안을 보이거나 받아들일 때 다시 본다. */
+    public boolean suggesting(long organizationId, String modelVersion) {
+        String stage = db.queryForList("SELECT stage FROM ml_model_versions WHERE model_version = ? AND taxonomy_version = ?", String.class,
+                modelVersion, TAXONOMY).stream().findFirst().orElse(null);
+        if (stage == null || "BLOCKED".equals(stage)) return false;
+        if (scope.isPresent()) stage = scope.get().stage(organizationId, modelVersion).orElse(stage);
+        return "SUGGEST".equals(stage);
+    }
+
     public static boolean knownType(String type) {
         return CsRouteMap.CS_TYPES.contains(type) || CsRouteMap.UNKNOWN.equals(type);
     }

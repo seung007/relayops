@@ -1,7 +1,9 @@
 package com.relayops.crm.flow;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.relayops.crm.state.CrmProfile;
 import org.springframework.context.annotation.Profile;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -13,6 +15,7 @@ import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * 흐름 기준 조정(흐름 파일 1번 ⑨ "문의 층"·"흐름 효과 층"). 측정값은 기존 흐름 결과(단계별 문의 비율·발송군 대 대조군 비교·수신 철회 멈춤)를 그대로 쓰고,
@@ -29,6 +32,8 @@ import java.util.Map;
 public class FlowAdjustments {
     static final int MIN_ACCEPTED_PER_STEP = FlowResults.MIN_CLOSED_PER_GROUP;
     private static final ObjectMapper JSON = new ObjectMapper();
+    /** 흐름 효과 지표(발송군 대 대조군 비교·집단별 전환·효과 제안 근거). CS 팀장 보기에서는 basis 안 어디에 있어도 뺀다. */
+    static final Set<String> EFFECT_KEYS = Set.of("comparison", "groups", "trigger");
 
     private final JdbcTemplate db;
     private final TransactionTemplate tx;
@@ -69,7 +74,7 @@ public class FlowAdjustments {
         }
         StepSetting setting = stepSetting(org);
         card.put("stepSetting", Map.of("version", setting.version(), "stepCount", setting.stepCount()));
-        card.put("open", list(org, "PROPOSED").stream().findFirst().orElse(null));
+        card.put("open", list(org, "PROPOSED", inquiryOnly).stream().findFirst().orElse(null));
         return card;
     }
 
@@ -187,6 +192,11 @@ public class FlowAdjustments {
     }
 
     public List<Map<String, Object>> list(long org, String status) {
+        return list(org, status, false);
+    }
+
+    /** inquiryOnly(CS 팀장)면 각 제안의 basis에서 흐름 효과 지표를 중첩된 곳까지 뺀다. */
+    public List<Map<String, Object>> list(long org, String status, boolean inquiryOnly) {
         return db.query("""
                 SELECT a.*, ru.display_name AS requester, du.display_name AS decider FROM crm_flow_adjustments a
                 LEFT JOIN users ru ON ru.id = a.requested_by LEFT JOIN users du ON du.id = a.decided_by
@@ -206,12 +216,19 @@ public class FlowAdjustments {
             v.put("decidedAt", rs.getTimestamp("decided_at") == null ? null : rs.getTimestamp("decided_at").toInstant().toString());
             v.put("createdAt", rs.getTimestamp("created_at").toInstant().toString());
             try {
-                v.put("basis", JSON.readTree(rs.getString("basis")));
+                JsonNode basis = JSON.readTree(rs.getString("basis"));
+                if (inquiryOnly) withoutEffect(basis);
+                v.put("basis", basis);
                 v.put("applied", rs.getString("applied") == null ? null : JSON.readTree(rs.getString("applied")));
             } catch (JsonProcessingException e) {
                 throw new IllegalStateException(e);
             }
             return v;
         }, org, status, status);
+    }
+
+    private static void withoutEffect(JsonNode node) {
+        if (node instanceof ObjectNode object) object.remove(EFFECT_KEYS);
+        for (JsonNode child : node) withoutEffect(child);
     }
 }
