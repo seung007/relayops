@@ -67,6 +67,10 @@ DB 계정을 바꾸다 실패하면(ALTER 실패) `.env`는 그대로다. `.env`
 
 직접 만들 때는 `.env.example`을 복사하고 `docker run --rm caddy:2-alpine caddy hash-password --plaintext '비밀번호'` 결과를 작은따옴표로 감싸 넣는다.
 
+### 전체 서비스 복원 순서(2026-10-28 합성 재현에서 확인)
+
+1. 원본 DB를 `pg_dump -Fc`로 받는다. 2. 새 환경에 같은 이미지(릴리스 digest)와 같은 `.env`(비밀값 재주입)를 두고 DB만 먼저 띄워 `pg_restore --no-owner`. 3. Python·Java를 띄운다(모델 묶음은 이미지에 함께 들어가므로 해시 검사로 확인). 4. **정책 색인은 Python 쪽 파일이라 복원되지 않는다.** 운영 관리자가 설정 화면에서 "지금 판 다시 만들기"(또는 `POST /api/console/crm/policy-index/rebuild`)로 새 판을 만들고 "색인 최신"을 확인한다. 5. 대표 업무(로그인·이동표·정책 검색·상담 목록·지난 실행 기록)를 확인한다. 실제 서버 밖 저장소에서 꺼내 복원한 적은 없다(로컬 모사까지만).
+
 ## 4. GitHub 설정
 
 저장소 → Settings → Secrets and variables → Actions → New repository secret.
