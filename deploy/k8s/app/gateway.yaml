@@ -12,7 +12,7 @@ spec:
       labels: {app: gateway}
     spec:
       topologySpreadConstraints:
-        - {maxSkew: 1, topologyKey: kubernetes.io/hostname, whenUnsatisfiable: ScheduleAnyway, labelSelector: {matchLabels: {app: gateway}}}
+        - {maxSkew: 1, topologyKey: kubernetes.io/hostname, whenUnsatisfiable: ScheduleAnyway, nodeTaintsPolicy: Honor, labelSelector: {matchLabels: {app: gateway}}}
       affinity:
         nodeAffinity:
           requiredDuringSchedulingIgnoredDuringExecution:
@@ -37,3 +37,10 @@ spec:
   type: NodePort
   selector: {app: gateway}
   ports: [{name: edge, port: 18890, targetPort: 18890, nodePort: 30890}]
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata: {name: gateway}
+spec:
+  minAvailable: 1
+  selector: {matchLabels: {app: gateway}}

@@ -4,6 +4,15 @@
 
 ## Unreleased
 
+### Kubernetes 확장: API 다중 복제·작업자 분리·배포 게이트·정책·관측 (2026-10-29, 브랜치 `feature/k8s-runtime`, base `deploy/pc-tunnel`)
+
+- Java 실행 역할(`relayops.runtime.role` = all·api·worker, 기본 all = Compose 그대로). api는 긴 작업의 실행권을 `queued:`로 넘기고, worker가 `SKIP LOCKED`로 하나만 잡아 기존 실행권 울타리로 실행. 예약·스캔·기동 보정·시드는 api에서 만들지 않음.
+- `deploy/k8s`: kind 3노드, api 2(HPA 2~3, PDB, 노드 분산)·worker 1·Python 1(색인 PVC)·입구 2(Compose와 같은 허용 규칙, 요청마다 Pod 분산)·기본 차단 NetworkPolicy(kube-router로 강제)·클러스터 밖 전용 DB·관측 묶음(기존 이미지·알림 규칙 재사용, Pod별 대상 발견).
+- 배포 스크립트: 마이그레이션 Job 게이트 → 적용 → rollout·입구 확인 → 스키마가 같을 때만 자동 복귀. 보존 중지·재시작, 확인 문구가 있는 제거.
+- 검증 중 고친 결함: 입구가 Service 주소 keep-alive로 한 Pod에만 보냄 → headless 분산. Kubernetes에서 Spring의 자동 forward-headers(native)로 Secure 쿠키가 빠짐 → `server.forward-headers-strategy: none`(회귀시험 추가, 수정 전 실패 확인). 배포 스크립트 이미지 확인 판정 흔들림·복귀 표시 오류.
+- CI: 필수 7번째 작업 "Kubernetes(kind) 통합 점검"(임시 kind에서 같은 스크립트), 릴리스 문턱 목록 갱신.
+- 실측(이 작업 환경 kind, 사용자 PC·실제 Vercel 아님)은 배포 문서 18-5.
+
 ### 공개 경로 보강·사용자 PC 실행·시연 DB 인수 (2026-10-29, 브랜치 `deploy/pc-tunnel`, base `deploy/vercel-crm`)
 
 - 공개 데모의 지금 선택을 Vercel 화면 + 사용자 PC + Cloudflare Quick Tunnel로 정함(설계서 6부 3장, 배포 문서 16·17장, README). VM은 나중에 고를 수 있는 길.

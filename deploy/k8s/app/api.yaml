@@ -14,7 +14,8 @@ spec:
     spec:
       terminationGracePeriodSeconds: 40
       topologySpreadConstraints:
-        - {maxSkew: 1, topologyKey: kubernetes.io/hostname, whenUnsatisfiable: DoNotSchedule, labelSelector: {matchLabels: {app: api}}}
+        # 비우는 중(cordon)이거나 오염(taint)된 노드는 분산 계산에서 뺀다(빼지 않으면 노드 하나를 비울 때 대체 Pod가 Pending, K04)
+        - {maxSkew: 1, topologyKey: kubernetes.io/hostname, whenUnsatisfiable: DoNotSchedule, nodeTaintsPolicy: Honor, labelSelector: {matchLabels: {app: api}}}
       affinity:
         nodeAffinity:
           requiredDuringSchedulingIgnoredDuringExecution:

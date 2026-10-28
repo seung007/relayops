@@ -495,3 +495,54 @@ powershell -ExecutionPolicy Bypass -File .\deploy\pc\tunnel.ps1 -CopySecret # �
 | 시연 DB 복원(새 빈 볼륨·새 비밀값) | 체크섬 일치, `pg_restore` 성공, Flyway 59, 표 9개 행 수가 원본과 같음, 옛 비밀번호 401·새 비밀번호 로그인·타임라인 유지·새 쓰기·방문자 201·정책 색인 재생성 8/8, 내렸다 올려도 자료 유지 |
 | PowerShell 스크립트 | **실행하지 못함**(이 환경에 PowerShell 없음). 내용 검토만. 첫 실행 결과를 사용자가 확인 |
 | 실제 Vercel·Quick Tunnel | **확인하지 못함**(코워크 담당) |
+
+## 18. Kubernetes 확장(kind, 2026-10-29, 포트폴리오용 분산 실행 검증)
+
+구성과 이유는 설계서 6부 3장 "Kubernetes 확장 배치 계약", 파일은 `deploy/k8s/`. 기존 Compose(16·17장)와 따로 돈다: DB 사본·포트(입구 127.0.0.1:18892)·볼륨이 다르다. 두 환경을 동시에 켜도 되지만 같은 DB를 쓰지 않는다.
+
+### 18-1. 준비물
+
+- Windows: Docker Desktop(WSL2 엔진). **명령은 WSL2 Ubuntu 셸에서** 저장소 폴더로 실행한다(kind·kubectl·bash 스크립트). Docker Desktop 설정 → Resources에서 WSL에 CPU 4개·메모리 10GB 이상, 디스크 여유 15GB 이상 권장(검증 환경: CPU 4·메모리 15GB에서 클러스터+앱+관측 실행).
+- Docker Desktop의 Kubernetes 기능은 켜지 않는다(kind가 따로 만듦).
+- 도구: `bash deploy/k8s/scripts/install-tools.sh`(kind v0.27.0·kubectl v1.32.2, SHA-256 확인 뒤 `~/.local/bin`에 설치). Java 17(이미지용 jar 빌드), Node 22(점검 스크립트).
+
+### 18-2. 처음 한 번
+
+```bash
+git fetch origin feature/k8s-runtime && git switch feature/k8s-runtime   # 처음이면 git switch -c feature/k8s-runtime --track origin/feature/k8s-runtime
+bash deploy/k8s/scripts/install-tools.sh && export PATH="$HOME/.local/bin:$PATH"
+bash deploy/k8s/scripts/cluster-up.sh             # kind 3노드 + NetworkPolicy 강제 + metrics-server
+bash deploy/k8s/scripts/secrets.sh                # deploy/k8s/.env(저장소 제외)에 비밀값 생성 → Secret
+bash deploy/k8s/scripts/db.sh restore <relayops-demo.dump 경로> <sha256>   # 받은 시연 DB를 새 빈 볼륨에만(없으면 db.sh up = 빈 DB)
+TAG=k8s-$(git rev-parse --short HEAD)
+bash deploy/k8s/scripts/images.sh "$TAG"          # jar·이미지 빌드 → 노드에 적재(레지스트리 없음)
+bash deploy/k8s/scripts/deploy.sh "$TAG"          # 마이그레이션 게이트 → 적용 → rollout·입구 확인 → 실패 시 복귀
+bash deploy/k8s/scripts/verify-network-policy.sh  # 차단·허용을 실제 호출로
+EDGE=$(grep ^RELAYOPS_EDGE_SECRET= deploy/k8s/.env | cut -d= -f2) F0_PASSWORD=$(grep ^RELAYOPS_F0_SEED_PASSWORD= deploy/k8s/.env | cut -d= -f2) node deploy/k8s/tests/smoke.mjs
+```
+
+- 시연 DB를 복원했으면 시스템 운영 관리자로 정책 색인을 한 번 다시 만든다(17장과 같음).
+- 검증 환경처럼 CAP_SYS_RESOURCE가 없는 Docker에서만 `RELAYOPS_KIND_NO_NEGATIVE_OOM=1 bash deploy/k8s/scripts/cluster-up.sh`(시스템 Pod의 음수 OOM 점수를 0으로 바꾸는 runc 감싸개). Docker Desktop에서는 쓰지 않는다.
+- `registry.k8s.io`가 막힌 곳은 metrics-server 이미지를 같은 이름으로 미리 받아 둔다(검증 환경은 Rancher 미러를 같은 이름으로 태그).
+
+### 18-3. 일상 명령
+
+| 하려는 것 | 명령 | 자료 |
+|---|---|---|
+| 새 판 배포 | `bash deploy/k8s/scripts/images.sh <태그> && bash deploy/k8s/scripts/deploy.sh <태그>` | 유지 |
+| Python만 다른 판 | `AI_TAG=<태그> bash deploy/k8s/scripts/deploy.sh <Java 태그>` | 유지 |
+| 관측 켜기·끄기 | `bash deploy/k8s/scripts/obs.sh up` / `down`. Grafana `http://127.0.0.1:13300`(admin, 비밀번호는 `deploy/k8s/.env`의 `OBS_GRAFANA_ADMIN_PASSWORD`). Docker Hub 요청 제한이 걸리면 `OBS_REGISTRY=mirror.gcr.io/` | 유지 |
+| 멈춤(자료 보존) | `bash deploy/k8s/scripts/stop.sh` → 노드·DB·관측 컨테이너만 멈춤 | PVC·DB 볼륨·관측 볼륨 유지 |
+| 다시 켬 | `bash deploy/k8s/scripts/start.sh` | 같은 자료 |
+| 터널(Vercel 연결) | `cloudflared tunnel --no-autoupdate --url http://127.0.0.1:18892` → 발급 주소를 Vercel 두 앱 `RELAYOPS_BACKEND_URL`에, `RELAYOPS_EDGE_SECRET`은 `deploy/k8s/.env` 값(17-4와 같은 절차) | — |
+| 명시적 제거 | `bash deploy/k8s/scripts/destroy.sh`(확인 문구 `DELETE-RELAYOPS-K8S`, 클러스터·PVC만) / `--with-db`(두 번째 확인 문구, DB 볼륨까지) | 지움 |
+
+잘못된 대상 방지: 모든 스크립트는 kube-context `kind-relayops`이고 API 서버가 127.0.0.1일 때만 적용하며, 이름공간은 `relayops` 하나다. 일반 멈춤·재시작은 볼륨을 지우지 않는다.
+
+### 18-4. 배포·복귀 규칙
+
+1. 노드에 이미지가 있는지 → 2. 마이그레이션 Job(같은 이미지, `RELAYOPS_MIGRATE_ONLY=true`)이 실패하면 앱은 그대로 두고 멈춤 → 3. 적용 → 4. ai·worker·api·gateway rollout과 입구 확인(비밀값 없음 404·있음 401) → 5. 실패하면: 이번 마이그레이션이 스키마 판을 올리지 않았을 때만 api·worker를 이전 ReplicaSet으로 되돌림. 판을 올렸으면 되돌리지 않고 멈춤(옛 코드와 새 스키마의 호환은 사람이 판단).
+
+Deployment의 진행 실패 감지(progressDeadlineSeconds)는 자동 복귀가 아니다. 복귀는 이 스크립트가 판단해 명시적으로 한다.
+
+GitHub Actions는 임시 kind에서 같은 스크립트로 통합 점검만 한다(필수 작업 "Kubernetes(kind) 통합 점검"). GitHub가 사용자 PC 클러스터에 배포하지는 않는다(self-hosted runner 없음).
