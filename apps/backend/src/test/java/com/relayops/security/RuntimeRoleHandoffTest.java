@@ -17,6 +17,10 @@ import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
+import javax.sql.DataSource;
+import java.sql.Connection;
+import java.sql.Statement;
+
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.ArrayList;
@@ -48,6 +52,7 @@ class RuntimeRoleHandoffTest {
     @Autowired TransactionTemplate transaction;
     @Autowired PasswordEncoder passwords;
     @Autowired ApplicationContext context;
+    @Autowired DataSource dataSource;
     long orgA;
     long admin;
 
@@ -148,5 +153,26 @@ class RuntimeRoleHandoffTest {
         assertThat(corrections.takeQueued()).isEmpty();
         work.run();
         assertThat(corrections.load(orgA, batch.id()).orElseThrow().status()).isEqualTo("SUCCEEDED");
+    }
+
+    /**
+     * 날짜·고객 처리 중인 작업자는 자기 트랜잭션에서 실행 행을 외래 키로 참조하는 행(customer_state_runs·job_attempts)을 넣어 그 행에 KEY SHARE 잠금을 쥔다.
+     * 그 작업자가 멈춘 채(일시 정지·네트워크 끊김) 실행권이 만료되고 직원이 이어 가기로 다시 넘기면, 다른 작업자는 그 잠금과 상관없이 잡아야 한다.
+     * FOR UPDATE SKIP LOCKED는 KEY SHARE와 충돌해 넘긴 작업을 실행권이 끝날 때까지 건너뛰었다(Kubernetes K03 얼림 시험에서 발견).
+     */
+    @Test
+    void aFrozenWorkersOpenTransactionDoesNotHideTheHandedOffRun() throws Exception {
+        Probe probe = new Probe();
+        DailyCustomerRuns.Run run = runs.accept(probe, orgA, admin, task -> { throw new AssertionError(); });
+        LocalDate today = LocalDate.now(ZoneId.of("Asia/Seoul"));
+        CustomerStateCorrections.Batch batch = corrections.accept(orgA, today, "얼린 작업자 잠금 시험", false, admin, task -> { throw new AssertionError(); });
+        try (Connection frozen = dataSource.getConnection(); Statement st = frozen.createStatement()) {
+            frozen.setAutoCommit(false);
+            st.execute("SELECT id FROM job_runs WHERE id = " + run.id() + " FOR KEY SHARE");
+            st.execute("SELECT id FROM crm_state_corrections WHERE id = " + batch.id() + " FOR KEY SHARE");
+            assertThat(runs.takeQueued(List.of(probe))).as("하루 실행: 멈춘 작업자의 외래 키 잠금이 있어도 잡음").isPresent();
+            assertThat(corrections.takeQueued()).as("정정: 멈춘 작업자의 외래 키 잠금이 있어도 잡음").isPresent();
+            frozen.rollback();
+        }
     }
 }

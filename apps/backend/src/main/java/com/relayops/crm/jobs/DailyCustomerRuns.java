@@ -190,10 +190,11 @@ public class DailyCustomerRuns {
         String owner = UUID.randomUUID().toString();
         Instant now = clock.instant();
         Taken taken = transaction.execute(tx -> {
+            // NO KEY UPDATE: 처리 중인 작업자가 외래 키로 이 행에 쥔 KEY SHARE와 충돌하지 않게 한다(멈춘 작업자 때문에 넘긴 작업을 건너뛰지 않음)
             List<Map<String, Object>> rows = db.queryForList("""
                     SELECT id, organization_id, job_key, basis_date, lease_owner, processed_count, (cursor->>'lastCustomerId')::bigint AS last_customer_id
                     FROM job_runs WHERE purpose = 'SCHEDULED' AND status = 'RUNNING' AND lease_owner LIKE 'queued:%' AND lease_until > ?
-                    ORDER BY id LIMIT 1 FOR UPDATE SKIP LOCKED""", Timestamp.from(now));
+                    ORDER BY id LIMIT 1 FOR NO KEY UPDATE SKIP LOCKED""", Timestamp.from(now));
             if (rows.isEmpty()) return null;
             Map<String, Object> row = rows.get(0);
             long organizationId = ((Number) row.get("organization_id")).longValue();
