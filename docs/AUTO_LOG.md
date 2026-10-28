@@ -233,3 +233,5 @@
 - 2026-10-28T07:11:42.391Z · changed · `/tmp/claude-0/-home-user-relayops/9a00dfb9-f0c2-5771-8a95-42184dc2186b/scratchpad/wt-s1/apps/backend/src/main/resources/db/migration/V59__conversation_queue_count_marks.sql`
 - 2026-10-28T08:35:43.963Z · changed · `/tmp/claude-0/-home-user-relayops/9a00dfb9-f0c2-5771-8a95-42184dc2186b/scratchpad/wt-s1/apps/portfolio/content/site.ts`
 - 2026-10-28T08:36:34.269Z · changed · `/tmp/claude-0/-home-user-relayops/9a00dfb9-f0c2-5771-8a95-42184dc2186b/scratchpad/wt-s1/apps/portfolio/app/page.tsx`
+- 2026-10-28T11:07:49.314Z · changed · `/tmp/claude-0/-home-user-relayops/9a00dfb9-f0c2-5771-8a95-42184dc2186b/scratchpad/wt-s1/tools/perf-s6/e19-overlay.sh`
+- 2026-10-28T11:42:10.255Z · changed · `/tmp/claude-0/-home-user-relayops/9a00dfb9-f0c2-5771-8a95-42184dc2186b/scratchpad/bundle-final/RelayOps_인수묶음_2026-10-28.md`
