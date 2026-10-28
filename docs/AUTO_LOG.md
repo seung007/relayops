@@ -221,3 +221,13 @@
 - 2026-10-28T01:47:40.584Z · changed · `apps/web/lib/caution.tsx`
 - 2026-10-28T01:57:31.385Z · changed · `docs/design/RelayOps_설계서.md`
 - 2026-10-28T02:06:41.689Z · changed · `/tmp/claude-0/-home-user-relayops/9a00dfb9-f0c2-5771-8a95-42184dc2186b/scratchpad/wt-n3/apps/backend/src/test/java/com/relayops/security/AsyncRunApiTest.java`
+- 2026-10-28T05:55:34.576Z · changed · `/tmp/claude-0/-home-user-relayops/9a00dfb9-f0c2-5771-8a95-42184dc2186b/scratchpad/wt-s1/apps/backend/src/main/java/com/relayops/crm/session/StageTransitionController.java`
+- 2026-10-28T06:03:05.472Z · changed · `/tmp/claude-0/-home-user-relayops/9a00dfb9-f0c2-5771-8a95-42184dc2186b/scratchpad/wt-s1/apps/backend/src/main/java/com/relayops/crm/flow/FlowAdjustments.java`
+- 2026-10-28T06:04:03.622Z · changed · `/tmp/claude-0/-home-user-relayops/9a00dfb9-f0c2-5771-8a95-42184dc2186b/scratchpad/wt-s1/apps/backend/src/main/java/com/relayops/crm/flow/FlowAdjustmentController.java`
+- 2026-10-28T06:09:11.864Z · changed · `/tmp/claude-0/-home-user-relayops/9a00dfb9-f0c2-5771-8a95-42184dc2186b/scratchpad/wt-s1/apps/web/lib/flow-adjustments.tsx`
+- 2026-10-28T06:12:06.416Z · changed · `/tmp/claude-0/-home-user-relayops/9a00dfb9-f0c2-5771-8a95-42184dc2186b/scratchpad/wt-s1/apps/backend/src/main/java/com/relayops/crm/session/MyRequestsController.java`
+- 2026-10-28T06:15:48.617Z · changed · `/tmp/claude-0/-home-user-relayops/9a00dfb9-f0c2-5771-8a95-42184dc2186b/scratchpad/wt-s1/apps/backend/src/main/resources/db/migration/V57__policy_workflow.sql`
+- 2026-10-28T06:17:22.817Z · changed · `/tmp/claude-0/-home-user-relayops/9a00dfb9-f0c2-5771-8a95-42184dc2186b/scratchpad/wt-s1/apps/backend/src/main/java/com/relayops/crm/policy/PolicyWorkflow.java`
+- 2026-10-28T06:18:05.131Z · changed · `/tmp/claude-0/-home-user-relayops/9a00dfb9-f0c2-5771-8a95-42184dc2186b/scratchpad/wt-s1/apps/backend/src/main/java/com/relayops/crm/policy/PolicyWorkflowController.java`
+- 2026-10-28T06:23:03.112Z · changed · `/tmp/claude-0/-home-user-relayops/9a00dfb9-f0c2-5771-8a95-42184dc2186b/scratchpad/wt-s1/apps/web/lib/policies.tsx`
+- 2026-10-28T07:11:42.391Z · changed · `/tmp/claude-0/-home-user-relayops/9a00dfb9-f0c2-5771-8a95-42184dc2186b/scratchpad/wt-s1/apps/backend/src/main/resources/db/migration/V59__conversation_queue_count_marks.sql`
