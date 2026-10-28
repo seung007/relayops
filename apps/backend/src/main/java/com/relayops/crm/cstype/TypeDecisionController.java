@@ -111,7 +111,8 @@ class TypeDecisionController {
         Map<String, Object> suggestion = db.queryForList("""
                 SELECT id, suggested_type, scores::text AS scores, rejected, reason, model_version FROM ml_predictions
                 WHERE organization_id = ? AND conversation_id = ? AND source_revision = ? AND status = 'SUGGESTED'
-                ORDER BY id DESC LIMIT 1""", staff.organizationId(), staff.conversationId(), revision).stream().findFirst().map(row -> {
+                ORDER BY id DESC LIMIT 1""", staff.organizationId(), staff.conversationId(), revision).stream()
+                .filter(row -> suggestions.suggesting(staff.organizationId(), (String) row.get("model_version"))).findFirst().map(row -> {
             Map<String, Object> view = new LinkedHashMap<>();
             view.put("predictionId", String.valueOf(row.get("id")));
             view.put("suggestedType", row.get("suggested_type"));
@@ -153,10 +154,12 @@ class TypeDecisionController {
             }
             String decision = "MANUAL";
             if (predictionId != null) {
+                // 제안을 끈 뒤(회사 범위 SHADOW·모델 차단)에는 이미 저장된 제안도 받아들이지 않는다. 수동 확정은 그대로 된다.
                 String suggested = db.queryForList("""
-                        SELECT suggested_type FROM ml_predictions WHERE organization_id = ? AND id = ? AND conversation_id = ? AND source_revision = ?
-                          AND status = 'SUGGESTED'""", String.class, staff.organizationId(), predictionId, staff.conversationId(), revision)
-                        .stream().findFirst().orElse(null);
+                        SELECT suggested_type, model_version FROM ml_predictions WHERE organization_id = ? AND id = ? AND conversation_id = ? AND source_revision = ?
+                          AND status = 'SUGGESTED'""", staff.organizationId(), predictionId, staff.conversationId(), revision)
+                        .stream().filter(row -> suggestions.suggesting(staff.organizationId(), (String) row.get("model_version")))
+                        .map(row -> (String) row.get("suggested_type")).findFirst().orElse(null);
                 if (suggested == null) return error(request, HttpStatus.UNPROCESSABLE_ENTITY, "PREDICTION_NOT_APPLICABLE", "이 상담의 현재 제안이 아닙니다.");
                 decision = suggested.equals(type) ? "ACCEPTED" : "MODIFIED";
             }

@@ -27,6 +27,10 @@
 - 비밀값: `deploy/rotate-secret.sh`(검토자 기본 인증·앱 DB 계정·합성 시험 직원 비밀번호를 한 값씩, `.env` 보관본 600, DB 볼륨·다른 값 그대로), 시드 직원 비밀번호 동기화(`RELAYOPS_F0_SEED_PASSWORD_SYNC`, 시드 계정만 다시 맞추고 기존 세션 끊음), 배포 문서 3·15장 안내 교체, CI에 문법·시험 추가, 배포 작업이 스크립트를 서버로 복사.
 - 개선 주소의 지난 판단 시각(탐지·문제 결정·제안 결정·결과 기록)은 합성 회사만, 실제 회사는 10분 넘게 지난 시각이면 422 `PAST_AS_OF_SYNTHETIC_ONLY`.
 - 검증: 새 `RunFencingTest` 6(대기열 만료 뒤 옛 실행자 평가 0·끝 정리 0, 도중 소유 상실 뒤 다음 고객 미평가, 어제 미완료 실행 명시 재개가 어제 기준일·커서 다음부터, 재개 주소 202→SUCCEEDED·어제 결과 발행·권한 없는 역할 404, 시드 비밀번호 동기화와 옛 세션 401·데이터 그대로, 지난 시각 422/합성 200) 통과, `AsyncRunApiTest` 5·`ImprovementClosureApiTest` 3·`CrmSyntheticSchedulerTest` 3 통과, `deploy/tests/rotate-secret-test.sh`·`synthetic-demo-config-test.sh` 통과. 백엔드 전체 94개 묶음 610건 실패 0, `docs:all` 오류 0·경고 50.
+### Codex 검토 수정 R1·R2 (2026-10-28, 브랜치 `feature/first-scope-closure`)
+
+- R1: CS 팀장이 흐름 조정 목록·검토 카드를 볼 때 각 제안의 근거(basis)에서 흐름 효과 지표(`comparison`·`groups`·`trigger`)를 중첩된 곳까지 뺌. 마케팅 담당자 응답은 그대로. 시험 `FlowAdjustmentApiTest.managerNeverReceivesEffectMetricsEvenNestedInBasis`(고치기 전 실패 확인).
+- R2: 저장된 모델 제안을 보이거나 제안 번호로 확정할 때 지금 그 회사의 모델 단계(전체 단계, 합성 범위가 있으면 회사 범위)가 SUGGEST인지 다시 봄. 끈 뒤에는 숨기고 제안 기반 확정은 422 `PREDICTION_NOT_APPLICABLE`, 수동 확정과 예측 이력은 그대로. 시험 `TypeSuggestionApiTest.aStoredSuggestionIsHiddenAndNotAcceptedOnceTheModelLeavesSuggest`(고치기 전 실패 확인), `LocalPythonIntegrationTest` 합성 회사 범위 SHADOW 전환 단계 추가.
 
 ### 첫 범위 빠진 연결: 이동표·문의 결과 기준 조정·내가 낸 요청·정책 최소 업무·직원 화면 모델 제안·고객 기본 진입 (2026-10-28, 브랜치 `feature/first-scope-closure`, base `feature/synthetic-demo-release`)
 
