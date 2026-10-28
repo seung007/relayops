@@ -64,6 +64,17 @@ services:
       RELAYOPS_AI_SERVICE_TOKEN: ${RELAYOPS_AI_SERVICE_TOKEN:?RELAYOPS_AI_SERVICE_TOKEN 필요}
       RELAYOPS_AUTH_KEY_HASH_SECRET: ${RELAYOPS_AUTH_KEY_HASH_SECRET:?RELAYOPS_AUTH_KEY_HASH_SECRET 필요}
       RELAYOPS_VISITOR_CODE_SECRET: ${RELAYOPS_VISITOR_CODE_SECRET:?RELAYOPS_VISITOR_CODE_SECRET 필요}
+      # f0 합성 시드 직원 계정의 첫 비밀번호. 저장소에 적힌 시험용 기본값을 바깥 접속 계정에 쓰지 않도록 서버에서 만든 값을 필수로 받는다.
+      # 시드는 계정이 없을 때만 만들므로 이미 만든 DB의 비밀번호는 바뀌지 않는다(docs/DEPLOYMENT.md 15장).
+      RELAYOPS_F0_SEED_PASSWORD: ${RELAYOPS_F0_SEED_PASSWORD:?RELAYOPS_F0_SEED_PASSWORD 필요(bootstrap-env.sh가 만듦)}
+      # 합성 데모(N6, docs/DEPLOYMENT.md 15장): RELAYOPS_PROFILES=f0,crm,crm-synthetic 이고 RELAYOPS_SYNTHETIC_ACKNOWLEDGED=true일 때만
+      # Java→Python의 정책 검색·유형 그림자 경로가 열린다. 합성 가드가 DB에 합성 회사만 있는지·Python 주소가 내부 이름(ai)·사설 주소인지·
+      # 서비스 토큰이 있는지 시작 때 확인한다. 예약 실행·발송 스캔은 끈다. 업무 시계 차이(business-clock-offset)는 넣지 않는다:
+      # 기본값이 실제 시각이고, 값이 있으면 합성 설정이 아닌 실행이 시작을 거부한다(시간 이동은 격리된 시험 환경에서만).
+      RELAYOPS_CRM_SYNTHETIC_ACKNOWLEDGED: "${RELAYOPS_SYNTHETIC_ACKNOWLEDGED:-false}"
+      RELAYOPS_CRM_SYNTHETIC_INTERNAL_AI_HOSTS: ai
+      RELAYOPS_CRM_SYNTHETIC_SCHEDULER_ENABLED: "false"
+      RELAYOPS_CRM_FLOW_DISPATCH_SCAN_ENABLED: "false"
       # 입구(Caddy)와 두 화면 서버의 고정 주소만 X-Forwarded-For를 믿는다(로그인 실패 제한을 실제 접속자별로). 대역 전체는 믿지 않는다.
       RELAYOPS_AUTH_TRUSTED_PROXIES: 172.31.0.10,172.30.0.20,172.30.0.21
       # 관측(R5, docs/DEPLOYMENT.md 14장): 지표·상태 확인은 업무 포트와 다른 관리 포트에서만, 포트는 밖에 열지 않는다.

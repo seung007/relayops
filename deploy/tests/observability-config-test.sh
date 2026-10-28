@@ -45,7 +45,7 @@ print("config OK: dashboards", len(dash), "rules", n)
 PY
 # 앱 묶음: 관리 포트(9464·9465)는 밖에 열지 않고, 상태 확인은 관리 포트를 부른다
 printf '%s\n' RELAYOPS_DB_PASSWORD=x RELAYOPS_IDENTITY_HASH_KEY=x RELAYOPS_AI_SERVICE_TOKEN=x RELAYOPS_AUTH_KEY_HASH_SECRET=x \
-  RELAYOPS_VISITOR_CODE_SECRET=x RELAYOPS_PROFILES=f0,crm BASIC_AUTH_HASH=x AI_IMAGE=a@sha256:0 BACKEND_IMAGE=b@sha256:0 WEB_IMAGE=c@sha256:0 CUSTOMER_IMAGE=d@sha256:0 > "$E"
+  RELAYOPS_VISITOR_CODE_SECRET=x RELAYOPS_F0_SEED_PASSWORD=x RELAYOPS_PROFILES=f0,crm BASIC_AUTH_HASH=x AI_IMAGE=a@sha256:0 BACKEND_IMAGE=b@sha256:0 WEB_IMAGE=c@sha256:0 CUSTOMER_IMAGE=d@sha256:0 > "$E"
 docker compose -f compose.prod.yaml --env-file "$E" config --format json | python3 -c "
 import json,sys
 s=json.load(sys.stdin)['services']; b=s['backend']; a=s['ai']

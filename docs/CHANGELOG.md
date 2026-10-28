@@ -4,6 +4,13 @@
 
 ## Unreleased
 
+### 합성 데모 설정에서 ML·정책 검색 실제 실행, 직원 시험 계정 비밀번호 (2026-10-28, 브랜치 `feature/synthetic-demo-release`, base `feature/improvement-closure`)
+
+- 이유: PR #40 후속 전달문 N6. `f0,crm` 배포 구성에서는 정책 검색·유형 그림자 경로가 닫혀 있고, 합성 가드 값(확인·내부 AI 이름)을 넘기는 길이 `compose.prod.yaml`에 없었음. 또 f0 시드 직원 비밀번호가 배포 구성에서 지정되지 않아 저장소에 적힌 시험용 기본값이 그대로 쓰였음.
+- `compose.prod.yaml`: `RELAYOPS_F0_SEED_PASSWORD` 필수, `RELAYOPS_SYNTHETIC_ACKNOWLEDGED`(기본 false)·내부 AI 이름 `ai`·예약 실행 꺼짐·발송 스캔 꺼짐을 backend에 넘김. 합성 데모는 `.env`의 실행 설정과 확인 값 두 줄로 켬(덮어쓰기 파일 없음, 보관·되돌리기 그대로).
+- `bootstrap-env.sh`가 시드 비밀번호를 만들고(기존 `.env`에는 빠진 값만 더함), `.env.example`·CI·배포 시나리오·관측 구성 검사의 환경에 더함. 새 `deploy/tests/synthetic-demo-config-test.sh`(시드 비밀번호 필수, 일반은 확인 false, 데모는 가드 값 전달·예약·스캔 꺼짐·업무 시계 차이 없음·새 포트 없음)를 CI 배포 구성 검사에 붙임.
+- 실제 실행(로컬, 같은 코드로 만든 이미지로 `compose.prod.yaml`의 postgres·ai·backend): 기본 비밀번호 로그인 401, 정책 색인 ACTIVATED·검색 근거 1·관련성 기각 1·대표 403, 유형 그림자 1건 SHADOW 저장·재호출 0, 일반 `f0,crm` 재기동 healthy·두 주소 403. 처음 넣은 업무 시계 차이 `PT0S`가 `f0,crm` 시작을 막는 것을 이 실행에서 찾아 뺌. 레지스트리 digest·ARM·입구를 거친 확인은 하지 않음.
+
 ### 개선 업무 화면 완주 보강 (2026-10-28, 브랜치 `feature/improvement-closure`, base `feature/async-runs`)
 
 - 이유: PR #40 후속 전달문 N4. 앞 화면 검증에서 탐지·메시지 연결·결과 단계·기획자 조건부 승인·대표 담당자 고르기를 화면에서 마치지 못했음.

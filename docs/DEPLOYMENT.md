@@ -295,3 +295,40 @@ ARM 확인: 이 작업 환경(x86)에서 qemu 에뮬레이션으로 네 이미�
 되돌리기: 관측 이전 이미지로 되돌려도 앱은 같은 상태 확인(관리 포트)으로 뜬다. 이때 backend 지표 주소가 없어 "앱 지표 수집 끊김" 알림이 울린다(예상된 동작). 관측 묶음만 내리려면 `docker compose -p relayops-obs -f compose.observability.yaml --env-file .env down`(볼륨은 남김), 다시 켜지 않게 `.env`의 `OBS_ENABLED`를 지운다.
 
 검사: `deploy/tests/observability-config-test.sh`(CI 배포 구성 검사에 포함: digest 고정, 밖에 여는 포트, 수집 대상, 대시보드·규칙 형식, 앱 compose의 관리 포트). 실제 기동·수집·로그·추적·알림 발화/해소 실측 결과는 설계서 6부 3장 "관측"과 CHANGELOG.
+
+## 15. 합성 데모 설정과 직원 시험 계정 (2026-10-28 N6, 배포 보류 중)
+
+`f0,crm`만으로는 정책 검색·유형 그림자(SHADOW)의 Java→Python 경로가 열리지 않는다. 같은 `compose.prod.yaml`과 릴리스 digest 이미지로 아래 두 값만 `.env`에서 바꾸면 합성 데모가 된다. 덮어쓰는 compose 파일을 따로 두지 않아 `deploy.sh`의 보관·되돌리기가 그대로 맞는다.
+
+| `.env` 값 | 일반(기본) | 합성 데모 |
+|---|---|---|
+| `RELAYOPS_PROFILES` | `f0,crm` | `f0,crm,crm-synthetic` |
+| `RELAYOPS_SYNTHETIC_ACKNOWLEDGED` | `false` | `true` |
+| `RELAYOPS_F0_SEED_PASSWORD` | 필수(서버에서 만든 값) | 같음 |
+
+- compose가 늘 넘기는 값: 내부 AI 이름 `ai`, 예약 실행 꺼짐, 발송 스캔 꺼짐. 업무 시계 차이는 넣지 않는다(실제 시각). 값이 있으면 합성 설정이 아닌 실행이 시작을 거부하고, 시간 이동은 격리된 시험 환경에서만 쓴다.
+- 합성 가드가 시작 때 확인하는 것: 확인 값 true, DB에 합성 회사(RelayOps Demo·F0 시험 회사 A·B)만 있음, Python 주소가 내부 이름·사설 주소, 서비스 토큰. 하나라도 어긋나면 Java가 시작하지 않는다. 실제 고객 DB에 합성 데모를 켜지 않는다.
+- 열리는 주소(직원 세션): `POST /api/console/crm/policy-index/rebuild`(운영 관리자), `POST /api/console/crm/policy-search`(팀장·담당자), `POST /api/console/crm/type-shadow-runs`(운영 관리자). 모델은 SHADOW 그대로(직원 화면에 제안을 보이지 않음). SUGGEST 승격·유료 LLM·실제 발송은 열지 않는다. 관리 포트·Python·DB는 밖에 열지 않는다.
+- 직원 시험 계정: `bootstrap-env.sh`가 `RELAYOPS_F0_SEED_PASSWORD`를 무작위로 만든다(화면에 찍지 않음). 서버에서 `grep '^RELAYOPS_F0_SEED_PASSWORD=' ~/relayops/.env`로 읽어 검토자에게 기본 인증 비밀번호와 따로 전한다. 시드는 계정이 없을 때만 만들므로 이미 시험용 기본값으로 만든 DB는 비밀번호가 바뀌지 않는다. 그런 DB는 새 DB로 시작하거나 계정을 지우고 다시 시드한다(서버에서 사람이 판단).
+
+### 실행 확인(2026-10-28, 로컬 x86, 배포 아님)
+
+| 항목 | 값 |
+|---|---|
+| 코드 | `feature/synthetic-demo-release`(시작 SHA 235a554, compose만 바뀜) |
+| 이미지 | 같은 코드로 로컬 빌드(레지스트리 digest 아님): backend `sha256:c8a785ac…`, ai `sha256:40c6b848…` |
+| DB 스키마 | Flyway 최고 판(`flyway_schema_history` 기준). 회사는 RelayOps Demo·F0 시험 회사 A·B뿐 |
+| 모델 | `cstype-char_tfidf_lr-20261026-3845fdcf`, 단계 SHADOW |
+| 정책 색인 판 | 재생성 결과 ACTIVATED(`pig-2-…-004`) |
+| 실행 설정 | 합성 데모 `f0,crm,crm-synthetic` + 확인 true / 일반 `f0,crm` |
+
+| 확인 | 결과 |
+|---|---|
+| 저장소의 시험용 기본 비밀번호로 로그인 | 401(서버에서 만든 값만 통과) |
+| 합성 데모: 정책 색인 재생성 → 검색 | ACTIVATED, 근거 1건(`policy://…#chunk-1`), 관련성 기각 1건, 대표 검색 403 |
+| 합성 데모: 유형 그림자 실행 | 예측 1건 SHADOW 저장(B1, 확신 낮아 기각 표시), 같은 원천 다시 부르지 않음(0건) |
+| 일반 `f0,crm`로 같은 이미지·DB 재기동 | healthy. 허용 기능 없음, 두 주소 403 |
+| 처음 시험에서 찾은 결함 | compose에 업무 시계 차이 `PT0S`를 넣었더니 `f0,crm` 재기동이 시작을 거부함(합성 설정 밖 차이 금지 규칙). 그 줄을 빼고 검사(`synthetic-demo-config-test.sh`)가 없음을 확인 |
+
+아직 안 한 것: 레지스트리 digest 이미지로 같은 확인, 실제 ARM 서버에서 같은 확인, 입구(Caddy)·화면을 거친 브라우저 확인. 근거 원본은 반출 묶음의 `n6/`.
+

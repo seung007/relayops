@@ -46,7 +46,7 @@ reset_all() {
   cp -r "$ROOT/deploy/observability" "$SRV/"
   local hash; hash=$(printf '%s\n' "deploytest-$RANDOM" | docker run --rm -i caddy:2-alpine caddy hash-password)
   umask 077
-  { for k in RELAYOPS_DB_PASSWORD RELAYOPS_IDENTITY_HASH_KEY RELAYOPS_AI_SERVICE_TOKEN RELAYOPS_AUTH_KEY_HASH_SECRET RELAYOPS_VISITOR_CODE_SECRET; do echo "$k=$(openssl rand -hex 24)"; done
+  { for k in RELAYOPS_DB_PASSWORD RELAYOPS_IDENTITY_HASH_KEY RELAYOPS_AI_SERVICE_TOKEN RELAYOPS_AUTH_KEY_HASH_SECRET RELAYOPS_VISITOR_CODE_SECRET RELAYOPS_F0_SEED_PASSWORD; do echo "$k=$(openssl rand -hex 24)"; done
     echo "RELAYOPS_PROFILES=f0,crm"; echo "BASIC_AUTH_HASH='$hash'"; echo "AI_PROVIDER=local"; } > "$SRV/.env"
   umask 022
 }

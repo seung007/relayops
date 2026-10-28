@@ -127,7 +127,7 @@ jobs:
         run: |
           set -euo pipefail
           printf '%s\n' RELAYOPS_DB_PASSWORD=x RELAYOPS_IDENTITY_HASH_KEY=x RELAYOPS_AI_SERVICE_TOKEN=x RELAYOPS_AUTH_KEY_HASH_SECRET=x \
-            RELAYOPS_VISITOR_CODE_SECRET=x RELAYOPS_PROFILES=f0,crm BASIC_AUTH_HASH=x \
+            RELAYOPS_VISITOR_CODE_SECRET=x RELAYOPS_F0_SEED_PASSWORD=x RELAYOPS_PROFILES=f0,crm BASIC_AUTH_HASH=x \
             AI_IMAGE=a@sha256:0 BACKEND_IMAGE=b@sha256:0 WEB_IMAGE=c@sha256:0 CUSTOMER_IMAGE=d@sha256:0 > /tmp/ci.env
           docker compose -f deploy/compose.prod.yaml --env-file /tmp/ci.env config -q
           docker compose -f deploy/compose.synthetic.yaml --env-file /tmp/ci.env config -q
@@ -145,6 +145,8 @@ jobs:
           # 관측 구성(R5): digest 고정, 밖에 여는 포트는 Grafana의 127.0.0.1뿐, 앱은 관리 포트만 긁음, 대시보드·알림 규칙 형식
           python3 -c "import yaml" 2>/dev/null || pip install --quiet pyyaml
           bash deploy/tests/observability-config-test.sh
+          # 합성 데모 설정(N6): 기본은 합성 경로 닫힘, 켤 때만 가드 값이 실제 컨테이너에 전달됨, 시드 비밀번호 필수
+          bash deploy/tests/synthetic-demo-config-test.sh
           d=sha256:$(printf '0%.0s' $(seq 64))
           SHA=$(git rev-parse HEAD) IMAGE_BASE=ghcr.io/example BACKEND=$d AI=$d WEB=$d CUSTOMER=$d python3 deploy/release-record.py | python3 -c \
             "import json,sys; r=json.load(sys.stdin); assert all('@sha256:' in v for v in r['images'].values()) and r['database']['schemaVersion'] > 0 and r['platforms'] == ['linux/amd64']"
