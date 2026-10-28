@@ -5,13 +5,17 @@
 # 판을 올렸으면 옛 코드가 새 스키마와 맞는지 이 스크립트가 알 수 없으므로 되돌리지 않고 멈춘다(사람이 판단, 배포 문서 18장).
 . "$(dirname "$0")/lib.sh"
 TAG=${1:?태그 필요}
+# Python 이미지는 Java와 따로 바뀔 수 있다(코드가 같으면 같은 이미지). 기본은 같은 태그
+AI_TAG=${AI_TAG:-$TAG}
 ROLLOUT_TIMEOUT=${ROLLOUT_TIMEOUT:-240s}
 require_context
 k get ns "$NS" >/dev/null 2>&1 && kn get secret relayops-secrets >/dev/null 2>&1 || die "Secret 없음: scripts/secrets.sh 먼저"
 docker exec "$DB_CONTAINER" pg_isready -U relayops -d relayops >/dev/null 2>&1 || die "DB가 꺼져 있음: scripts/db.sh up"
 for node in $(nodes | grep -v control-plane); do
-  docker exec "$node" crictl images -q "docker.io/library/relayops-backend:$TAG" | grep -q . || die "$node에 relayops-backend:$TAG 없음(scripts/images.sh $TAG)"
+  docker exec "$node" crictl inspecti "docker.io/library/relayops-backend:$TAG" >/dev/null 2>&1 || die "$node에 relayops-backend:$TAG 없음(scripts/images.sh $TAG)"
 done
+zone_b=$(k get nodes -l relayops.io/zone=b -o jsonpath='{.items[0].metadata.name}')
+docker exec "$zone_b" crictl inspecti "docker.io/library/relayops-ai:$AI_TAG" >/dev/null 2>&1 || die "$zone_b에 relayops-ai:$AI_TAG 없음"
 
 psql_db() { docker exec "$DB_CONTAINER" psql -U relayops -d relayops -Atc "$1"; }
 schema() { psql_db "SELECT COALESCE(max(version::int), 0) FROM flyway_schema_history WHERE success" 2>/dev/null || echo 0; }
@@ -22,7 +26,7 @@ log "배포 시작 태그=$TAG, 지금 스키마 판=$before, 지금 api 이미�
 render() {
   "$KUBECTL" kustomize "$K8S_DIR/app" | sed \
     -e "s#image: relayops-backend:local#image: relayops-backend:$TAG#" \
-    -e "s#image: relayops-ai:local#image: relayops-ai:$TAG#" \
+    -e "s#image: relayops-ai:local#image: relayops-ai:$AI_TAG#" \
     -e "s#192\.0\.2\.0/24#$(kind_subnet)#g; s#192\.0\.2\.10#$(db_ip)#g; s#192\.0\.2\.11#$(zipkin_ip)#g"
 }
 manifest=$(mktemp); trap 'rm -f "$manifest"' EXIT
