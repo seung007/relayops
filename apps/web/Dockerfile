@@ -16,6 +16,8 @@ COPY --from=build /app/package.json /app/package-lock.json ./
 RUN npm ci --omit=dev && npm cache clean --force
 COPY --from=build /app/.next ./.next
 COPY --from=build /app/next.config.ts ./next.config.ts
+# 정적 파일(마스코트 그림·글꼴)은 .next 밖 public/에 있어 따로 넣는다(빠지면 화면 그림·글꼴이 404)
+COPY --from=build /app/public ./public
 USER node
 EXPOSE 3000
 CMD ["npx", "next", "start", "-p", "3000", "-H", "0.0.0.0"]
