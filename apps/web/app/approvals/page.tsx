@@ -1,11 +1,12 @@
 "use client";
 
-// 승인함: 금전 보상과 개선 제안처럼 사람이 결정해야 하는 것만 모은다. 본인 요청은 본인이 승인하지 못하고(서버가 막음), 실행은 FAKE다.
+// 승인함: 금전 보상·개선 제안·정책 초안처럼 사람이 결정해야 하는 것만 모은다. 본인 요청은 본인이 승인하지 못하고(서버가 막음), 실행은 FAKE다.
 import { useState } from "react";
 import Link from "next/link";
 import { crm, type MyRequest } from "@/lib/crm-api";
 import { CompensationList } from "@/lib/crm-ui";
 import { ProposalDecision } from "@/lib/improve";
+import { PolicyApprovalQueue } from "@/lib/policies";
 import { useSession } from "@/lib/session";
 import { formatDateTime, PageHead } from "@/lib/shell";
 import { Empty, Forbidden, Loading, Problem } from "@/lib/states";
@@ -15,11 +16,11 @@ export default function ApprovalsPage() {
   const { can } = useSession();
   const [status, setStatus] = useState<"REQUESTED" | "ALL">("REQUESTED");
   const proposals = can("PROPOSAL_DECIDE") && can("ISSUE_READ") && can("IMPROVEMENT_READ");
-  if (!can("COMPENSATION_READ") && !proposals && !can("MY_REQUESTS_READ")) return <div className="page"><PageHead crumb="승인함" title="승인함" /><Forbidden /></div>;
+  if (!can("COMPENSATION_READ") && !proposals && !can("MY_REQUESTS_READ") && !can("POLICY_DECIDE")) return <div className="page"><PageHead crumb="승인함" title="승인함" /><Forbidden /></div>;
   return (
     <div className="page">
       <PageHead crumb="승인함" title="사람이 결정할 일"
-        desc="금전 보상과 개선 제안은 사람이 승인해야 실행돼요. 자기가 요청한 건은 승인할 수 없어요." />
+        desc="금전 보상·개선 제안·회사 정책은 사람이 승인해야 실행돼요. 자기가 요청하거나 작성한 건은 승인할 수 없어요." />
       <div className="grid-2">
         <div className="stack">
           {can("COMPENSATION_READ") && (
@@ -35,6 +36,7 @@ export default function ApprovalsPage() {
             </section>
           )}
           {proposals && <ProposalQueue />}
+          {can("POLICY_DECIDE") && <PolicyApprovalQueue />}
         </div>
         <aside className="stack">
           {can("MY_REQUESTS_READ") && <MyRequests />}

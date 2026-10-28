@@ -1,9 +1,10 @@
 "use client";
 
-// 설정: 지금 새 로그인 방식에 연결된 것은 보상 위임 한도와 상태 정정뿐이다. 나머지 탭은 연결 전으로 보인다.
+// 설정: 새 로그인 방식에 연결된 것은 보상 위임 한도·상태 정정·회사 정책이다. 단계 기준·채널·직원 관리는 연결 전으로 보인다.
 import { FormEvent, useState } from "react";
 import { crm, type CorrectionBatch } from "@/lib/crm-api";
 import { RunCard } from "@/lib/crm-ui";
+import { PolicyPanel } from "@/lib/policies";
 import { useSession } from "@/lib/session";
 import { PageHead } from "@/lib/shell";
 import { Forbidden, InlineProblem, Loading, Problem, Unavailable } from "@/lib/states";
@@ -14,7 +15,7 @@ const correctionStatus: Record<string, string> = { RUNNING: "진행 중", SUCCEE
 
 export default function SettingsPage() {
   const { can } = useSession();
-  const allowed = ["COMPENSATION_READ", "COMPENSATION_LIMIT_SET", "STATE_RUN", "STATE_CORRECTION_RUN"].some(can);
+  const allowed = ["COMPENSATION_READ", "COMPENSATION_LIMIT_SET", "STATE_RUN", "STATE_CORRECTION_RUN", "POLICY_READ"].some(can);
   if (!allowed) return <div className="page"><PageHead crumb="설정" title="설정" /><Forbidden /></div>;
   return (
     <div className="page">
@@ -23,6 +24,7 @@ export default function SettingsPage() {
         <div className="stack">
           {can("COMPENSATION_READ") && <LimitCard />}
           {can("STATE_CORRECTION_RUN") && <CorrectionCard />}
+          {can("POLICY_READ") && <PolicyPanel />}
         </div>
         <aside className="stack">
           <RunCard />

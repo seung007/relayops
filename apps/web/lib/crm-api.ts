@@ -245,6 +245,19 @@ export const crm = {
   experiment: (id: string) => call<Experiment>("GET", `/experiments/${id}`),
   startExperiment: (variantBTemplate: string, reason: string, recruitDays?: number) =>
     call<Experiment>("POST", "/experiments", { variantBTemplate, reason, ...(recruitDays ? { recruitDays } : {}) }),
+  policies: () => call<{ items: PolicySummary[]; supportedInput: "TEXT" }>("GET", "/crm/policies"),
+  policy: (id: string) => call<PolicyDetail>("GET", `/crm/policies/${id}`),
+  policyIndex: () => call<PolicyIndexStatus>("GET", "/crm/policy-index"),
+  policyApprovals: () => call<{ items: PolicyApproval[] }>("GET", "/crm/policy-approvals"),
+  createPolicy: (body: { title: string; kind: PolicyKind; body: string; effectiveFrom: string; effectiveUntil?: string }) =>
+    call<{ policyId: string; versionId: string }>("POST", "/crm/policies", body),
+  draftPolicy: (id: string, body: { body: string; effectiveFrom: string; effectiveUntil?: string }) =>
+    call<{ policyId: string; versionId: string }>("POST", `/crm/policies/${id}/versions`, body),
+  decidePolicy: (id: string, versionId: string, decision: "APPROVE" | "REJECT", reason: string) =>
+    call<PolicyVersion>("POST", `/crm/policies/${id}/versions/${versionId}/decision`, { decision, reason }),
+  retirePolicy: (id: string, reason: string) => call<PolicyDetail>("POST", `/crm/policies/${id}/retire`, { reason }),
+  policySearch: (query: string) => call<PolicySearchResult>("POST", "/crm/policy-search", { query }),
+  rebuildPolicyIndex: () => call<{ generationId: string; result: string; failureCode: string | null; activeGenerationId: string | null }>("POST", "/crm/policy-index/rebuild"),
   myRequests: (state?: "OPEN" | "DECIDED") => call<{ items: MyRequest[] }>("GET", `/crm/my-requests${state ? `?state=${state}` : ""}`),
   flowAdjustmentReview: () => call<FlowAdjustmentReview>("GET", "/crm/flow-adjustments/review"),
   flowAdjustments: (status?: string) => call<{ items: FlowAdjustment[] }>("GET", `/crm/flow-adjustments${status ? `?status=${status}` : ""}`),
@@ -362,6 +375,33 @@ export type FlowResults = {
   flowKey: string; dataKind: "FAKE"; metric: string; groups: Record<"TREATMENT" | "CONTROL", FlowGroup>; comparison: Comparison;
   inquiryRates: Array<{ step: number; acceptedCustomers: number; inquiredCustomers: number; linkedConversations: number; inquiryRate: number | null }>;
   asOfAt: string;
+};
+export type PolicyKind = "BUSINESS" | "CS_OPERATIONS";
+export type PolicySummary = {
+  id: string; code: string | null; title: string; kind: PolicyKind; approverRole: string; drafts: number;
+  effectiveVersion: number | null; effectiveFrom: string | null; effectiveUntil: string | null; searchable: boolean;
+};
+export type PolicyVersion = {
+  id: string; version: number; status: "DRAFT" | "APPROVED" | "REJECTED" | "RETIRED"; effectiveFrom: string; effectiveUntil: string | null;
+  inForce: boolean; searchable: boolean; body: string; author: string | null; decider: string | null; decisionReason: string | null;
+  createdAt: string; decidedAt: string | null; retiredAt: string | null;
+};
+export type PolicyDetail = { id: string; code: string | null; title: string; kind: PolicyKind; approverRole: string; versions: PolicyVersion[] };
+export type PolicyApproval = {
+  policyId: string; title: string; kind: PolicyKind; versionId: string; version: number; body: string; effectiveFrom: string; effectiveUntil: string | null;
+  author: string | null; mine: boolean; createdAt: string;
+  before?: { version: number; body: string; effectiveFrom: string; effectiveUntil: string | null } | null;
+};
+export type PolicyIndexStatus = {
+  activeGenerationId: string | null; activeVersionIds: string[]; effectiveVersionIds: string[]; behind: boolean; pendingRequests: number;
+  generations: Array<{ generationId: string; status: string; failureCode: string | null; documentCount: number; createdAt: string; decidedAt: string | null }>;
+  requests: Array<{ id: string; reason: string; status: string; generationId: string | null; result: string | null; failureCode: string | null;
+    requestedAt: string; processedAt: string | null }>;
+};
+export type PolicySearchResult = {
+  generationId: string; rejectedByRelevance: number;
+  evidence: Array<{ policyId: number; policyVersionId: number; version: string; sourceRef: string; excerpt: string; coverage: number }>;
+  rejectedByVerification: Array<{ reason: string }>;
 };
 export type MyRequest = {
   type: "COMPENSATION" | "TRANSACTION_APPROVAL" | "IMPROVEMENT_PROPOSAL" | "FLOW_ADJUSTMENT"; id: string; status: string; open: boolean;

@@ -36,7 +36,8 @@ import static org.assertj.core.api.Assertions.assertThat;
  * 이 시험이 apps/ai를 uvicorn으로 띄운다(유료 LLM 없음, 묶음 모델과 SQLite 색인만). 정책 판 빌드 → 사용 중 판 교체 → 검색 → 관련성 기각 →
  * Java 최종 검사(원문 변경·폐기 거절), 상담 유형 그림자 실행이 승인된 모델 묶음으로 예측을 남기고 직원에게는 보이지 않는지 본다.
  */
-@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = "relayops.crm.synthetic.acknowledged=true")
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {"relayops.crm.synthetic.acknowledged=true",
+        "relayops.crm.policy-index.initial-delay=PT1H"})
 @ActiveProfiles({F0Profile.NAME, "crm", "crm-synthetic"})
 @Testcontainers
 class LocalPythonIntegrationTest {
@@ -85,6 +86,7 @@ class LocalPythonIntegrationTest {
     @Autowired JdbcTemplate db;
     @Autowired TypeSuggestions suggestions;
     @Autowired LocalPythonClient client;
+    @Autowired com.relayops.crm.policy.PolicyWorkflow workflow;
     long orgA;
 
     @BeforeEach
@@ -144,6 +146,31 @@ class LocalPythonIntegrationTest {
         assertThat(manager.post("/api/console/crm/policy-search", Map.of("query", "출고 전 주문 취소")).json().get("rejectedByVerification").get(0)
                 .get("reason").asText()).isEqualTo("NOT_EFFECTIVE");
         assertThat(as(OWNER).post("/api/console/crm/policy-search", Map.of("query", "출고")).status()).isEqualTo(403);
+    }
+
+    @Test
+    void anApprovedTextPolicyIsPublishedToTheRealIndexAndBecomesSearchableThenExpiresOut() {
+        Session admin = as(ADMIN);
+        HttpProbe.Reply created = admin.post("/api/console/crm/policies", Map.of("title", "합성 선물 포장", "kind", "CS_OPERATIONS",
+                "body", "선물 포장은 주문 메모로 요청하면 무료로 해 드립니다.", "effectiveFrom", "2026-10-01"));
+        assertThat(created.status()).as(created.body()).isEqualTo(201);
+        Session manager = as(MANAGER);
+        assertThat(manager.post("/api/console/crm/policies/" + created.json().get("policyId").asText() + "/versions/" + created.json().get("versionId").asText()
+                + "/decision", Map.of("decision", "APPROVE", "reason", "응대 순서 확인")).status()).isEqualTo(200);
+        com.relayops.crm.policy.PolicyWorkflow.Processed done = workflow.process(orgA, client);
+        System.out.println("[E16-PUBLISH] " + done);
+        assertThat(done.outcome().result().name()).isEqualTo("ACTIVATED");
+        JsonNode found = manager.post("/api/console/crm/policy-search", Map.of("query", "선물 포장 주문 메모 무료")).json();
+        System.out.println("[E16-SEARCH] " + found);
+        assertThat(found.get("evidence").findValuesAsText("policyVersionId")).contains(created.json().get("versionId").asText());
+
+        // 만료 시각이 지나면 유효 집합 차이로 요청 → 새 판에서 빠지고, 그 전에도 Java 최종 검사가 만료 근거를 거절
+        db.update("UPDATE policy_versions SET effective_until = now() - interval '1 second' WHERE id = ?", Long.parseLong(created.json().get("versionId").asText()));
+        assertThat(manager.post("/api/console/crm/policy-search", Map.of("query", "선물 포장 주문 메모 무료")).json().get("evidence")
+                .findValuesAsText("policyVersionId")).doesNotContain(created.json().get("versionId").asText());
+        assertThat(workflow.enqueueIfChanged(orgA)).isTrue();
+        assertThat(workflow.process(orgA, client).outcome().result().name()).isEqualTo("ACTIVATED");
+        assertThat(admin.http().get("/api/console/crm/policy-index").json().get("behind").asBoolean()).isFalse();
     }
 
     @Test
