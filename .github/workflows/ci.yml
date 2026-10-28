@@ -129,11 +129,18 @@ jobs:
           printf '%s\n' RELAYOPS_DB_PASSWORD=x RELAYOPS_IDENTITY_HASH_KEY=x RELAYOPS_AI_SERVICE_TOKEN=x RELAYOPS_AUTH_KEY_HASH_SECRET=x \
             RELAYOPS_VISITOR_CODE_SECRET=x RELAYOPS_F0_SEED_PASSWORD=x RELAYOPS_PROFILES=f0,crm BASIC_AUTH_HASH=x \
             AI_IMAGE=a@sha256:0 BACKEND_IMAGE=b@sha256:0 WEB_IMAGE=c@sha256:0 CUSTOMER_IMAGE=d@sha256:0 > /tmp/ci.env
+          # 공개 경로 입구 비밀값: CI에는 비밀이 아닌 시험 전용 값(32자 이상)만 넣는다. 실제 값은 PC의 deploy/synthetic/.env와 Vercel 서버 환경 변수에만 있다
+          echo RELAYOPS_EDGE_SECRET=ci-test-only-edge-value-not-a-secret-0000 >> /tmp/ci.env
           docker compose -f deploy/compose.prod.yaml --env-file /tmp/ci.env config -q
           docker compose -f deploy/compose.synthetic.yaml --env-file /tmp/ci.env config -q
           # 실행 설정을 비우면 시작하지 않아야 한다
           grep -v '^RELAYOPS_PROFILES=' /tmp/ci.env > /tmp/ci-noprofile.env
           ! docker compose -f deploy/compose.prod.yaml --env-file /tmp/ci-noprofile.env config -q 2>/dev/null
+          # 공개 경로 필수값 검사는 그대로: 입구 비밀값이 빠지면 합성(PC·터널) 구성은 시작하지 않아야 한다
+          grep -v '^RELAYOPS_EDGE_SECRET=' /tmp/ci.env > /tmp/ci-noedge.env
+          if docker compose -f deploy/compose.synthetic.yaml --env-file /tmp/ci-noedge.env config -q 2>/dev/null; then
+            echo "입구 비밀값 없이 합성 구성이 통과함(필수값 검사 빠짐)"; exit 1
+          fi
           # latest·태그로 이미지를 받지 않는다
           ! grep -nE 'relayops-[a-z]+:(latest|\$\{TAG)' deploy/compose.prod.yaml .github/workflows/deploy.yml
           bash -n deploy/deploy.sh deploy/bootstrap-env.sh deploy/synthetic/local-repro.sh deploy/release-ci-gate.sh deploy/backup-offsite.sh deploy/server-setup.sh deploy/rotate-secret.sh
