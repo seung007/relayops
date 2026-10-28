@@ -19,7 +19,10 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.Executor;
+import java.util.concurrent.RejectedExecutionException;
 
 /**
  * 고객 단위 하루 실행(부록 B-8 "회복 평가 하루 실행 첫 구현", "흐름 평가 하루 실행"). 같은 날 정기 실행은 작업마다 하나(revision 0),
@@ -82,7 +85,42 @@ public class DailyCustomerRuns {
 
     private record Claim(long runId, int attemptNo, String owner, Long lastCustomerId, int processed) {}
 
+    /** 실행권을 잡은 시도 하나. 접수(accept)와 실행(execute)을 나눠 직원 요청은 접수만 기다린다. */
+    private record Started(Claim claim, LocalDate basis, String owner) {}
+
+    /** 예약 tick·시험이 쓰는 동기 실행: 접수하고 같은 스레드에서 끝까지 돈다. */
     public Run runToday(Job job, long organizationId, long actorUserId) {
+        Object started = start(job, organizationId, actorUserId);
+        if (started instanceof Run decided) return decided;
+        return execute(job, organizationId, actorUserId, (Started) started);
+    }
+
+    /**
+     * 직원 요청의 비동기 실행(설계서 4부 "긴 작업은 202+runId"): 실행 행·시도 행·실행권을 커밋한 뒤 정해진 크기의 실행기에 넘기고 바로 돌아온다.
+     * 실행기가 가득 차면 이 시도를 FAILED(EXECUTOR_BUSY)로 닫아 같은 run을 다시 요청하면 이어 가게 한다. 서버가 도중에 꺼지면 실행권(5분)이
+     * 지난 뒤 같은 요청이 커서 다음부터 이어 간다.
+     */
+    public Run accept(Job job, long organizationId, long actorUserId, Executor executor) {
+        Object started = start(job, organizationId, actorUserId);
+        if (started instanceof Run decided) return decided;
+        Started run = (Started) started;
+        Claim claim = run.claim();
+        try {
+            executor.execute(() -> {
+                try {
+                    execute(job, organizationId, actorUserId, run);
+                } catch (RuntimeException failure) {
+                    log.error("Daily run {} stopped unexpectedly; resume continues after the saved cursor", claim.runId(), failure);
+                }
+            });
+        } catch (RejectedExecutionException full) {
+            finish(organizationId, claim, run.owner(), claim.lastCustomerId(), claim.processed(), "FAILED", "EXECUTOR_BUSY", null);
+            return load(organizationId, claim.runId(), claim.attemptNo(), false, "EXECUTOR_BUSY");
+        }
+        return new Run(claim.runId(), run.basis(), "RUNNING", claim.attemptNo(), claim.processed(), claim.lastCustomerId(), false, false, null);
+    }
+
+    private Object start(Job job, long organizationId, long actorUserId) {
         Instant now = clock.instant();
         LocalDate basis = LocalDate.ofInstant(now, states.settings(organizationId).zone());
         String blocked = job.precondition(organizationId, basis);
@@ -90,7 +128,13 @@ public class DailyCustomerRuns {
         String owner = UUID.randomUUID().toString();
         Object claimed = transaction.execute(status -> claim(job.key(), organizationId, basis, now, owner, actorUserId));
         if (claimed instanceof Run decided) return decided;
-        Claim claim = (Claim) claimed;
+        return new Started((Claim) claimed, basis, owner);
+    }
+
+    private Run execute(Job job, long organizationId, long actorUserId, Started accepted) {
+        Claim claim = accepted.claim();
+        LocalDate basis = accepted.basis();
+        String owner = accepted.owner();
         // 구조화 로그에서 실행 하나를 찾게 실행 번호를 로그 문맥에 넣고, 걸린 시간·결과를 지표로 남긴다(관측 R5)
         MDC.put("runId", Long.toString(claim.runId()));
         long started = System.nanoTime();
@@ -211,6 +255,35 @@ public class DailyCustomerRuns {
                 UPDATE job_attempts SET ended_at = now(), result = ?, error_code = ?
                 WHERE organization_id = ? AND job_run_id = ? AND attempt_no = ? AND ended_at IS NULL""",
                 result, errorCode, organizationId, claim.runId(), claim.attemptNo());
+    }
+
+    public record Attempt(int attemptNo, Instant startedAt, Instant endedAt, String result, String errorCode) {}
+
+    /** 실행 상태 조회용. leaseExpired면 실행자가 사라진 것(서버 재시작 등)이라 같은 요청으로 이어 갈 수 있다. */
+    public record Status(long id, String jobKey, LocalDate basisDate, String purpose, int revision, String status, int processedCount, Long lastCustomerId,
+                         Instant heartbeatAt, Instant leaseUntil, boolean leaseExpired, Instant finishedAt, List<Attempt> attempts) {}
+
+    public Optional<Status> status(long organizationId, long runId) {
+        Instant now = clock.instant();
+        return db.queryForList("""
+                SELECT id, job_key, basis_date, purpose, revision, status, processed_count, (cursor->>'lastCustomerId')::bigint AS last_customer_id,
+                       heartbeat_at, lease_until, finished_at FROM job_runs WHERE organization_id = ? AND id = ?""", organizationId, runId).stream()
+                .findFirst().map(row -> {
+                    Instant lease = instant(row.get("lease_until"));
+                    List<Attempt> attempts = db.query("""
+                            SELECT attempt_no, started_at, ended_at, result, error_code FROM job_attempts WHERE organization_id = ? AND job_run_id = ?
+                            ORDER BY attempt_no""", (rs, n) -> new Attempt(rs.getInt("attempt_no"), rs.getTimestamp("started_at").toInstant(),
+                            rs.getTimestamp("ended_at") == null ? null : rs.getTimestamp("ended_at").toInstant(), rs.getString("result"),
+                            rs.getString("error_code")), organizationId, runId);
+                    return new Status(runId, (String) row.get("job_key"), ((Date) row.get("basis_date")).toLocalDate(), (String) row.get("purpose"),
+                            ((Number) row.get("revision")).intValue(), (String) row.get("status"), ((Number) row.get("processed_count")).intValue(),
+                            row.get("last_customer_id") == null ? null : ((Number) row.get("last_customer_id")).longValue(), instant(row.get("heartbeat_at")),
+                            lease, "RUNNING".equals(row.get("status")) && lease != null && !lease.isAfter(now), instant(row.get("finished_at")), attempts);
+                });
+    }
+
+    private static Instant instant(Object value) {
+        return value == null ? null : ((Timestamp) value).toInstant();
     }
 
     private Run load(long organizationId, long runId, int attemptNo, boolean skipped, String errorCode) {

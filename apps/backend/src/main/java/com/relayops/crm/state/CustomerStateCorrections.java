@@ -13,6 +13,7 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.sql.Date;
 import java.sql.Timestamp;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
@@ -21,6 +22,9 @@ import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.UUID;
+import java.util.concurrent.Executor;
+import java.util.concurrent.RejectedExecutionException;
 
 /**
  * 과거 날짜 정정 실행(설계서 2부 6장 "다시 계산하는 세 가지 경우", 부록 B-8 "과거 날짜 정정 실행 첫 구현").
@@ -34,6 +38,8 @@ public class CustomerStateCorrections {
     static final String JOB_KEY = "crm.customer-state";
     static final int CONFIRM_OVER_DAYS = 30;
     static final int MAX_DAYS = 365;
+    /** 정정 묶음의 실행권. 날짜 하나를 끝낼 때마다 늘리고, 지나면 다른 요청이 이어 받는다(서버가 도중에 꺼진 경우). */
+    static final Duration LEASE = Duration.ofMinutes(5);
     private static final Logger log = LoggerFactory.getLogger(CustomerStateCorrections.class);
 
     private final JdbcTemplate db;
@@ -46,12 +52,51 @@ public class CustomerStateCorrections {
         this.states = states;
     }
 
-    public enum Refusal { FROM_DATE_IN_FUTURE, RANGE_TOO_LONG, RANGE_CONFIRMATION_REQUIRED, CORRECTION_RUNNING }
+    public enum Refusal { FROM_DATE_IN_FUTURE, RANGE_TOO_LONG, RANGE_CONFIRMATION_REQUIRED, CORRECTION_RUNNING, EXECUTOR_BUSY }
 
-    public record Batch(long id, LocalDate fromDate, LocalDate toDate, int revision, String status, int datesDone, LocalDate failedDate, Refusal refusal) {}
+    /** resumable: 실패했거나 실행자가 사라져 실행권이 지난 묶음. 이어 가기 요청으로 끝난 날짜 다음부터 다시 한다. */
+    public record Batch(long id, LocalDate fromDate, LocalDate toDate, int revision, String status, int datesDone, LocalDate failedDate, Refusal refusal,
+                        boolean resumable) {}
 
-    /** 기간 정정 묶음을 만들고 바로 실행한다. */
+    private record Claimed(long id, String owner) {}
+
+    /** 기간 정정 묶음을 만들고 같은 스레드에서 끝까지 실행한다(시험·예약용). */
     public Batch start(long organizationId, LocalDate fromDate, String reason, boolean confirmLongRange, long actorUserId) {
+        Object opened = open(organizationId, fromDate, reason, confirmLongRange, actorUserId);
+        if (opened instanceof Batch refused) return refused;
+        Claimed claimed = (Claimed) opened;
+        return run(organizationId, claimed.id(), actorUserId, claimed.owner());
+    }
+
+    /** 직원 요청: 묶음과 실행권을 커밋한 뒤 정해진 크기의 실행기에 넘기고 RUNNING 묶음을 바로 돌려준다(202). */
+    public Batch accept(long organizationId, LocalDate fromDate, String reason, boolean confirmLongRange, long actorUserId, Executor executor) {
+        Object opened = open(organizationId, fromDate, reason, confirmLongRange, actorUserId);
+        if (opened instanceof Batch refused) return refused;
+        return submit(organizationId, (Claimed) opened, actorUserId, executor);
+    }
+
+    private Batch submit(long organizationId, Claimed claimed, long actorUserId, Executor executor) {
+        try {
+            executor.execute(() -> {
+                try {
+                    run(organizationId, claimed.id(), actorUserId, claimed.owner());
+                } catch (RuntimeException failure) {
+                    log.error("state correction {} stopped unexpectedly; resume continues after the last finished date", claimed.id(), failure);
+                }
+            });
+        } catch (RejectedExecutionException full) {
+            db.update("""
+                    UPDATE crm_state_corrections SET status = 'FAILED', finished_at = now(), lease_owner = NULL, lease_until = NULL
+                    WHERE organization_id = ? AND id = ? AND lease_owner = ?""", organizationId, claimed.id(), claimed.owner());
+            Batch failed = load(organizationId, claimed.id()).orElseThrow();
+            return new Batch(failed.id(), failed.fromDate(), failed.toDate(), failed.revision(), failed.status(), failed.datesDone(), failed.failedDate(),
+                    Refusal.EXECUTOR_BUSY, true);
+        }
+        return load(organizationId, claimed.id()).orElseThrow();
+    }
+
+    private Object open(long organizationId, LocalDate fromDate, String reason, boolean confirmLongRange, long actorUserId) {
+        String owner = UUID.randomUUID().toString();
         LocalDate today = states.today(states.settings(organizationId).zone());
         if (fromDate.isAfter(today)) return refused(Refusal.FROM_DATE_IN_FUTURE);
         long days = ChronoUnit.DAYS.between(fromDate, today);
@@ -64,29 +109,45 @@ public class CustomerStateCorrections {
             int revision = db.queryForObject("SELECT COALESCE(max(revision), 0) + 1 FROM crm_state_corrections WHERE organization_id = ?",
                     Integer.class, organizationId);
             return db.queryForObject("""
-                    INSERT INTO crm_state_corrections(organization_id, from_date, to_date, revision, reason, requested_by, input_event_seq)
-                    VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING id""", Long.class, organizationId, Date.valueOf(fromDate), Date.valueOf(today), revision, reason,
-                    actorUserId, states.committedInputSeq(organizationId));
+                    INSERT INTO crm_state_corrections(organization_id, from_date, to_date, revision, reason, requested_by, input_event_seq, lease_owner, lease_until)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, now() + ?::interval) RETURNING id""", Long.class, organizationId, Date.valueOf(fromDate), Date.valueOf(today),
+                    revision, reason, actorUserId, states.committedInputSeq(organizationId), owner, LEASE.toSeconds() + " seconds");
         });
         if (id == null) return refused(Refusal.CORRECTION_RUNNING);
-        return run(organizationId, id, actorUserId);
+        return new Claimed(id, owner);
     }
 
-    /** 실패한 묶음을 이어 간다. 끝난 날짜는 건너뛰고, 실패한 날짜는 같은 run의 새 attempt로 다시 한다. */
+    /** 실패했거나 실행권이 지난 묶음을 이어 간다. 끝난 날짜는 건너뛰고, 실패한 날짜는 같은 run의 새 attempt로 다시 한다. */
     public Optional<Batch> resume(long organizationId, long correctionId, long actorUserId) {
+        String owner = claimResume(organizationId, correctionId);
+        if (owner == null) return load(organizationId, correctionId);
+        return Optional.of(run(organizationId, correctionId, actorUserId, owner));
+    }
+
+    /** 비동기 이어 가기. 이어 갈 수 없으면(진행 중·성공) 지금 묶음을 그대로 돌려준다. */
+    public Optional<Batch> resumeAccept(long organizationId, long correctionId, long actorUserId, Executor executor) {
+        String owner = claimResume(organizationId, correctionId);
+        if (owner == null) return load(organizationId, correctionId);
+        return Optional.of(submit(organizationId, new Claimed(correctionId, owner), actorUserId, executor));
+    }
+
+    private String claimResume(long organizationId, long correctionId) {
+        String owner = UUID.randomUUID().toString();
         Integer found = transaction.execute(tx -> db.update("""
-                UPDATE crm_state_corrections SET status = 'RUNNING', finished_at = NULL WHERE organization_id = ? AND id = ? AND status = 'FAILED'""",
-                organizationId, correctionId));
-        if (found == null || found == 0) return load(organizationId, correctionId);
-        return Optional.of(run(organizationId, correctionId, actorUserId));
+                UPDATE crm_state_corrections SET status = 'RUNNING', finished_at = NULL, lease_owner = ?, lease_until = now() + ?::interval
+                WHERE organization_id = ? AND id = ?
+                  AND (status = 'FAILED' OR (status = 'RUNNING' AND (lease_until IS NULL OR lease_until < now())))""",
+                owner, LEASE.toSeconds() + " seconds", organizationId, correctionId));
+        return found == null || found == 0 ? null : owner;
     }
 
     public Optional<Batch> load(long organizationId, long correctionId) {
-        return db.queryForList("SELECT * FROM crm_state_corrections WHERE organization_id = ? AND id = ?", organizationId, correctionId).stream()
-                .findFirst().map(row -> batch(organizationId, row, null));
+        return db.queryForList("""
+                SELECT *, (lease_until IS NULL OR lease_until < now()) AS lease_expired FROM crm_state_corrections WHERE organization_id = ? AND id = ?""",
+                organizationId, correctionId).stream().findFirst().map(row -> batch(organizationId, row, null));
     }
 
-    private Batch run(long organizationId, long correctionId, long actorUserId) {
+    private Batch run(long organizationId, long correctionId, long actorUserId, String owner) {
         Map<String, Object> batch = db.queryForMap("SELECT * FROM crm_state_corrections WHERE organization_id = ? AND id = ?", organizationId, correctionId);
         LocalDate from = ((Date) batch.get("from_date")).toLocalDate();
         LocalDate to = ((Date) batch.get("to_date")).toLocalDate();
@@ -116,13 +177,24 @@ public class CustomerStateCorrections {
                             INSERT INTO job_attempts(organization_id, job_run_id, attempt_no, started_by, ended_at, result, error_code)
                             VALUES (?, ?, ?, ?, now(), 'FAILED', 'STATE_CORRECTION_FAILED')""", organizationId, jobRunId, attempt, actor(actorUserId));
                     db.update("UPDATE job_runs SET status = 'FAILED', finished_at = now() WHERE organization_id = ? AND id = ?", organizationId, jobRunId);
-                    db.update("UPDATE crm_state_corrections SET status = 'FAILED', finished_at = now() WHERE organization_id = ? AND id = ?",
-                            organizationId, correctionId);
+                    db.update("""
+                            UPDATE crm_state_corrections SET status = 'FAILED', finished_at = now(), lease_owner = NULL, lease_until = NULL
+                            WHERE organization_id = ? AND id = ? AND lease_owner = ?""", organizationId, correctionId, owner);
                 });
                 return load(organizationId, correctionId).orElseThrow();
             }
+            // 날짜 하나가 끝날 때마다 실행권을 늘린다. 이미 다른 요청이 이어 받았으면 여기서 멈춘다(그 날짜는 다음 실행자가 건너뜀)
+            if (db.update("""
+                    UPDATE crm_state_corrections SET lease_until = now() + ?::interval
+                    WHERE organization_id = ? AND id = ? AND status = 'RUNNING' AND lease_owner = ?""",
+                    LEASE.toSeconds() + " seconds", organizationId, correctionId, owner) == 0) {
+                log.warn("state correction {} lost its lease after {}; another runner continues", correctionId, basis);
+                return load(organizationId, correctionId).orElseThrow();
+            }
         }
-        db.update("UPDATE crm_state_corrections SET status = 'SUCCEEDED', finished_at = now() WHERE organization_id = ? AND id = ?", organizationId, correctionId);
+        db.update("""
+                UPDATE crm_state_corrections SET status = 'SUCCEEDED', finished_at = now(), lease_owner = NULL, lease_until = NULL
+                WHERE organization_id = ? AND id = ? AND lease_owner = ?""", organizationId, correctionId, owner);
         return load(organizationId, correctionId).orElseThrow();
     }
 
@@ -250,12 +322,14 @@ public class CustomerStateCorrections {
         LocalDate failed = db.queryForList("""
                 SELECT basis_date FROM job_runs WHERE organization_id = ? AND job_key = ? AND purpose = 'CORRECTION' AND revision = ? AND status = 'FAILED'
                 ORDER BY basis_date LIMIT 1""", Date.class, organizationId, JOB_KEY, revision).stream().findFirst().map(Date::toLocalDate).orElse(null);
+        String status = (String) row.get("status");
+        boolean resumable = "FAILED".equals(status) || ("RUNNING".equals(status) && Boolean.TRUE.equals(row.get("lease_expired")));
         return new Batch(((Number) row.get("id")).longValue(), ((Date) row.get("from_date")).toLocalDate(), ((Date) row.get("to_date")).toLocalDate(),
-                revision, (String) row.get("status"), done, failed, refusal);
+                revision, status, done, failed, refusal, resumable);
     }
 
     private static Batch refused(Refusal refusal) {
-        return new Batch(0, null, null, 0, "REFUSED", 0, null, refusal);
+        return new Batch(0, null, null, 0, "REFUSED", 0, null, refusal, false);
     }
 
     static String sha256(String text) {

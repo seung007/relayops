@@ -87,13 +87,13 @@ class PublishedCustomerStateApiTest {
 
     HttpProbe.Reply publish() {
         Session admin = as(ADMIN, orgA);
-        return admin.http().post("/api/console/crm/state-runs", Map.of(), CSRF_HEADER, admin.token());
+        return admin.http().settle(admin.http().post("/api/console/crm/state-runs", Map.of(), CSRF_HEADER, admin.token()));
     }
 
     JsonNode correct(LocalDate from) {
         Session admin = as(ADMIN, orgA);
-        HttpProbe.Reply reply = admin.http().post("/api/console/crm/state-corrections", Map.of("fromDate", from.toString(), "reason", "늦게 온 주문 반영"),
-                CSRF_HEADER, admin.token());
+        HttpProbe.Reply reply = admin.http().settle(admin.http().post("/api/console/crm/state-corrections", Map.of("fromDate", from.toString(), "reason", "늦게 온 주문 반영"),
+                CSRF_HEADER, admin.token()));
         assertThat(reply.json().get("status").asText()).as(reply.body()).isEqualTo("SUCCEEDED");
         return reply.json();
     }
@@ -301,8 +301,8 @@ class PublishedCustomerStateApiTest {
         try {
             missing = publish();
             Session admin = as(ADMIN, orgA);
-            missingCorrection = admin.http().post("/api/console/crm/state-corrections", Map.of("fromDate", today.toString(), "reason", "근거 누락 시험"),
-                    CSRF_HEADER, admin.token());
+            missingCorrection = admin.http().settle(admin.http().post("/api/console/crm/state-corrections", Map.of("fromDate", today.toString(), "reason", "근거 누락 시험"),
+                    CSRF_HEADER, admin.token()));
         } finally {
             db.execute("DROP TRIGGER test_fail_published_state ON customer_state_values");
         }

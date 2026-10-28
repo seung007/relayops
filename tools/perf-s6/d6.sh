@@ -35,6 +35,7 @@ curl -s -o "$OUT/enable.json" -w "enable http=%{http_code}\n" -c "$M" -b "$M" -H
 A="$OUT/cookie-admin"; login f0-admin@f0.relayops.test "$A"
 t0=$(date +%s.%N)
 curl -s -m 7200 -c "$A" -b "$A" -X POST -H "X-CSRF-TOKEN: $(tok "$A")" $B/api/console/crm/flow-evaluation-runs > "$OUT/run.json"
+"$HERE/wait-run.sh" "$A" "$B" "$OUT/run.json"
 t1=$(date +%s.%N)
 echo "flow_run_seconds=$(echo "$t1 - $t0" | bc) $(cat "$OUT/run.json")" | tee -a "$OUT/env.txt"
 $PSQL -At > "$OUT/counts.txt" <<'SQL'

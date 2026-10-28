@@ -2,6 +2,7 @@
 
 // 세션 신원 업무 화면(최소 연결). 시각 디자인은 별도 작업이 정한다. 여기서는 실제 API·역할·상태·실패를 그대로 보인다.
 import { FormEvent, useCallback, useEffect, useState } from "react";
+import { RunCard } from "@/lib/crm-ui";
 import {
   ApiError, Compensation, Lineage, compensationLabel, conditionLabel, crm, CustomerRisk, CustomerState, LoginResult, Me, reasonLabel, RunResult, stageLabel, stateRunStatusLabel, Task,
   taskLabel, Timeline, timelineLabel, TypeSuggestion,
@@ -398,35 +399,9 @@ function ConversationTypePanel() {
   );
 }
 
-function RunPanel({ recovery, flow, state }: { recovery: boolean; flow: boolean; state: boolean }) {
-  const [result, setResult] = useState<RunResult | null>(null);
-  const [error, setError] = useState<string | null>(null);
-
-  async function run(action: () => Promise<RunResult>) {
-    setError(null);
-    try {
-      setResult(await action());
-    } catch (failure) {
-      setError(message(failure));
-    }
-  }
-
-  return (
-    <section className="space-y-2 rounded border p-4">
-      <h2 className="font-medium">하루 실행</h2>
-      <p className="text-xs text-slate-500">자동 예약은 꺼져 있어요. 같은 날 두 번 누르면 이미 끝난 실행을 보여 줘요. 재구매 흐름은 오늘 고객 상태 계산이 끝난 뒤에 돌아요.</p>
-      <div className="flex gap-2">
-        {state && <button className="rounded border px-3 py-1" onClick={() => run(crm.runStateCalculation)}>오늘 상태 계산</button>}
-        {recovery && <button className="rounded border px-3 py-1" onClick={() => run(crm.runRecoveryEvaluation)}>회복 평가 실행</button>}
-        {flow && <button className="rounded border px-3 py-1" onClick={() => run(crm.runFlowEvaluation)}>재구매 흐름 평가 실행</button>}
-      </div>
-      {error && <p role="alert" className="text-red-700">{error}</p>}
-      {result && (
-        <p>기준일 {result.basisDate} · {result.skipped ? "오늘 이미 끝남" : result.status} · 처리 {result.processedCount}명 · 시도 {result.attemptNo}번째
-          {result.errorCode && ` · 오류 ${result.errorCode}`}</p>
-      )}
-    </section>
-  );
+// 하루 실행은 접수(202)와 진행 보기를 한 곳(RunCard)에서 한다. 버튼은 허용 기능으로 고른다.
+function RunPanel(_: { recovery: boolean; flow: boolean; state: boolean }) {
+  return <RunCard />;
 }
 
 function LineagePanel() {

@@ -62,7 +62,7 @@ class FlowEvaluationRunApiTest {
     }
 
     HttpProbe.Reply run(Session session) {
-        return session.http().post(PATH, Map.of(), CSRF_HEADER, session.token());
+        return session.http().settle(session.http().post(PATH, Map.of(), CSRF_HEADER, session.token()));
     }
 
     void flow(boolean enabled) {
@@ -97,7 +97,7 @@ class FlowEvaluationRunApiTest {
     /** 오늘 정기 상태 실행(운영 관리자). 흐름 진입은 이것이 성공한 뒤에만 시작한다. */
     void stateRun() {
         Session admin = as(ADMIN);
-        HttpProbe.Reply state = admin.http().post("/api/console/crm/state-runs", Map.of(), CSRF_HEADER, admin.token());
+        HttpProbe.Reply state = admin.http().settle(admin.http().post("/api/console/crm/state-runs", Map.of(), CSRF_HEADER, admin.token()));
         assertThat(state.status()).as(state.body()).isEqualTo(200);
         assertThat(state.json().get("status").asText()).isEqualTo("SUCCEEDED");
     }
@@ -201,8 +201,8 @@ class FlowEvaluationRunApiTest {
                 String.class);
         int attempts = db.queryForObject("SELECT count(*) FROM crm_message_attempts", Integer.class);
         Session admin = as(ADMIN);
-        HttpProbe.Reply correction = admin.http().post("/api/console/crm/state-corrections",
-                Map.of("fromDate", LocalDate.now(SEOUL).minusDays(2).toString(), "reason", "늦게 온 주문 반영"), CSRF_HEADER, admin.token());
+        HttpProbe.Reply correction = admin.http().settle(admin.http().post("/api/console/crm/state-corrections",
+                Map.of("fromDate", LocalDate.now(SEOUL).minusDays(2).toString(), "reason", "늦게 온 주문 반영"), CSRF_HEADER, admin.token()));
         assertThat(correction.json().get("status").asText()).as(correction.body()).isEqualTo("SUCCEEDED");
         assertThat(db.queryForObject("SELECT string_agg(id || ':' || status || ':' || input_snapshot::text, '|' ORDER BY id) FROM crm_flow_enrollments",
                 String.class)).isEqualTo(before);

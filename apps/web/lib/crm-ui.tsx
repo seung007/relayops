@@ -10,6 +10,7 @@ import { formatDateTime } from "@/lib/shell";
 import { useSession } from "@/lib/session";
 import { Empty, InlineProblem, Loading, Problem } from "@/lib/states";
 import { useAction, useLoad } from "@/lib/use-load";
+import { useLongRun } from "@/lib/long-run";
 
 export const resolutionLabel: Record<string, string> = {
   CONTACTED: "고객과 연락함", NO_ACTION_NEEDED: "조치가 필요 없음", UNREACHABLE: "연락이 닿지 않음",
@@ -226,33 +227,37 @@ function CompensationItem({ item, onChanged }: { item: Compensation; onChanged: 
   );
 }
 
-/** 하루 실행 버튼. 같은 날 다시 누르면 이미 끝난 실행을 보여 준다. 자동 예약은 꺼져 있다. */
+/** 하루 실행 버튼. 서버는 접수만 하고(202) 실행은 서버에서 돈다. 진행은 상태 주소로 보고, 새로 고침·연결 끊김 뒤에도 같은 실행을 이어 본다. */
 export function RunCard() {
   const { can } = useSession();
-  const action = useAction();
-  const [result, setResult] = useState<{ label: string; run: RunResult } | null>(null);
   const runs = [
-    { capability: "STATE_RUN", label: "오늘 고객 상태 계산", call: crm.runStateCalculation },
-    { capability: "RECOVERY_EVALUATE", label: "관계 회복 평가", call: crm.runRecoveryEvaluation },
-    { capability: "FLOW_EVALUATE", label: "재구매 흐름 평가", call: crm.runFlowEvaluation },
+    { capability: "STATE_RUN", key: "state", label: "오늘 고객 상태 계산", call: crm.runStateCalculation },
+    { capability: "RECOVERY_EVALUATE", key: "recovery", label: "관계 회복 평가", call: crm.runRecoveryEvaluation },
+    { capability: "FLOW_EVALUATE", key: "flow", label: "재구매 흐름 평가", call: crm.runFlowEvaluation },
   ].filter((run) => can(run.capability));
   if (!runs.length) return null;
   return (
     <section className="card tint-lav rise">
       <div className="k">하루 실행</div>
-      <p className="note">자동 예약은 꺼져 있어요. 재구매 흐름은 오늘 상태 계산이 끝난 뒤에 돌아요.</p>
-      <div className="chip-row" style={{ marginTop: 10, marginBottom: 0 }}>
-        {runs.map((run) => (
-          <button key={run.capability} className="btn small" disabled={action.busy}
-            onClick={() => void action.run(async () => setResult({ label: run.label, run: await run.call() }))}>{run.label}</button>
-        ))}
-      </div>
-      {result && (
-        <p className="note" role="status">{result.label}: 기준일 {result.run.basisDate} · {result.run.skipped ? "오늘 이미 끝남" : runStatus[result.run.status] ?? "확인 필요"}
-          {" "}· 처리 <span className="num">{result.run.processedCount}</span>명{result.run.errorCode ? " · 실패(다시 실행하면 이어서 계산)" : ""}</p>
-      )}
-      <InlineProblem error={action.error} />
+      <p className="note">자동 예약은 꺼져 있어요. 재구매 흐름은 오늘 상태 계산이 끝난 뒤에 돌아요. 누르면 접수하고, 진행은 아래에 보여요.</p>
+      {runs.map((run) => <RunRow key={run.key} runKey={run.key} label={run.label} call={run.call} />)}
     </section>
+  );
+}
+
+function RunRow({ runKey, label, call }: { runKey: string; label: string; call: () => Promise<RunResult> }) {
+  const job = useLongRun<RunResult>(`daily.${runKey}`);
+  const run = job.view;
+  return (
+    <div className="inline-panel" style={{ marginTop: 8 }}>
+      <button className="btn small" disabled={job.running} onClick={() => void job.start(call)}>{job.running ? `${label} 진행 중` : label}</button>
+      {run && (
+        <span className="note" role="status">기준일 {run.basisDate} · {run.skipped ? "오늘 이미 끝남" : run.resumable ? "멈춤(다시 누르면 이어서 계산)" : runStatus[run.status] ?? "확인 필요"}
+          {" "}· 처리 <span className="num">{run.processedCount}</span>명{run.errorCode && !run.resumable ? " · 실패(다시 누르면 이어서 계산)" : ""}
+          {job.offline ? " · 서버 연결이 끊겼어요. 다시 연결되면 이어서 보여요" : ""}</span>
+      )}
+      <InlineProblem error={job.error} />
+    </div>
   );
 }
 

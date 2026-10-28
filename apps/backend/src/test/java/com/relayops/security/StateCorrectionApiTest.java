@@ -62,7 +62,7 @@ class StateCorrectionApiTest {
     }
 
     HttpProbe.Reply start(Session session, Map<String, Object> body) {
-        return session.http().post(PATH, body, CSRF_HEADER, session.token());
+        return session.http().settle(session.http().post(PATH, body, CSRF_HEADER, session.token()));
     }
 
     long customer() {
@@ -160,7 +160,7 @@ class StateCorrectionApiTest {
                 SELECT id FROM job_runs WHERE organization_id = ? AND job_key = 'crm.customer-state' AND purpose = 'CORRECTION' AND revision = ? AND basis_date = ?""",
                 Long.class, orgA, revision, Date.valueOf(today.minusDays(2)));
 
-        HttpProbe.Reply resumed = admin.http().post(PATH + "/" + batch.get("id").asText() + "/resume", Map.of(), CSRF_HEADER, admin.token());
+        HttpProbe.Reply resumed = admin.http().settle(admin.http().post(PATH + "/" + batch.get("id").asText() + "/resume", Map.of(), CSRF_HEADER, admin.token()));
         assertThat(resumed.status()).as(resumed.body()).isEqualTo(200);
         assertThat(resumed.json().get("status").asText()).isEqualTo("SUCCEEDED");
         assertThat(resumed.json().get("datesDone").asInt()).isEqualTo(3);

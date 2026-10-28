@@ -89,7 +89,7 @@ export type Compensation = {
 
 export type RunResult = {
   runId: string; basisDate: string; status: string; attemptNo: number; processedCount: number; lastCustomerId: string | null; skipped: boolean;
-  errorCode: string | null;
+  errorCode: string | null; statusUrl?: string | null; resumable?: boolean;
 };
 
 export type Lineage = {
@@ -211,6 +211,8 @@ export const crm = {
   startCorrection: (fromDate: string, reason: string, confirmLongRange: boolean) =>
     call<CorrectionBatch>("POST", "/crm/state-corrections", { fromDate, reason, confirmLongRange }),
   resumeCorrection: (id: string) => call<CorrectionBatch>("POST", `/crm/state-corrections/${encodeURIComponent(id)}/resume`),
+  // 긴 작업(202) 뒤 상태 주소를 다시 부른다. 서버가 준 주소(/api/console/...)를 Next 중계 경로로 바꾼다
+  poll: <T,>(statusUrl: string) => call<T>("GET", statusUrl.replace(/^\/api\/console/, "")),
   // 상담 목록 한 쪽(기본 20건·최대 100건). cursor는 앞 쪽 응답의 page.nextCursor. 큐별 수는 첫 쪽에만 온다
   conversations: (page: ConversationPageQuery = {}) => {
     const query = new URLSearchParams({ queue: page.queue ?? "ALL", size: String(page.size ?? 20) });
@@ -319,7 +321,8 @@ export type FlowState = { flowKey: string; dataKind: "FAKE"; enabled: boolean; a
 export type Product = { productId: string; sku: string; name: string; category: string; cycle: { version: number; cycleDays: number; enabled: boolean } | null };
 export type RiskEvidenceResult = { customerId: string; conversationId: string; condition: string; sourceRef: string; action: string; experiencedAt: string;
   created: boolean; severeReviewTaskId?: string | null };
-export type CorrectionBatch = { id: string; fromDate: string; toDate: string; revision: number; status: string; datesDone: number; failedDate: string | null };
+export type CorrectionBatch = { id: string; fromDate: string; toDate: string; revision: number; status: string; datesDone: number; failedDate: string | null;
+  resumable?: boolean; statusUrl?: string };
 export type FlowGroup = { assigned: number; closed: number; observing: number; target: number; other_purchase: number; consent_stopped: number; targetRate: number | null };
 export type Comparison = { status: "INSUFFICIENT_SAMPLE" | "DIFFERENCE" | "NO_CLEAR_DIFFERENCE"; minimumClosedPerGroup?: number;
   difference?: number; ci95Low?: number; ci95High?: number };

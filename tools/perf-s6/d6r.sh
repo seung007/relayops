@@ -34,8 +34,10 @@ login() { # login <이메일> <쿠키>
   curl -s -o /dev/null -c "$2" -b "$2" -H 'Content-Type: application/json' -H "X-CSRF-TOKEN: $t" -d "{\"email\":\"$1\",\"password\":\"f0-synthetic-Passw0rd!\"}" $B/api/console/auth/login
 }
 tok() { curl -s -c "$1" -b "$1" $B/api/console/auth/csrf | python3 -c "import json,sys;print(json.load(sys.stdin)['token'])"; }
-post() { # post <쿠키> <경로> [본문] → 결과 파일 이름은 호출자가 정함
-  curl -s -m 7200 -c "$1" -b "$1" -X POST -H 'Content-Type: application/json' -H "X-CSRF-TOKEN: $(tok "$1")" ${3:+-d "$3"} "$B$2"
+post() { # post <쿠키> <경로> [본문] → 결과 파일 이름은 호출자가 정함. 202(접수)면 끝날 때까지 상태 주소를 본 뒤 끝난 상태를 낸다
+  local f; f=$(mktemp)
+  curl -s -m 7200 -c "$1" -b "$1" -X POST -H 'Content-Type: application/json' -H "X-CSRF-TOKEN: $(tok "$1")" ${3:+-d "$3"} "$B$2" > "$f"
+  "$HERE/wait-run.sh" "$1" "$B" "$f"; cat "$f"; rm -f "$f"
 }
 runs() { # runs <단계 이름>: 상태 실행 → 흐름 실행(같은 순간 하나 더 보내 동시 실행 거절 확인)
   local A="$OUT/cookie-admin"; login f0-admin@f0.relayops.test "$A"

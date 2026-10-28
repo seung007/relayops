@@ -45,6 +45,7 @@ run_org() { # run_org <회사 이름> <결과 이름>: 운영 관리자로 로�
   curl -s -o /dev/null -c "$c" -b "$c" -H 'Content-Type: application/json' -H "X-CSRF-TOKEN: $(tok)" -d "{\"organizationId\":\"$org\"}" $B/api/console/auth/organization
   local t0 t1; t0=$(date +%s.%N)
   curl -s -m 7200 -c "$c" -b "$c" -X POST -H "X-CSRF-TOKEN: $(tok)" $B/api/console/crm/state-runs > "$OUT/run-$2.json"
+  "$HERE/wait-run.sh" "$c" "$B" "$OUT/run-$2.json"
   t1=$(date +%s.%N); echo "$2 seconds=$(echo "$t1 - $t0" | bc) $(cat "$OUT/run-$2.json")" >> "$OUT/env.txt"
 }
 check() { # 두 회사 결과의 격리와 정답 대조

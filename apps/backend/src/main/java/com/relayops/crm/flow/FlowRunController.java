@@ -1,13 +1,15 @@
 package com.relayops.crm.flow;
 
 import com.relayops.crm.jobs.DailyCustomerRuns;
-import com.relayops.crm.recovery.RecoveryRunController.RunResponse;
+import com.relayops.crm.jobs.RunReadable;
+import com.relayops.crm.jobs.RunReplies;
 import com.relayops.crm.state.CrmProfile;
 import com.relayops.security.ApiErrors;
 import com.relayops.security.OpenedRoute;
 import com.relayops.security.StaffDirectory;
 import com.relayops.security.StaffSessions;
 import jakarta.servlet.http.HttpServletRequest;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Profile;
@@ -18,6 +20,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.Optional;
+import java.util.concurrent.Executor;
 import java.util.regex.Pattern;
 
 /** 흐름 평가 하루 실행 주소(부록 B-8 "흐름 평가 하루 실행 첫 구현"). 권한은 고객 한 명 흐름 평가와 같은 ADMIN·MARKETER. */
@@ -29,6 +32,11 @@ class FlowRunController {
     @Profile(CrmProfile.WITH_F0)
     static class Routes {
         @Bean
+        RunReadable flowRunReadable() {
+            return new RunReadable("crm.flow-evaluation.", "SCHEDULED", FlowController.EVALUATE);
+        }
+
+        @Bean
         OpenedRoute flowEvaluationRunRoute() {
             return new OpenedRoute("POST", Pattern.compile("/api/console/crm/flow-evaluation-runs"), "FLOW_EVALUATE", FlowController.EVALUATE);
         }
@@ -38,10 +46,13 @@ class FlowRunController {
     private final DailyCustomerRuns runs;
     private final FlowEvaluationRuns job;
 
-    FlowRunController(StaffSessions sessions, DailyCustomerRuns runs, FlowEvaluationRuns job) {
+    private final Executor executor;
+
+    FlowRunController(StaffSessions sessions, DailyCustomerRuns runs, FlowEvaluationRuns job, @Qualifier("crmRunExecutor") Executor executor) {
         this.sessions = sessions;
         this.runs = runs;
         this.job = job;
+        this.executor = executor;
     }
 
     @PostMapping("/flow-evaluation-runs")
@@ -53,12 +64,11 @@ class FlowRunController {
         if (!FlowController.EVALUATE.contains(membership.get().role())) {
             return error(request, HttpStatus.FORBIDDEN, "ROLE_FORBIDDEN", "이 역할은 이 작업을 할 수 없습니다.");
         }
-        DailyCustomerRuns.Run run = runs.runToday(job, membership.get().organizationId(), current.get().staff().id());
-        if (run.busy()) return error(request, HttpStatus.CONFLICT, "JOB_RUNNING", "같은 날 실행이 진행 중입니다.");
+        DailyCustomerRuns.Run run = runs.accept(job, membership.get().organizationId(), current.get().staff().id(), executor);
         if ("BLOCKED".equals(run.status())) {
             return error(request, HttpStatus.CONFLICT, run.errorCode(), "오늘 고객 상태 계산이 끝난 뒤에 흐름을 평가할 수 있습니다.");
         }
-        return ResponseEntity.ok(RunResponse.of(run));
+        return RunReplies.of(request, run);
     }
 
     private static ResponseEntity<?> error(HttpServletRequest request, HttpStatus status, String code, String message) {

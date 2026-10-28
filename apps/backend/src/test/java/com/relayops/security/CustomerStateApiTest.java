@@ -56,7 +56,7 @@ class CustomerStateApiTest {
     void publish() {
         HttpProbe http = new HttpProbe(port);
         String token = signedIn(http, ADMIN);
-        HttpProbe.Reply run = http.post("/api/console/crm/state-runs", Map.of(), CSRF_HEADER, token);
+        HttpProbe.Reply run = http.settle(http.post("/api/console/crm/state-runs", Map.of(), CSRF_HEADER, token));
         assertThat(run.status()).as(run.body()).isEqualTo(200);
         assertThat(run.json().get("status").asText()).isEqualTo("SUCCEEDED");
     }
@@ -153,8 +153,8 @@ class CustomerStateApiTest {
         // 과거 날짜는 정정 실행이 발행해야 읽힘(32일 범위라 운영 관리자 확인)
         HttpProbe admin = new HttpProbe(port);
         String token = signedIn(admin, ADMIN);
-        HttpProbe.Reply correction = admin.post("/api/console/crm/state-corrections",
-                Map.of("fromDate", today.minusDays(31).toString(), "reason", "과거 기준일 재현", "confirmLongRange", true), CSRF_HEADER, token);
+        HttpProbe.Reply correction = admin.settle(admin.post("/api/console/crm/state-corrections",
+                Map.of("fromDate", today.minusDays(31).toString(), "reason", "과거 기준일 재현", "confirmLongRange", true), CSRF_HEADER, token));
         assertThat(correction.json().get("status").asText()).as(correction.body()).isEqualTo("SUCCEEDED");
         JsonNode past = state(as(MARKETER, orgA), c, "?basisDate=" + today.minusDays(31)).json();
         assertThat(past.get("stage").asText()).as("31일 전에는 1회 고객, 경과 69 ≤ max(90, 60)").isEqualTo("NEW");
@@ -228,7 +228,7 @@ class CustomerStateApiTest {
         assertThat(as(OWNER, orgA).get("/api/console/me").json().get("capabilities")).extracting(JsonNode::asText)
                 .containsExactly("AB_EXPERIMENT_READ", "ASSIGNEE_CANDIDATES_READ", "CAUTION_READ", "COMPENSATION_LIMIT_SET", "COMPENSATION_READ", "CONVERSATION_READ", "CUSTOMER_PROFILE_READ", "CUSTOMER_RISK_READ",
                         "CUSTOMER_SEARCH", "CUSTOMER_STATE_READ", "CUSTOMER_TIMELINE_READ", "CYCLE_PROPOSAL_READ", "FLOW_PERIOD_REPORT_READ", "FLOW_RESULTS_READ", "FLOW_STATE_READ", "IMPROVEMENT_READ", "ISSUE_READ",
-                        "KPI_READ", "LINEAGE_READ", "PRODUCT_READ", "PROPOSAL_DECIDE", "RECOVERY_ENTRY_DETAIL_READ", "RECOVERY_ENTRY_READ", "RECOVERY_RESULTS_READ",
+                        "JOB_RUN_READ", "KPI_READ", "LINEAGE_READ", "PRODUCT_READ", "PROPOSAL_DECIDE", "RECOVERY_ENTRY_DETAIL_READ", "RECOVERY_ENTRY_READ", "RECOVERY_RESULTS_READ",
                         "STATE_CORRECTION_READ", "TASK_READ", "WORK_VIEW_READ");
         assertThat(as(PLANNER, orgA).get("/api/console/me").json().get("capabilities")).extracting(JsonNode::asText)
                 .containsExactly("IMPROVEMENT_ACTION_WRITE", "IMPROVEMENT_READ", "ISSUE_READ", "LINEAGE_READ", "PROPOSAL_DECIDE", "PROPOSAL_REQUEST", "PROPOSAL_WRITE", "VOC_READ");

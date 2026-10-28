@@ -60,7 +60,7 @@ class RecoveryEvaluationRunApiTest {
     }
 
     HttpProbe.Reply run(Session session) {
-        return session.http().post(PATH, Map.of(), CSRF_HEADER, session.token());
+        return session.http().settle(session.http().post(PATH, Map.of(), CSRF_HEADER, session.token()));
     }
 
     /** 해결 못 하고 끝난 상담 두 개로 점수 2인 고객. */

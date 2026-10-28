@@ -2151,6 +2151,17 @@ teams·team_members(용량·응대 상태·마지막 배정), saved_views(검증
 
 직원 기본 경로는 `/api/console`, 고객은 `/api/customer`, 내부 AI는 `/ai`다. 아래 표의 직원 상대 경로는 /api/console을 붙이며 고객 행은 명시된 전체 경로를 쓴다. 별도 /api/v1 API를 만들지 않는다. 직원의 회사·actor는 인증 컨텍스트에서만 읽는다. ID는 JSON 문자열, 시각은 ISO-8601 UTC, 업무일은 YYYY-MM-DD, 금액은 원 정수다. 조회 기본 50·최대100, `items,nextCursor,asOfAt`을 반환한다. 명령은 requestId를 반환하고 긴 작업은 202+runId, 즉시 생성은 201이다. 모든 변경은 CSRF와 감사 기록을 적용한다.
 
+긴 작업 접수 구현(2026-10-28, `feature/async-runs`): 하루 실행 3개(`POST /crm/state-runs`·`/crm/flow-evaluation-runs`·`/crm/recovery-evaluation-runs`)와 과거 날짜 정정(`POST /crm/state-corrections`·`/{id}/resume`)이 대상이다.
+
+- 접수: 실행 행·시도·실행권(5분)을 커밋한 뒤 정해진 크기의 실행기(동시 2·대기 4)에 넘기고 202 + `Location`·`statusUrl`을 돌려준다.
+- 그 밖의 응답: 같은 날 끝난 실행은 200(skipped), 살아 있는 실행이 있으면 409 `JOB_RUNNING` + 그 runId, 실행기가 가득 차면 503 `EXECUTOR_BUSY` + `Retry-After`다(그 시도는 FAILED로 닫음).
+- 상태 조회: `GET /crm/job-runs/{runId}`는 그 작업을 시작할 수 있는 역할만 읽고, 다른 회사·다른 작업은 404다. 정정은 기존 `GET /crm/state-corrections/{id}`로 본다.
+- 재개: 실행자가 사라져 실행권이 지나면 `resumable`이 참이 되고, 같은 시작·이어 가기 요청이 같은 run의 새 시도로 커서 다음부터 한다. 정정 묶음에도 실행권 칸이 생겼다(V55).
+- 예약 tick과 시험은 같은 스레드에서 끝까지 도는 동기 실행을 그대로 쓴다.
+- 화면: 상태 주소를 회사별 세션 저장소에 남겨 새로 고침·연결 끊김 뒤에도 같은 실행을 이어 본다.
+
+근거: `apps/backend/src/main/java/com/relayops/crm/jobs/`, 시험 `AsyncRunApiTest`, 화면 `apps/web/lib/long-run.ts` [코드 확인]
+
 오류 형식은 `{code,message,requestId,details}`. 400 형식 오류, 401 미인증, 403 역할 부족, 404 접근 가능한 리소스 없음, 409 중복 키 본문 불일치·버전 충돌·불가능 전이, 422 업무값 부적합, 429 제한 초과, 503 필수 의존 서비스 중단이다. 상세 오류에 다른 회사의 정보는 포함하지 않는다. `requestId`는 응답 머리글 `X-Request-Id`와 같은 값이며, 보안 필터에서 나는 401·403·429도 같은 형식이다. 직원 인증 오류 코드는 `UNAUTHENTICATED`·`INVALID_CREDENTIALS`(401), `CSRF_INVALID`·`ORGANIZATION_FORBIDDEN`·`FEATURE_NOT_ENABLED`(403), `LOGIN_RATE_LIMITED`(429, `Retry-After`)다.
 
 | API | 요청 핵심 | 응답 핵심 | 권한 |

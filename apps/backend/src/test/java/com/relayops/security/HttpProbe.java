@@ -65,6 +65,28 @@ final class HttpProbe {
         return send("POST", path, body, headerPairs);
     }
 
+    /**
+     * 긴 작업 요청의 202 응답이면 상태 주소(statusUrl)를 실행이 끝나거나 이어 가기가 필요할 때까지 다시 불러, 끝난 상태를 200 응답처럼 돌려준다.
+     * 202가 아니면 그대로 돌려준다. 시험이 접수와 결과를 함께 보게 한다.
+     */
+    Reply settle(Reply reply) {
+        if (reply.status() != 202) return reply;
+        String url = reply.json().get("statusUrl").asText();
+        long deadline = System.nanoTime() + Duration.ofSeconds(120).toNanos();
+        while (true) {
+            Reply status = get(url);
+            JsonNode json = status.json();
+            if (status.status() != 200 || !"RUNNING".equals(json.path("status").asText()) || json.path("resumable").asBoolean()) return status;
+            if (System.nanoTime() > deadline) throw new AssertionError("긴 작업이 120초 안에 끝나지 않음: " + status.body());
+            try {
+                Thread.sleep(100);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw new AssertionError(e);
+            }
+        }
+    }
+
     Reply send(String method, String path, Object body, String... headerPairs) {
         try {
             HttpRequest.Builder request = HttpRequest.newBuilder(URI.create(base + path)).timeout(Duration.ofSeconds(30));

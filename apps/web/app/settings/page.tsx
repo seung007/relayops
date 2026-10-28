@@ -7,6 +7,7 @@ import { RunCard } from "@/lib/crm-ui";
 import { useSession } from "@/lib/session";
 import { PageHead } from "@/lib/shell";
 import { Forbidden, InlineProblem, Loading, Problem, Unavailable } from "@/lib/states";
+import { useLongRun } from "@/lib/long-run";
 import { useAction, useLoad } from "@/lib/use-load";
 
 const correctionStatus: Record<string, string> = { RUNNING: "진행 중", SUCCEEDED: "끝남", FAILED: "실패(이어서 다시 실행 가능)" };
@@ -70,27 +71,28 @@ function CorrectionCard() {
   const [from, setFrom] = useState("");
   const [reason, setReason] = useState("");
   const [long, setLong] = useState(false);
-  const [batch, setBatch] = useState<CorrectionBatch | null>(null);
-  const action = useAction();
+  const job = useLongRun<CorrectionBatch>("correction");
+  const batch = job.view;
   async function submit(event: FormEvent) {
     event.preventDefault();
-    await action.run(async () => setBatch(await crm.startCorrection(from, reason.trim(), long)));
+    await job.start(() => crm.startCorrection(from, reason.trim(), long));
   }
   return (
     <section className="card tint-mint rise">
       <div className="card-head"><h2>고객 상태 정정</h2><span className="sub">지난 날짜를 같은 입력 경계로 다시 계산</span></div>
-      <p className="note" style={{ marginTop: 0 }}>원래 실행의 기준 시각과 설정 판을 그대로 써요. 30일이 넘으면 한 번 더 확인해요.</p>
+      <p className="note" style={{ marginTop: 0 }}>원래 실행의 기준 시각과 설정 판을 그대로 써요. 30일이 넘으면 한 번 더 확인해요. 시작하면 서버에서 돌고 진행을 여기서 봐요.</p>
       <form className="inline-panel" onSubmit={submit}>
         <label className="field">시작일<input type="date" required value={from} max={new Date().toISOString().slice(0, 10)} onChange={(event) => setFrom(event.target.value)} /></label>
         <label className="field grow">정정 이유<input required value={reason} onChange={(event) => setReason(event.target.value)} /></label>
         <label className="check"><input type="checkbox" checked={long} onChange={(event) => setLong(event.target.checked)} />30일 넘는 기간 확인</label>
-        <button className="btn small primary" disabled={action.busy || !from || !reason.trim()}>{action.busy ? "시작하는 중" : "정정 시작"}</button>
+        <button className="btn small primary" disabled={job.running || !from || !reason.trim()}>{job.running ? "정정 진행 중" : "정정 시작"}</button>
       </form>
       {batch && (
-        <p className="note" role="status">정정 {batch.id}: {batch.fromDate} ~ {batch.toDate} · {correctionStatus[batch.status] ?? "확인 필요"} · 끝난 날 {batch.datesDone}일
-          {batch.status === "FAILED" && <> · <button className="btn small" disabled={action.busy} onClick={() => void action.run(async () => setBatch(await crm.resumeCorrection(batch.id)))}>이어서 실행</button></>}</p>
+        <p className="note" role="status">정정 {batch.id}: {batch.fromDate} ~ {batch.toDate} · {batch.resumable && batch.status === "RUNNING" ? "멈춤(서버가 다시 시작됨)" : correctionStatus[batch.status] ?? "확인 필요"} · 끝난 날 {batch.datesDone}일
+          {job.offline ? " · 서버 연결이 끊겼어요. 다시 연결되면 이어서 보여요" : ""}
+          {batch.resumable && <> · <button className="btn small" onClick={() => void job.start(() => crm.resumeCorrection(batch.id))}>이어서 실행</button></>}</p>
       )}
-      <InlineProblem error={action.error} />
+      <InlineProblem error={job.error} />
     </section>
   );
 }

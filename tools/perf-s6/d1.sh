@@ -51,6 +51,7 @@ if [ -n "${DURING_SECONDS:-}" ]; then
 fi
 r0=$(date +%s.%N)
 curl -s -m 7200 -c "$C" -b "$C" -X POST -H "X-CSRF-TOKEN: $(tok)" http://127.0.0.1:18082/api/console/crm/state-runs > "$OUT/state-run.json"
+"$HERE/wait-run.sh" "$C" http://127.0.0.1:18082 "$OUT/state-run.json"  # 202 접수 뒤 끝날 때까지(측정 시간에 포함)
 r1=$(date +%s.%N)
 kill $SAMPLER 2>/dev/null || true
 wait $HIST 2>/dev/null || true

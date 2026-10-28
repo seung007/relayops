@@ -31,6 +31,7 @@ login() { # login <포트> → 쿠키 파일 경로
 run() { # run <포트> <이름>: 상태 실행 요청(응답 JSON 저장)
   local c; c=$(login "$1"); local t; t=$(curl -s -c "$c" -b "$c" http://127.0.0.1:$1/api/console/auth/csrf | python3 -c "import json,sys;print(json.load(sys.stdin)['token'])")
   curl -s -m 7200 -c "$c" -b "$c" -X POST -H "X-CSRF-TOKEN: $t" http://127.0.0.1:$1/api/console/crm/state-runs > "$OUT/run-$2.json"
+  "$HERE/wait-run.sh" "$c" http://127.0.0.1:$1 "$OUT/run-$2.json"
 }
 job() { $PSQL -Atc "SELECT status||' processed='||processed_count||' last='||coalesce(cursor->>'lastCustomerId','-')||' lease_until='||coalesce(lease_until::text,'-')||' attempts='||(SELECT count(*) FROM job_attempts a WHERE a.job_run_id=j.id)
   FROM job_runs j WHERE job_key = 'crm.customer-state' ORDER BY id DESC LIMIT 1"; }
