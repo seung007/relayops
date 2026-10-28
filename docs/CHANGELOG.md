@@ -4,6 +4,12 @@
 
 ## Unreleased
 
+### 개선 제안 승인 계약 맞춤 (2026-10-29, 브랜치 `fix/improvement-approval-contract`, base `deploy/pc-tunnel`)
+
+- 고침: 승인 요청을 다시 보내면 `approval_requested_by`가 덮어써져, 처음 요청한 기획 담당자가 다른 사람의 재요청 뒤 자기 요청을 승인할 수 있었음(자기 승인 금지 우회). 요청은 제안마다 한 번만 받고 두 번째부터 409 `APPROVAL_ALREADY_REQUESTED`(설계서 7부 개선 연결 매핑 행).
+- 승인함 화면 안내 문구를 승인 유형별 계약에 맞춤: 보상은 요청한 사람, 회사 정책은 작성한 사람, 개선 제안은 승인을 요청한 사람이 직접 승인 못 함.
+- 시험 `ImprovementApprovalContractTest` 3건 통과: 요청자 본인 승인·기각 403 `SELF_APPROVAL_FORBIDDEN`, 설정이 켜진 다른 기획 담당자 승인 200, 재요청 409와 요청자 유지·대표 승인 200, 작성자이지만 요청하지 않은 팀장 승인 200, 요청 없는 팀장 직접 결정 200(허용 전이, 요청자 칸 비어 있음), 팀장·대표 승인 요청 403, 설정 꺼진 기획·상담·마케팅 결정 403. 수정 전 코드에서는 재요청이 200이라 실패함을 확인. 기존 `ImprovementClosureApiTest` 3·`ImprovementLineageApiTest` 1·`MyRequestsApiTest` 1 통과.
+
 ### 공개 경로 보강·사용자 PC 실행·시연 DB 인수 (2026-10-29, 브랜치 `deploy/pc-tunnel`, base `deploy/vercel-crm`)
 
 - 공개 데모의 지금 선택을 Vercel 화면 + 사용자 PC + Cloudflare Quick Tunnel로 정함(설계서 6부 3장, 배포 문서 16·17장, README). VM은 나중에 고를 수 있는 길.

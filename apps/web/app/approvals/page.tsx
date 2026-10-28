@@ -1,6 +1,7 @@
 "use client";
 
-// 승인함: 금전 보상·개선 제안·정책 초안처럼 사람이 결정해야 하는 것만 모은다. 본인 요청은 본인이 승인하지 못하고(서버가 막음), 실행은 FAKE다.
+// 승인함: 금전 보상·개선 제안·정책 초안처럼 사람이 결정해야 하는 것만 모은다. 자기 승인 금지는 유형마다 다르다(설계서 3부 1장, 서버가 막음):
+// 보상은 요청자, 정책은 작성자, 개선 제안은 승인을 요청한 사람. 실행은 FAKE다.
 import { useState } from "react";
 import Link from "next/link";
 import { crm, type MyRequest } from "@/lib/crm-api";
@@ -20,7 +21,7 @@ export default function ApprovalsPage() {
   return (
     <div className="page">
       <PageHead crumb="승인함" title="사람이 결정할 일"
-        desc="금전 보상·개선 제안·회사 정책은 사람이 승인해야 실행돼요. 자기가 요청하거나 작성한 건은 승인할 수 없어요." />
+        desc="금전 보상·개선 제안·회사 정책은 사람이 승인해야 실행돼요. 보상은 요청한 사람이, 회사 정책은 작성한 사람이, 개선 제안은 승인을 요청한 사람이 직접 승인할 수 없어요." />
       <div className="grid-2">
         <div className="stack">
           {can("COMPENSATION_READ") && (
