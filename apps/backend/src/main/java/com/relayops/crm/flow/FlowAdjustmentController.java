@@ -83,7 +83,7 @@ class FlowAdjustmentController {
         if (status != null && !Set.of("PROPOSED", "APPROVED", "REJECTED", "STALE").contains(status)) {
             return SessionGate.error(request, HttpStatus.BAD_REQUEST, "INVALID_STATUS", "status 값을 확인해 주세요.");
         }
-        return ResponseEntity.ok(Map.of("items", adjustments.list(staff.organizationId(), status)));
+        return ResponseEntity.ok(Map.of("items", adjustments.list(staff.organizationId(), status, staff.is("MANAGER"))));
     }
 
     @PostMapping("/inquiry")

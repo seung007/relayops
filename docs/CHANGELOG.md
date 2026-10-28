@@ -4,6 +4,11 @@
 
 ## Unreleased
 
+### Codex 검토 수정 R1·R2 (2026-10-28, 브랜치 `feature/first-scope-closure`)
+
+- R1: CS 팀장이 흐름 조정 목록·검토 카드를 볼 때 각 제안의 근거(basis)에서 흐름 효과 지표(`comparison`·`groups`·`trigger`)를 중첩된 곳까지 뺌. 마케팅 담당자 응답은 그대로. 시험 `FlowAdjustmentApiTest.managerNeverReceivesEffectMetricsEvenNestedInBasis`(고치기 전 실패 확인).
+- R2: 저장된 모델 제안을 보이거나 제안 번호로 확정할 때 지금 그 회사의 모델 단계(전체 단계, 합성 범위가 있으면 회사 범위)가 SUGGEST인지 다시 봄. 끈 뒤에는 숨기고 제안 기반 확정은 422 `PREDICTION_NOT_APPLICABLE`, 수동 확정과 예측 이력은 그대로. 시험 `TypeSuggestionApiTest.aStoredSuggestionIsHiddenAndNotAcceptedOnceTheModelLeavesSuggest`(고치기 전 실패 확인), `LocalPythonIntegrationTest` 합성 회사 범위 SHADOW 전환 단계 추가.
+
 ### 첫 범위 빠진 연결: 이동표·문의 결과 기준 조정·내가 낸 요청·정책 최소 업무·직원 화면 모델 제안·고객 기본 진입 (2026-10-28, 브랜치 `feature/first-scope-closure`, base `feature/synthetic-demo-release`)
 
 - 이유: 통합 완료 명령 S1. 소스가 있어도 직원이 화면에서 업무를 끝내지 못하던 곳(연결 전 상자·수동 API 호출)을 닫음. 새 엔진 없이 기존 원장·판·전환 규칙을 다시 씀(설계서 부록 B-8 "첫 범위 빠진 연결").
