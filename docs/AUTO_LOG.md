@@ -240,3 +240,11 @@
 - 2026-10-28T13:56:16.540Z · changed · `/tmp/claude-0/-home-user-relayops/9a00dfb9-f0c2-5771-8a95-42184dc2186b/scratchpad/wt-s1/apps/backend/src/test/java/com/relayops/security/TypeSuggestionApiTest.java`
 - 2026-10-28T13:56:17.453Z · changed · `/tmp/claude-0/-home-user-relayops/9a00dfb9-f0c2-5771-8a95-42184dc2186b/scratchpad/wt-s1/apps/backend/src/test/java/com/relayops/security/LocalPythonIntegrationTest.java`
 - 2026-10-28T14:33:43.854Z · changed · `/tmp/claude-0/-home-user-relayops/9a00dfb9-f0c2-5771-8a95-42184dc2186b/scratchpad/bundle-final/RelayOps_CRM공개데모_인계_2026-10-28.md`
+- 2026-10-28T20:58:54.304Z · changed · `/tmp/claude-0/-home-user-relayops/9a00dfb9-f0c2-5771-8a95-42184dc2186b/scratchpad/wt-k8s/apps/backend/src/main/java/com/relayops/crm/jobs/DailyCustomerRuns.java`
+- 2026-10-28T20:58:55.325Z · changed · `/tmp/claude-0/-home-user-relayops/9a00dfb9-f0c2-5771-8a95-42184dc2186b/scratchpad/wt-k8s/apps/backend/src/main/java/com/relayops/crm/jobs/DailyCustomerRuns.java`
+- 2026-10-28T20:58:57.591Z · changed · `/tmp/claude-0/-home-user-relayops/9a00dfb9-f0c2-5771-8a95-42184dc2186b/scratchpad/wt-k8s/apps/backend/src/main/java/com/relayops/crm/jobs/DailyCustomerRuns.java`
+- 2026-10-28T20:59:10.926Z · changed · `/tmp/claude-0/-home-user-relayops/9a00dfb9-f0c2-5771-8a95-42184dc2186b/scratchpad/wt-k8s/apps/backend/src/main/java/com/relayops/crm/jobs/DailyCustomerRuns.java`
+- 2026-10-28T20:59:21.286Z · changed · `/tmp/claude-0/-home-user-relayops/9a00dfb9-f0c2-5771-8a95-42184dc2186b/scratchpad/wt-k8s/apps/backend/src/main/java/com/relayops/crm/state/CustomerStateCorrections.java`
+- 2026-10-28T20:59:23.880Z · changed · `/tmp/claude-0/-home-user-relayops/9a00dfb9-f0c2-5771-8a95-42184dc2186b/scratchpad/wt-k8s/apps/backend/src/main/java/com/relayops/crm/state/CustomerStateCorrections.java`
+- 2026-10-28T20:59:25.978Z · changed · `/tmp/claude-0/-home-user-relayops/9a00dfb9-f0c2-5771-8a95-42184dc2186b/scratchpad/wt-k8s/apps/backend/src/main/java/com/relayops/crm/state/CustomerStateCorrections.java`
+- 2026-10-28T20:59:32.135Z · changed · `/tmp/claude-0/-home-user-relayops/9a00dfb9-f0c2-5771-8a95-42184dc2186b/scratchpad/wt-k8s/apps/backend/src/main/java/com/relayops/crm/state/CustomerStateCorrections.java`
