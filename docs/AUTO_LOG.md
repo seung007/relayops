@@ -248,3 +248,4 @@
 - 2026-10-28T20:59:23.880Z · changed · `/tmp/claude-0/-home-user-relayops/9a00dfb9-f0c2-5771-8a95-42184dc2186b/scratchpad/wt-k8s/apps/backend/src/main/java/com/relayops/crm/state/CustomerStateCorrections.java`
 - 2026-10-28T20:59:25.978Z · changed · `/tmp/claude-0/-home-user-relayops/9a00dfb9-f0c2-5771-8a95-42184dc2186b/scratchpad/wt-k8s/apps/backend/src/main/java/com/relayops/crm/state/CustomerStateCorrections.java`
 - 2026-10-28T20:59:32.135Z · changed · `/tmp/claude-0/-home-user-relayops/9a00dfb9-f0c2-5771-8a95-42184dc2186b/scratchpad/wt-k8s/apps/backend/src/main/java/com/relayops/crm/state/CustomerStateCorrections.java`
+- 2026-10-28T22:42:44.988Z · changed · `/tmp/claude-0/-home-user-relayops/9a00dfb9-f0c2-5771-8a95-42184dc2186b/scratchpad/handoff-1029/영상담당_CRM연결_승인계약_재현순서.md`
