@@ -4,6 +4,11 @@
 
 ## Unreleased
 
+### Codex 검토 수정 R3 (2026-10-28, 브랜치 `perf/list-and-restore`)
+
+- R3: 상담 목록 첫 쪽 큐별 수의 빠른 길이 열린 상담·닫힌 상담의 미결 행·닫힌 수를 세 SQL로 나눠 읽어, 사이에 다른 거래가 상담을 닫으면 같은 상담을 두 번 셀 수 있었음(기본 READ COMMITTED). 세 집계를 한 SQL 문장으로 합쳐 한 스냅샷에서 계산. 식과 색인은 그대로, 앱 전체 격리 수준은 바꾸지 않음.
+- 시험: `QueueCountMarksTest.oneResponseCountsFromOneSnapshotEvenIfAConversationClosesMidway`. 집계의 첫 SQL 실행 직후 다른 연결이 해결 확인 상담을 닫고 커밋하게 끼워 넣음. 고치기 전 ALL 5(기대 4)로 실패, 고친 뒤 통과. 기존 옛 식 대조 시험도 통과.
+
 ### 포트폴리오 전용 목표 변경 반영과 S3 재현 검증 (2026-10-28, 브랜치 `perf/list-and-restore`)
 
 - 이유: 사용자 목표 변경(실제 클라우드 가입·게시 제외, CRM 구현·재현 검증 우선). 완료 기준을 장부(`docs/AI_HANDOFF.md` E01~E24)에 반영.
