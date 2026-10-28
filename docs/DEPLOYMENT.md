@@ -347,13 +347,13 @@ ARM 확인: 이 작업 환경(x86)에서 qemu 에뮬레이션으로 네 이미�
 
 ## 16. 화면을 Vercel에 둘 때 (공개 데모, 2026-10-28 준비, 배포 보류 중)
 
-실제 CRM 두 앱을 Vercel에 올리고 Java·PostgreSQL·Python은 13장의 VM에 둔다. 구조와 제약은 설계서 6부 3장 "화면을 Vercel에 둘 때". Java API가 바깥에서 닿기 전에는 Vercel에 올려도 로그인·업무가 되지 않으므로 아래 1~3을 먼저 한다.
+실제 CRM 두 앱을 Vercel에 올린다. 구조와 제약은 설계서 6부 3장 "화면을 Vercel에 둘 때". **지금 선택은 17장(사용자 PC + Quick Tunnel)이고, 이 장의 1~4단계(VM)는 나중에 고를 수 있는 길이다.** 두 길 모두 Vercel 설정 표와 외부 확인 순서는 이 장을 쓴다. Java API가 바깥에서 닿기 전에는 Vercel에 올려도 로그인·업무가 되지 않는다.
 
 | 단계 | 누가 | 할 일 |
 |---|---|---|
 | 1 | 사용자 | 13장 1~4(계정·VM·보안 목록 22·80·443·저장소 비밀값) |
-| 2 | 서버(SSH) | 13장 5~6, 15장 합성 데모 값(`RELAYOPS_PROFILES=f0,crm,crm-synthetic`, `RELAYOPS_SYNTHETIC_ACKNOWLEDGED=true`). `.env`에 `API_SITE_ADDRESS=api.<IP를-로-이은값>.sslip.io` 추가 |
-| 3 | 사람 | 13장 8(Release·배포). 확인: `curl -s -o /dev/null -w '%{http_code}' https://<API_SITE_ADDRESS>/api/console/me` → 401, `…/actuator/health` → 404, `…/` → 404 |
+| 2 | 서버(SSH) | 13장 5~6, 15장 합성 데모 값(`RELAYOPS_PROFILES=f0,crm,crm-synthetic`, `RELAYOPS_SYNTHETIC_ACKNOWLEDGED=true`). `.env`에 `API_SITE_ADDRESS=api.<IP를-로-이은값>.sslip.io`와 `RELAYOPS_EDGE_SECRET=$(openssl rand -hex 32)` 추가(없으면 API 입구가 모두 404) |
+| 3 | 사람 | 13장 8(Release·배포). 확인: 비밀값 없이 `curl -s -o /dev/null -w '%{http_code}' https://<API_SITE_ADDRESS>/api/console/me` → 404, 비밀값 머리글(`X-RelayOps-Edge`)을 붙이면 401, `…/actuator/health` → 404 |
 | 4 | 서버(SSH) | 방문자 회사 번호 읽기: `docker compose -f compose.prod.yaml --env-file .env exec -T postgres psql -U relayops -d relayops -Atc "SELECT id FROM organizations WHERE name = 'F0 시험 회사 A'"`(값을 2로 가정하지 않음) |
 | 5 | 코워크 | Vercel 프로젝트 두 개 만들기(아래 표). 기존 계정 Hobby, 다른 프로젝트는 건드리지 않음 |
 | 6 | 코워크 | 외부 확인(아래 순서) |
@@ -365,14 +365,15 @@ ARM 확인: 이 작업 환경(x86)에서 qemu 에뮬레이션으로 네 이미�
 | Framework | Next.js(자동) | Next.js(자동) |
 | Install / Build | `npm ci` / `npm run build`(기본값과 같음) | 같음 |
 | Node.js | 20.x 이상(Next 16) | 같음 |
-| `RELAYOPS_BACKEND_URL` | `https://<API_SITE_ADDRESS>`(끝에 `/` 없이). 빌드 때 rewrites에 박히므로 값을 바꾸면 다시 배포 | 같음 |
+| `RELAYOPS_BACKEND_URL` | 17장 터널 주소 `https://….trycloudflare.com` 또는 VM `https://<API_SITE_ADDRESS>`(끝에 `/` 없이, 경로 없이). 빌드 때 형식을 검사하므로 값을 바꾸면 두 앱 모두 다시 배포 | 같음 |
+| `RELAYOPS_EDGE_SECRET` | PC·VM `.env`의 같은 이름 값(32자 이상). 서버 전용 환경 변수, `NEXT_PUBLIC` 붙이지 않음. 채팅·문서로 옮기지 않음 | 같음 |
 | `NEXT_PUBLIC_VISITOR_ORGANIZATION_ID` | 쓰지 않음 | 4단계에서 읽은 숫자. 빌드 때 화면 코드에 들어감(공개 값) |
 | 넣지 않는 값 | 비밀값 일체(DB·서비스 토큰·시드 비밀번호) | `ENABLE_TEST_CUSTOMER_SELECTOR`(넣으면 빌드 실패)·`DEMO_CUSTOMER_IDS` |
 
-빌드 보호: Vercel 빌드(`VERCEL=1`)에서 `RELAYOPS_BACKEND_URL`이 없거나 https가 아니면 두 앱 모두 빌드가 실패한다. 고객 앱은 방문자 회사 번호가 없을 때도 실패한다. 로컬·Docker 빌드는 예전 그대로다.
+빌드 보호: Vercel 빌드(`VERCEL=1`)에서 `RELAYOPS_BACKEND_URL`이 `https://호스트` 꼴이 아니거나 `RELAYOPS_EDGE_SECRET`이 32자 미만이면 두 앱 모두 빌드가 실패한다. 고객 앱은 방문자 회사 번호가 숫자가 아닐 때, 시험 고객 선택기를 켰을 때도 실패한다. 검사는 빌드 때만 돌고 `next start`에서는 돌지 않는다. 로컬·Docker 빌드는 예전 그대로다.
 
 외부 확인 순서(코워크, 비로그인 창과 휴대폰 폭):
-1. 직원 화면 주소 → 로그인 화면. 합성 직원 계정으로 로그인(비밀번호는 서버 `.env`의 `RELAYOPS_F0_SEED_PASSWORD`, 채팅·문서에 적지 않음). 응답 쿠키 `RELAYOPS_SESSION`이 Vercel 주소에 붙는지(HttpOnly·SameSite=Lax).
+1. 직원 화면 주소 → 로그인 화면. 합성 직원 계정으로 로그인(비밀번호는 PC·서버 `.env`의 `RELAYOPS_F0_SEED_PASSWORD`, 채팅·문서에 적지 않음). 응답 쿠키 `RELAYOPS_SESSION`이 Vercel 주소에 붙는지(Secure·HttpOnly·SameSite=Lax).
 2. 회사 선택 → 내 업무·고객·상담 목록이 뜨는지. 다른 직책 계정(상담사)으로 권한 밖 화면이 막히는지.
 3. 로그아웃 뒤 같은 화면을 새로 고치면 로그인으로 돌아가는지.
 4. 고객 화면 주소 → 방문자 문의를 보내 접수 확인이 오는지(합성 회사, 실제 발송 없음). 직원 화면에서 그 문의가 보이는지.
@@ -390,4 +391,107 @@ ARM 확인: 이 작업 환경(x86)에서 qemu 에뮬레이션으로 네 이미�
 | 고객 화면 경로 | 첫 화면 200, 방문자 문의 접수 201, 토큰으로 보기 200·토큰 없이 401, 고객 앱으로 직원 API 경로 404, 직원 화면 상담 목록에 그 문의가 보임 |
 | Vercel 빌드 보호 | `VERCEL=1`에서 주소 없음·http 주소·방문자 회사 번호 없음·시험 고객 선택기 켬 네 경우 모두 빌드 실패 |
 
-남은 확인: 실제 Vercel의 외부 전달(쿠키·시간 제한·캐시), 실제 HTTPS 입구, 브라우저 화면 걷기(이 확인은 HTTP 요청만). 세션 쿠키의 `Secure`는 붙지 않는다: Java는 입구에서 HTTP로 받으므로 HTTPS 요청으로 보지 않는다(이 변경 전부터 같은 동작, 브라우저는 HTTPS 화면에서 그대로 저장).
+남은 확인: 실제 Vercel의 외부 전달(쿠키·시간 제한·캐시), 실제 HTTPS 입구, 브라우저 화면 걷기(이 확인은 HTTP 요청만). 위 표는 rewrites 시절 확인이다. 2026-10-29에 rewrites를 `proxy.ts`로 바꾸고 입구 비밀값·방문자 주소·`Secure`를 보강했고, 그 확인은 17장 끝 표.
+
+## 17. 사용자 PC + Quick Tunnel로 Vercel 화면에 잇기 (2026-10-29, 지금 선택)
+
+Java·PostgreSQL·Python·제한 입구는 사용자 PC에서 기존 합성 Compose(`deploy/compose.synthetic.yaml`, 묶음 이름 `relayops-synthetic`)로 돌리고, Cloudflare Quick Tunnel로 PC의 제한 입구 `127.0.0.1:18890` 하나만 바깥에 잇는다. 구조는 설계서 6부 3장 "화면을 Vercel에 둘 때".
+
+```
+브라우저 → Vercel 직원·고객 앱(/backend/…, proxy.ts가 입구 비밀값·방문자 주소를 붙임)
+        → https://….trycloudflare.com → PC 127.0.0.1:18890(제한 입구: 비밀값 확인, /api/console·/api/customer만)
+        → Java(컨테이너 또는 IntelliJ) → PostgreSQL·Python(PC 안)
+```
+
+### 17-1. 준비물과 스크립트
+
+필요한 것: Windows 10/11, Docker Desktop(WSL2 엔진, Compose v2), Java 17(jar 빌드·IntelliJ 실행), Git. 터널을 쓸 때만 cloudflared(`winget install --id Cloudflare.cloudflared`, 설치는 사용자가 정함). 스크립트는 Windows PowerShell 5.1·PowerShell 7 모두를 대상으로 썼고, 실행 정책을 전역으로 바꾸지 않도록 `-ExecutionPolicy Bypass -File`로 한 번씩 부른다. 한글·공백이 든 경로는 작은따옴표로 감싼다.
+
+| 스크립트(`deploy\pc\`) | 하는 일 | 바꾸는 것 |
+|---|---|---|
+| `preflight.ps1` | Docker·Compose·Java 17·포트 18880/18881/18890·디스크·브랜치와 SHA 확인 | 없음 |
+| `start.ps1` | `.env`가 없으면 비밀값을 새로 만듦(있는 값은 그대로) → jar 빌드 → PostgreSQL·Python·Java → DB에서 방문자 회사 번호를 읽어 고객 화면 빌드에 넣음 → 두 화면·입구. `-SkipBuild` 다시 기동, `-IntelliJ` Java는 IntelliJ에서 | `deploy\synthetic\.env`, 컨테이너·볼륨 생성 |
+| `stop.ps1` | 컨테이너만 내림 | DB·정책 색인 볼륨은 남음 |
+| `reset.ps1` | `RESET-RELAYOPS-SYNTHETIC`를 직접 입력해야 `down -v` | `relayops-synthetic` 볼륨만 지움 |
+| `restore-db.ps1` | 받은 덤프의 SHA-256 확인 → DB 볼륨이 이미 있으면 멈춤 → 새 빈 DB에 `docker cp`·`pg_restore` | 새 DB 볼륨 |
+| `tunnel.ps1` | cloudflared·기존 `~\.cloudflared\config.yml` 확인(있으면 시작하지 않고 바꾸지 않음) → 입구 응답 확인 → Quick Tunnel 시작 → 발급 주소 출력. `-CopySecret` 입구 비밀값을 클립보드에만 복사, `-Stop` 이 스크립트가 띄운 터널만 끝냄 | 임시 폴더의 pid·기록 파일 |
+| `intellij-env.ps1` | IntelliJ용 `deploy\pc\intellij.env` 생성(저장소에 올리지 않음) | 그 파일 |
+
+비밀값은 `deploy\synthetic\.env`(저장소 제외)에만 있고 스크립트는 값을 화면에 찍지 않는다. 외부 시연용 직원 비밀번호(`RELAYOPS_F0_SEED_PASSWORD`)도 PC에서 새로 만들고, `RELAYOPS_F0_SEED_PASSWORD_SYNC=true`라 기동 때 합성 시드 계정만 그 값으로 맞춘다(데이터는 그대로).
+
+### 17-2. 받기와 첫 실행 (PowerShell, 저장소 루트)
+
+```powershell
+git fetch origin deploy/pc-tunnel
+git switch deploy/pc-tunnel            # 처음이면 git switch -c deploy/pc-tunnel --track origin/deploy/pc-tunnel
+git pull --ff-only origin deploy/pc-tunnel
+# 바뀐 파일이 있어 전환이 막히면 지우지 말고 git stash push -m "pc-local" 뒤 다시 전환
+powershell -ExecutionPolicy Bypass -File .\deploy\pc\preflight.ps1
+# (선택) 받은 시연 DB를 쓸 때: start 전에 한 번
+powershell -ExecutionPolicy Bypass -File .\deploy\pc\restore-db.ps1 -DumpPath 'C:\받은 파일\relayops-demo.dump' -Sha256 <manifest.json의 sha256>
+powershell -ExecutionPolicy Bypass -File .\deploy\pc\start.ps1
+```
+
+시연 DB를 받지 않으면 Java가 빈 DB에 합성 회사·직원만 만든다. 고객 2,000명 시연 자료는 Git Bash·WSL에서 `bash deploy/synthetic/seed-demo.sh`(한 번만 넣고 다시 부르면 건너뜀)로 만들 수 있다. 받은 덤프에는 이미 들어 있다.
+
+로컬 점검(이 PC 브라우저): 직원 화면 `http://127.0.0.1:18880` → 합성 직원으로 로그인(비밀번호는 모두 `.env`의 `RELAYOPS_F0_SEED_PASSWORD`) → 회사 선택(`F0 시험 회사 A`) → 고객·상담 목록. 고객 화면 `http://127.0.0.1:18881` → 방문자 문의 접수. 받은 덤프를 쓴 경우 시스템 운영 관리자로 정책 색인을 한 번 다시 만든다(색인은 덤프에 없음).
+
+| 직책(화면 이름) | 계정 | 확인할 것 |
+|---|---|---|
+| 대표(OWNER) | `f0-owner@f0.relayops.test` | 회사 선택·고객 보기. 상담 답장은 403(쓰기 권한 없음) |
+| 시스템 운영 관리자(ADMIN) | `f0-admin@f0.relayops.test` | 하루 상태 계산·회복 평가 실행, 정책 색인 다시 만들기 |
+| CS 팀장(MANAGER) | `f0-manager@f0.relayops.test` | 상담 배정·답장·종결, 흐름 조정 제안 |
+| CS·고객경험 담당자(AGENT) | `f0-agent@f0.relayops.test` | 배정받은 상담 답장, 흐름 조정 검토 403 |
+| 마케팅 담당자(MARKETER) | `f0-marketer@f0.relayops.test` | 흐름 조정 효과 검토·결정 |
+| 상품·서비스 기획 담당자(PLANNER) | `f0-planner@f0.relayops.test` | 권한 밖 화면이 막히는지(흐름 조정 403) |
+
+멈춤과 다시 켜기: `stop.ps1` → `start.ps1 -SkipBuild`. 같은 자료가 남는다. 처음부터 다시 하려면 `reset.ps1`(확인 문구).
+
+WSL2 메모: 저장소를 WSL 안(`\\wsl$\…`)에 두면 PowerShell 스크립트 대신 Linux 쪽에서 `bash deploy/synthetic/local-repro.sh up`을 쓴다(같은 Compose·같은 `.env`). Windows 경로의 저장소를 WSL에서 함께 열면 줄바꿈·권한이 섞이므로 한쪽만 쓴다.
+
+### 17-3. IntelliJ에서 Java 실행 (선택)
+
+Compose의 Java와 IntelliJ의 Java를 동시에 띄우지 않는다. `compose.pc-intellij.yaml`이 Java 컨테이너를 0개로 두고 DB(`127.0.0.1:55432`)·Python(`127.0.0.1:18000`)을 이 PC 안에만 연다.
+
+1. `stop.ps1`로 컨테이너 Java를 내리고 `start.ps1 -IntelliJ`(DB·Python만 뜸) → `intellij-env.ps1`.
+2. IntelliJ: `apps/backend`를 Gradle 프로젝트로 열고, Run Configuration → Spring Boot(또는 Application), main class `com.relayops.RelayOpsBackendApplication`, JDK 17, Environment variables 칸에서 `deploy\pc\intellij.env` 파일을 불러옴(EnvFile 플러그인이나 IntelliJ의 env 파일 불러오기). 직접 넣는 변수 이름: `SPRING_PROFILES_ACTIVE`, `RELAYOPS_DB_URL`, `RELAYOPS_DB_USERNAME`, `RELAYOPS_DB_PASSWORD`, `RELAYOPS_AI_BASE_URL`, `RELAYOPS_AI_SERVICE_TOKEN`, `RELAYOPS_CRM_SYNTHETIC_ACKNOWLEDGED`, `RELAYOPS_VISITOR_FAKE_CODE_VISIBLE`, `RELAYOPS_VISITOR_CODE_SECRET`, `RELAYOPS_AUTH_KEY_HASH_SECRET`, `RELAYOPS_F0_SEED_PASSWORD`, `RELAYOPS_F0_SEED_PASSWORD_SYNC`, `RELAYOPS_AUTH_TRUSTED_PROXIES`, `MANAGEMENT_SERVER_PORT`, `RELAYOPS_MANAGEMENT_EXPOSE`.
+3. Java가 8080에서 뜬 뒤 `start.ps1 -IntelliJ`를 한 번 더 → 두 화면·입구가 `host.docker.internal:8080`으로 IntelliJ Java를 부름.
+4. 돌아갈 때: IntelliJ Java를 끄고 `stop.ps1` → `start.ps1 -SkipBuild`.
+
+`RELAYOPS_AUTH_TRUSTED_PROXIES`는 Docker 쪽 입구가 PC의 Java에 들어오는 주소여야 한다. Linux Docker에서는 `172.28.0.0/16`으로 확인했고, Docker Desktop(Windows)에서 들어오는 주소는 확인하지 못함 [미확인]. 로그인 실패 제한이 방문자별로 갈리지 않으면 Java 기록의 접속 주소를 보고 이 값을 맞춘다.
+
+### 17-4. 터널과 Vercel 연결
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\deploy\pc\tunnel.ps1             # 발급 주소 https://….trycloudflare.com 출력
+powershell -ExecutionPolicy Bypass -File .\deploy\pc\tunnel.ps1 -CopySecret # 입구 비밀값을 클립보드로(화면 표시 없음)
+```
+
+그다음은 코워크가 16장의 Vercel 설정 표대로 두 앱의 `RELAYOPS_BACKEND_URL`(발급 주소)·`RELAYOPS_EDGE_SECRET`(클립보드 값)·고객 앱 `NEXT_PUBLIC_VISITOR_ORGANIZATION_ID`(`start.ps1`이 출력한 번호)를 넣고 두 앱 모두 다시 배포한 뒤 16장의 외부 확인 순서를 따른다.
+
+- 터널을 끄거나 PC를 재시작하면 주소가 바뀐다 → 두 앱 환경 변수 고치고 다시 배포.
+- 터널은 18890만 잇는다. 18880·18881(로컬 화면)·DB·Python·관리 주소는 잇지 않는다. 성능은 터널로 재지 않는다.
+- 쓰는 연결: 일반 HTTP 요청뿐(SSE·WebSocket 없음, 화면 코드 확인).
+- 비밀값을 바꾸려면 `.env`의 `RELAYOPS_EDGE_SECRET`을 고치고 `start.ps1 -SkipBuild` → Vercel 두 앱 값도 같이 바꾸고 다시 배포.
+
+### 17-5. 시연 DB 넘기기·받기
+
+| 항목 | 내용 |
+|---|---|
+| 만드는 곳 | 원본(`relayops-s6-pgdata` 등 측정 볼륨)이 아닌 별도 작은 합성 DB(묶음 `relayops-demo`) |
+| 넣은 자료 | 합성 회사 3곳·직원 11명, 회사 A 고객 2,000명(주문 2만여 건, 2024-10-28~2026-10-28), 대표 고객 1명의 상담 처리 기록, 하루 상태 계산·회복 평가 1회 |
+| 덤프 전에 비운 것 | 로그인 세션·로그인 시도·방문자 세션·쓰지 않은 확인 토큰 |
+| 덤프 | `pg_dump -Fc`를 컨테이너 안에서 만들고 `docker cp`로 꺼냄(PowerShell `>` 리다이렉트를 쓰지 않음: 바이너리 깨짐) |
+| 함께 넘기는 것 | `relayops-demo.dump`, `manifest.json`(SHA-256·코드 SHA·PostgreSQL·Flyway 판·자료 기준 시각·규모·표별 행 수), `relayops-demo.dump.sha256` |
+| 받는 쪽 | `restore-db.ps1`(위 17-2). 새 빈 볼륨에만 복원하고 기존 DB는 덮어쓰지 않음. 새 `.env` 비밀값·새 직원 비밀번호로 기동(옛 비밀번호는 401). 정책 색인은 기동 뒤 다시 만듦 |
+
+### 17-6. 확인한 것과 못 한 것 (2026-10-29, 이 작업 환경 Linux Docker)
+
+| 확인 | 결과 |
+|---|---|
+| 공개 경로 모의(`VERCEL=1`로 빌드한 두 화면 → 제한 입구 → Java, 실제 Vercel·터널 아님) | 16/16: 쿠키 Secure·HttpOnly·SameSite=Lax, `no-store`, 브라우저가 보낸 입구 머리글 덮어씀, 방문자 문의 201·직원 목록에 보임·직원 답장이 방문자에게 보임, CSRF 없는 쓰기 403, 대표 답장 403·CS 팀장 답장 200, 로그아웃 뒤 401, 방문자 A 실패 5회 뒤 429(위조 XFF·client-ip로도 429)·방문자 B 로그인 200, 로컬 HTTP의 위조 공개 표시는 Secure 없음 |
+| 제한 입구 | 비밀값 없음·틀림 404, 맞아도 `/actuator/health` 404, API 401 |
+| IntelliJ와 같은 구성(호스트 Java + 오버라이드) | 15/15, 기본 구성으로 되돌림 |
+| 시연 DB 복원(새 빈 볼륨·새 비밀값) | 체크섬 일치, `pg_restore` 성공, Flyway 59, 표 9개 행 수가 원본과 같음, 옛 비밀번호 401·새 비밀번호 로그인·타임라인 유지·새 쓰기·방문자 201·정책 색인 재생성 8/8, 내렸다 올려도 자료 유지 |
+| PowerShell 스크립트 | **실행하지 못함**(이 환경에 PowerShell 없음). 내용 검토만. 첫 실행 결과를 사용자가 확인 |
+| 실제 Vercel·Quick Tunnel | **확인하지 못함**(코워크 담당) |

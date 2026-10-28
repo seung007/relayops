@@ -152,6 +152,8 @@ services:
       CUSTOMER_SITE_ADDRESS: ${CUSTOMER_SITE_ADDRESS:-:8081}   # 고객 화면 앱 입구(ADR-055)
       # 화면을 Vercel에 둘 때 Java API 입구(예 api.<IP>.sslip.io, 자동 HTTPS). 비우면 바깥에 열지 않은 8090에만 뜬다
       API_SITE_ADDRESS: ${API_SITE_ADDRESS:-http://:8090}
+      # Vercel 화면 서버만 아는 값(32자 이상). 비우면 API 입구는 모든 요청에 404(배포 문서 16장)
+      RELAYOPS_EDGE_SECRET: ${RELAYOPS_EDGE_SECRET:-}
       BASIC_AUTH_USER: ${BASIC_AUTH_USER:-demo}
       BASIC_AUTH_HASH: ${BASIC_AUTH_HASH:?BASIC_AUTH_HASH 필요 (caddy hash-password로 생성)}
     volumes:

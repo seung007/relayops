@@ -30,3 +30,6 @@ deploy/synthetic/.env
 
 # 관측: 서버에서 생기는 백업 결과 지표(node-exporter textfile)
 deploy/observability/textfile/*.prom
+
+# PC 실행: IntelliJ용 환경 파일(비밀값 포함)
+deploy/pc/intellij.env

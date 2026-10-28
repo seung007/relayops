@@ -1653,17 +1653,21 @@ flowchart LR
 
 ### 화면을 Vercel에 둘 때 (2026-10-28, 공개 데모 정정)
 
-공개 데모는 실제 CRM 두 앱(직원 `apps/web`, 고객·방문자 `apps/customer`)을 Vercel에 올린다. 설명용 정적 페이지(`apps/portfolio`)는 이 배포의 필수 대상이 아니다. Vercel은 화면만 맡고, Java·PostgreSQL·Python은 위 무료 단일 VM에 그대로 둔다. Java를 Vercel에 맞춰 다시 쓰지 않는다.
+공개 데모는 실제 CRM 두 앱(직원 `apps/web`, 고객·방문자 `apps/customer`)을 Vercel에 올린다. 설명용 정적 페이지(`apps/portfolio`)는 이 배포의 필수 대상이 아니다. Vercel은 화면만 맡고 Java를 Vercel에 맞춰 다시 쓰지 않는다.
+
+**지금 선택(2026-10-29): Java·PostgreSQL·Python은 사용자 PC에서 기존 합성 Compose로 돌리고, Cloudflare Quick Tunnel(무료, 계정 없음)로 PC의 제한 입구(`127.0.0.1:18890`) 하나만 바깥에 잇는다.** 위 무료 단일 VM은 나중에 고를 수 있는 길로 남긴다(같은 입구 설정을 `API_SITE_ADDRESS`로 씀). PC·터널이 꺼져 있으면 공개 화면의 기능이 멈추고, 터널을 다시 켜면 주소가 바뀌어 Vercel 두 앱의 `RELAYOPS_BACKEND_URL`을 고치고 다시 배포해야 한다. 성능은 터널로 재지 않는다. 절차는 배포 문서 17장.
 
 | 항목 | 정한 것 | 근거·확인 상태 |
 |---|---|---|
-| 연결 | 브라우저 → Vercel 주소의 `/backend/console/*`·`/backend/customer/*` → Vercel이 빌드 때 정한 `RELAYOPS_BACKEND_URL`로 넘김(rewrites) → VM 입구의 Java API 주소(`API_SITE_ADDRESS`, 예 `api.<IP>.sslip.io`, 자동 HTTPS) → Java | 두 앱의 `next.config.ts`. 같은 주소로 부르므로 CORS 설정 없음. 세션 쿠키는 Vercel 주소에 붙음 |
-| Java API 입구 | `/api/console/*`·`/api/customer/*`만 넘기고 나머지는 404. 옛 신원 머리글(`X-Actor-Id`·`X-Customer-Id`)을 지움. 받은 X-Forwarded-For는 실제 연결 주소로 다시 씀 | `deploy/Caddyfile`. 관리 포트·Python·DB는 밖에 열지 않음 |
+| 연결 | 브라우저 → Vercel 주소의 `/backend/console/*`·`/backend/customer/*` → 두 앱의 `proxy.ts`가 서버 환경 변수 `RELAYOPS_BACKEND_URL`(터널 https 주소, VM이면 `API_SITE_ADDRESS`)로 넘김 → 제한 입구 → Java | 같은 주소로 부르므로 CORS 설정 없음. 세션 쿠키는 Vercel 주소에 붙음 |
+| 입구 비밀값 | 화면 서버(`proxy.ts`)가 서버 전용 `RELAYOPS_EDGE_SECRET`을 `X-RelayOps-Edge`로 붙인다. 브라우저가 보낸 같은 이름 머리글은 지우고 덮어쓴다. 입구는 32자 이상이고 값이 맞을 때만 넘기고 그 머리글을 지운다 | `NEXT_PUBLIC`으로 두지 않음. 값이 없거나 틀리면 404. 로컬 모의 시험 16/16(Vercel 실제 아님) |
+| Java API 입구 | `/api/console/*`·`/api/customer/*`만 넘기고 나머지는 404(관리 주소 포함). 옛 신원 머리글(`X-Actor-Id`·`X-Customer-Id`)을 지움 | PC `deploy/synthetic/Caddyfile`의 `:18890`, VM `deploy/Caddyfile`의 `API_SITE_ADDRESS`. Python·DB는 밖에 열지 않음 |
+| 세션 쿠키 Secure | 입구가 붙인 `X-RelayOps-Public-Https: 1`을 신뢰한 입구 주소에서 받았을 때만 `Secure`를 붙인다. 아무 곳에서 온 `X-Forwarded-Proto`는 믿지 않음. HttpOnly·SameSite=Lax 그대로 | `PublicHttpsCookieSerializer`. 로컬 HTTP에서 위조 표시는 Secure 없음 확인 |
 | 빌드 보호 | Vercel 빌드에서 `RELAYOPS_BACKEND_URL`이 https 주소가 아니거나, 고객 앱의 방문자 회사 번호가 없거나, 시험 고객 선택기를 켜면 빌드 실패 | 로컬 기본값(127.0.0.1)으로 배포돼 화면만 뜨는 상태를 막음 |
 | 그대로인 것 | 로그인 세션·CSRF·회사 선택·직책 권한·회사 격리(Java), 합성 가드, Java↔Python 서비스 토큰(서버 안) | 코드 변경 없음 |
-| 로그인 실패 제한 | 주소 기준은 Vercel 서버의 송신 주소가 됨(방문자 실제 주소 아님). 이메일 기준 제한은 그대로 | Vercel 송신 주소 대역을 신뢰 목록에 넣지 않음(넣으면 위조 머리글을 믿게 됨) [추론] |
-| 기본 인증 | Java API 입구에는 걸지 않음(Vercel이 붙여 보내지 못함). VM의 화면 입구는 기본 인증 유지 | 공개 데모 |
-| 확인 못 한 것 | Vercel 외부 rewrite가 `Set-Cookie`를 그대로 넘기는지, 시간 제한, 캐시 동작 | 공식 문서를 이 작업 환경에서 열지 못함 [미확인]. 외부 rewrite는 원 서버의 Cache-Control을 따른다는 검색 요약 [요약만]. 배포 뒤 실제 로그인으로 확인 |
+| 로그인 실패 제한(방문자 주소) | Vercel에서 돌 때(`VERCEL` 있음)만 `proxy.ts`가 `x-real-ip`(없으면 `x-forwarded-for` 첫 값)를 주소 형식 검사 뒤 `X-RelayOps-Client-IP`로 보낸다. 입구는 비밀값이 맞을 때만 이 값으로 `X-Forwarded-For`를 다시 쓰고, Java는 입구 주소만 신뢰한다. Cloudflare·Vercel 송신 주소 대역은 신뢰 목록에 넣지 않음(`0.0.0.0/0` 없음). 이메일 기준 제한은 그대로 | 로컬 모의: 위조 XFF·위조 client-ip로 잠금을 피하지 못함, 다른 방문자는 로그인됨. Vercel이 `x-real-ip`를 방문자 주소로 채우는지는 실제 배포에서 확인 [미확인] |
+| 기본 인증 | Java API 입구에는 걸지 않음(입구 비밀값이 대신함). VM의 화면 입구는 기본 인증 유지 | 공개 데모 |
+| 확인 못 한 것 | 실제 Vercel에서 `proxy.ts` 외부 rewrite가 붙인 요청 머리글·`Set-Cookie`를 그대로 넘기는지, 시간 제한, `x-real-ip` 값, Quick Tunnel 경유 동작 | Next 16 묶음 문서로 `NextResponse.rewrite`의 요청 머리글 지정은 확인 [원문 확인]. Vercel 실제 동작은 [미확인]. 코워크가 배포 뒤 실제 로그인으로 확인 |
 | 시연 자료 | 작은 합성 자료(위 무료 안 그대로). 10만 명 성능 실측 환경과 다름 | 성능 수치는 측정 환경의 값만 씀 |
 
 ### 관측 (2026-10-28, 무료 배포 최종 보강 R5)

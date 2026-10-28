@@ -63,6 +63,9 @@ services:
       RELAYOPS_VISITOR_FAKE_CODE_VISIBLE: "true"
       RELAYOPS_VISITOR_CODE_SECRET: ${RELAYOPS_VISITOR_CODE_SECRET:?RELAYOPS_VISITOR_CODE_SECRET 필요}
       RELAYOPS_AUTH_KEY_HASH_SECRET: ${RELAYOPS_AUTH_KEY_HASH_SECRET:?RELAYOPS_AUTH_KEY_HASH_SECRET 필요}
+      # 합성 직원 공통 비밀번호. 값이 없으면 저장소의 합성 전용 기본값. 외부 시연 전에는 .env에 새 값과 SYNC=true를 넣어 시드 계정만 그 값으로 맞춘다(배포 문서 17장)
+      RELAYOPS_F0_SEED_PASSWORD: ${RELAYOPS_F0_SEED_PASSWORD:-f0-synthetic-Passw0rd!}
+      RELAYOPS_F0_SEED_PASSWORD_SYNC: ${RELAYOPS_F0_SEED_PASSWORD_SYNC:-false}
       # 입구(edge .10)·PC 공개 입구(app .10)·두 화면 서버의 고정 주소만 X-Forwarded-For를 믿는다(로그인 실패 제한을 실제 접속자별로).
       # 공개 입구는 Vercel 출처 확인 값이 맞은 요청에만 방문자 주소를 넘긴다. 대역 전체를 믿으면 게이트웨이를 거친 접속자도 프록시로 보게 된다.
       RELAYOPS_AUTH_TRUSTED_PROXIES: 172.28.0.10,172.27.0.10,172.27.0.20,172.27.0.21

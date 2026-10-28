@@ -4,6 +4,17 @@
 
 ## Unreleased
 
+### 공개 경로 보강·사용자 PC 실행·시연 DB 인수 (2026-10-29, 브랜치 `deploy/pc-tunnel`, base `deploy/vercel-crm`)
+
+- 공개 데모의 지금 선택을 Vercel 화면 + 사용자 PC + Cloudflare Quick Tunnel로 정함(설계서 6부 3장, 배포 문서 16·17장, README). VM은 나중에 고를 수 있는 길.
+- 두 화면의 `/backend/…` 전달을 rewrites에서 `proxy.ts`로 옮김: 서버 전용 입구 비밀값(`RELAYOPS_EDGE_SECRET`)을 붙이고 브라우저가 보낸 같은 머리글은 덮어씀. Vercel에서만 방문자 주소를 형식 검사 뒤 넘김. Vercel 빌드 검사는 빌드 단계에서만 돌게 함(`next start`에서 멈추던 문제).
+- 제한 입구(PC `:18890`, VM `API_SITE_ADDRESS`): 비밀값이 맞을 때만 `/api/console`·`/api/customer`를 넘기고 나머지는 404. 방문자 주소로 `X-Forwarded-For`를 다시 씀.
+- Java: 신뢰한 입구가 붙인 공개 HTTPS 표시가 있을 때만 세션 쿠키에 `Secure`(`PublicHttpsCookieSerializer`).
+- `local-repro.sh down`이 볼륨을 남기고, 초기화는 확인 문구를 넣는 `reset`으로 나눔. 고객 2,000명 시연 자료를 한 번만 넣는 `seed-demo.sh`.
+- PC용 PowerShell 스크립트(`deploy/pc/`: 사전 확인·기동·멈춤·초기화·DB 복원·터널·IntelliJ 환경 파일), IntelliJ용 Compose 덮어쓰기(`compose.pc-intellij.yaml`).
+- 검증(이 작업 환경 Linux Docker, 실제 Vercel·터널 아님): 공개 경로 모의 16/16, 입구 비밀값 없음·틀림 404, IntelliJ 같은 구성 15/15, 재현 점검 14/14, 시연 DB 덤프 → 새 빈 볼륨 복원 8/8, 백엔드 쿠키·주소·로그인 제한·CSRF·인증 시험, 배포 설정 시험 4종. PowerShell 스크립트는 이 환경에 PowerShell이 없어 실행하지 못함.
+- 미실행: 10만 명 다섯 가지 섞음 + 같은 시각 상태 실행, 정상 FAKE 발송 기준선(디스크 부족, 사용자 선택 대기).
+
 ### 실제 CRM 두 앱의 Vercel 공개 데모 배포 준비 (2026-10-28, 브랜치 `deploy/vercel-crm`, base `perf/list-and-restore`)
 
 - 이유: 사용자 정정. Vercel에는 설명용 정적 페이지가 아니라 실제 CRM 직원 화면(`apps/web`)과 고객·방문자 화면(`apps/customer`)을 올린다. Java·PostgreSQL·Python은 무료 단일 VM에 둔다.

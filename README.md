@@ -59,6 +59,19 @@ cd ../web
 npm run build
 ```
 
+## 공개 데모: Vercel 화면 + 사용자 PC (2026-10-29 지금 선택)
+
+실제 CRM 두 앱(`apps/web`·`apps/customer`)은 Vercel에 두고, Java·PostgreSQL·Python은 사용자 PC에서 합성 Compose로 돌려 Cloudflare Quick Tunnel로 PC의 제한 입구 하나만 잇는다. 무료 단일 VM은 나중에 고를 수 있는 길로 남긴다.
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\deploy\pc\preflight.ps1
+powershell -ExecutionPolicy Bypass -File .\deploy\pc\start.ps1    # 직원 18880 · 고객 18881 · 공개 입구 18890(이 PC 안)
+powershell -ExecutionPolicy Bypass -File .\deploy\pc\tunnel.ps1   # 터널 주소 → Vercel 두 앱 RELAYOPS_BACKEND_URL
+powershell -ExecutionPolicy Bypass -File .\deploy\pc\stop.ps1     # 자료는 남음
+```
+
+시연 DB 복원·IntelliJ 실행·Vercel 환경 변수·확인 순서는 `docs/DEPLOYMENT.md` 16·17장. 아래 PC 시연 모드는 옛 머리글 방식 시연이다.
+
 ## PC 시연 모드 (Windows Docker Desktop)
 
 검토자에게 사이트를 보여 줄 때 쓴다. PC에 Java·Python(uv)을 깔지 않고 Docker Compose로 전부 띄운다(postgres·ai·backend·web·customer·기본 인증 caddy). 데이터는 합성 세계 v1(시드 20261006)뿐이다.

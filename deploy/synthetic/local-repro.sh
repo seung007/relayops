@@ -13,7 +13,8 @@ ENV="$HERE/.env"
 DC="docker compose -f $ROOT/deploy/compose.synthetic.yaml --env-file $ENV"
 STAFF=http://127.0.0.1:18880
 CUSTOMER=http://127.0.0.1:18881
-PASSWORD='f0-synthetic-Passw0rd!'   # 합성 시드 직원 공통 초기 비밀번호(검증 전용, application-f0.yml)
+# 합성 시드 직원 공통 비밀번호: .env에 새 값이 있으면 그 값, 없으면 검증 전용 기본값(application-f0.yml)
+PASSWORD=$(grep -s '^RELAYOPS_F0_SEED_PASSWORD=' "$ENV" | cut -d= -f2-); PASSWORD="${PASSWORD:-f0-synthetic-Passw0rd!}"
 pass=0; fail=0
 ok() { echo "OK  $*"; pass=$((pass + 1)); }
 ng() { echo "NG  $*"; fail=$((fail + 1)); }
