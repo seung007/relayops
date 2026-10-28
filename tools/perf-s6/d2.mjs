@@ -7,7 +7,7 @@ const [base, seconds, out] = process.argv.slice(2);
 const PASSWORD = "f0-synthetic-Passw0rd!";
 // 다섯 종류 요청을 모두 쓸 수 있는 직책만(대표·운영 관리자·CS 팀장). 마케팅 담당자는 상태 조회, 상담사는 고객 찾기가 막혀 있다.
 const ACCOUNTS = ["f0-owner@f0.relayops.test", "f0-admin@f0.relayops.test", "f0-manager@f0.relayops.test"];
-const USERS = 20, RPS = 10;
+const USERS = 20, RPS = Number(process.env.D2_RPS ?? 10);
 
 async function session(email) {
   const jar = new Map();
@@ -46,6 +46,7 @@ const kinds = [
 ];
 const names = ["search", "profile", "state", "timeline", "conversations"];
 // D2_KINDS=search,profile,state,timeline 처럼 일부만 고를 수 있다(상담 목록 계약 결정 전 측정용). 기본은 다섯 가지 모두.
+// D2_RPS로 초당 요청 수를 바꾼다(기본 10). 상담 목록만 따로 잴 때 다섯 가지 섞음 안의 몫(초당 2)과 맞추는 데 쓴다.
 const only = (process.env.D2_KINDS ?? "").split(",").filter(Boolean);
 if (only.length) { for (let i = names.length - 1; i >= 0; i--) if (!only.includes(names[i])) { names.splice(i, 1); kinds.splice(i, 1); } }
 const samples = [];
