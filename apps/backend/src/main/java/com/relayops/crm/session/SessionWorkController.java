@@ -48,6 +48,8 @@ class SessionWorkController {
     static final Set<String> IMPROVEMENT_READ = Set.of("OWNER", "MANAGER", "PLANNER");
     static final Set<String> VOC_READ = Set.of("MANAGER", "PLANNER");
     static final Set<String> VOC_CORRECT = Set.of("MANAGER");
+    /** 종료 상담을 고객 의견 원천으로 모으고 분석을 돌리는 일(설계서 3부 1장 "2단계" 17번: 운영 관리자·팀장). 운영 관리자는 개선 업무처럼 별도 매핑 검토라 새 주소에서 닫는다. */
+    static final Set<String> VOC_RUN = Set.of("MANAGER");
     /** 운영 안전 지표(상담 처리·AI 보류·실행 실패). 고객 가치 지표는 들어 있지 않다. 기획 담당자는 합계 화면 단계 전이라 닫는다. */
     static final Set<String> KPI_READ = Set.of("OWNER", "ADMIN", "MANAGER");
 
@@ -77,6 +79,12 @@ class SessionWorkController {
         }
         @Bean OpenedRoute sessionVocCorrectionRoute() {
             return new OpenedRoute("POST", Pattern.compile("/api/console/crm/voc/observations/[^/]+/corrections"), "VOC_CORRECT", VOC_CORRECT);
+        }
+        @Bean OpenedRoute sessionVocCollectRoute() {
+            return new OpenedRoute("POST", Pattern.compile("/api/console/crm/voc/collections"), "VOC_COLLECT", VOC_RUN);
+        }
+        @Bean OpenedRoute sessionVocExtractRoute() {
+            return new OpenedRoute("POST", Pattern.compile("/api/console/crm/voc/extractions"), "VOC_EXTRACT", VOC_RUN);
         }
         @Bean OpenedRoute sessionKpiRoute() {
             return new OpenedRoute("GET", Pattern.compile("/api/console/crm/kpis"), "KPI_READ", KPI_READ);
@@ -269,6 +277,24 @@ class SessionWorkController {
         if (staff.denied() != null) return staff.denied();
         return ResponseEntity.ok(voc.correct(staff.organizationId(), staff.userId(), id, body.type(), body.subjectType(), body.attribute(),
                 body.polarity(), body.severity(), body.journeyStage(), body.reason()));
+    }
+
+    record VocRunRequest(Integer limit) {}
+
+    /** 아직 모으지 않은 종료 상담의 고객 글을 의견 원천으로 남긴다(기존 VocService.collect 그대로, 한 번에 최대 500건). */
+    @PostMapping("/crm/voc/collections")
+    ResponseEntity<?> collect(@RequestBody(required = false) VocRunRequest body, HttpServletRequest request) {
+        SessionGate.Staff staff = gate.require(request, VOC_RUN);
+        if (staff.denied() != null) return staff.denied();
+        return ResponseEntity.ok(voc.collect(staff.organizationId(), staff.userId(), body == null ? null : body.limit()));
+    }
+
+    /** 분석 기록이 없는 원천을 오래된 순으로 분석한다(기존 VocService.extractBatch 그대로, 한 번에 최대 10건). 분석기가 없는 설정에서는 실패로 남는다. */
+    @PostMapping("/crm/voc/extractions")
+    ResponseEntity<?> extract(@RequestBody(required = false) VocRunRequest body, HttpServletRequest request) {
+        SessionGate.Staff staff = gate.require(request, VOC_RUN);
+        if (staff.denied() != null) return staff.denied();
+        return ResponseEntity.ok(voc.extractBatch(staff.organizationId(), staff.userId(), body == null ? null : body.limit()));
     }
 
     @GetMapping("/crm/kpis")
