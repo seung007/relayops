@@ -18,6 +18,9 @@ spring:
 
 server:
   port: ${RELAYOPS_BACKEND_PORT:8080}
+  # 프록시 머리글(X-Forwarded-*)은 앱이 신뢰 프록시 목록(relayops.auth.trusted-proxies)으로만 읽는다(ClientAddress·PublicHttpsCookieSerializer).
+  # Spring Boot는 Kubernetes 안에서 이 값을 자동으로 native로 바꿔 Tomcat이 원격 주소를 X-Forwarded-For로 덮어쓰므로 명시해서 끈다(K02에서 확인).
+  forward-headers-strategy: none
 
 # 배포 상태 확인용. health만 공개하고 세부 정보는 숨긴다(DB 연결 포함 판정).
 # 관측(R5): prometheus는 RELAYOPS_MANAGEMENT_EXPOSE=health,prometheus와 별도 관리 포트(MANAGEMENT_SERVER_PORT)를 함께 줄 때만 연다.
