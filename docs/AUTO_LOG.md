@@ -231,3 +231,5 @@
 - 2026-10-28T06:18:05.131Z · changed · `/tmp/claude-0/-home-user-relayops/9a00dfb9-f0c2-5771-8a95-42184dc2186b/scratchpad/wt-s1/apps/backend/src/main/java/com/relayops/crm/policy/PolicyWorkflowController.java`
 - 2026-10-28T06:23:03.112Z · changed · `/tmp/claude-0/-home-user-relayops/9a00dfb9-f0c2-5771-8a95-42184dc2186b/scratchpad/wt-s1/apps/web/lib/policies.tsx`
 - 2026-10-28T07:11:42.391Z · changed · `/tmp/claude-0/-home-user-relayops/9a00dfb9-f0c2-5771-8a95-42184dc2186b/scratchpad/wt-s1/apps/backend/src/main/resources/db/migration/V59__conversation_queue_count_marks.sql`
+- 2026-10-28T08:35:43.963Z · changed · `/tmp/claude-0/-home-user-relayops/9a00dfb9-f0c2-5771-8a95-42184dc2186b/scratchpad/wt-s1/apps/portfolio/content/site.ts`
+- 2026-10-28T08:36:34.269Z · changed · `/tmp/claude-0/-home-user-relayops/9a00dfb9-f0c2-5771-8a95-42184dc2186b/scratchpad/wt-s1/apps/portfolio/app/page.tsx`
