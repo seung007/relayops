@@ -62,7 +62,7 @@ function ProposalQueue() {
               <div key={proposal.proposalId}>
                 <p className="note" style={{ margin: "0 0 4px" }}>반복 문제: {issue.title} · {proposal.approvalRequested ? "승인 요청됨" : "작성 중"}</p>
                 <p className="note" style={{ margin: "0 0 4px" }}>{proposal.problem}</p>
-                <ProposalDecision proposalId={proposal.proposalId} onChanged={drafts.reload} />
+                <ProposalDecision proposal={proposal} onChanged={drafts.reload} />
               </div>
             ))}
           </div>

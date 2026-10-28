@@ -52,6 +52,12 @@ public class F0SyntheticSeed implements ApplicationRunner {
             db.execute("LOCK TABLE organizations IN SHARE ROW EXCLUSIVE MODE");
             long a = organization(ORGANIZATION_A);
             long b = organization(ORGANIZATION_B);
+            // 두 시험 회사는 합성 회사다. 설정 행을 열 기본값으로 만들어 두어 설정을 읽는 기존 서비스(반복 문제 탐지 규칙·개선 보고서·취소 요약)가
+            // 행이 없어 실패하지 않게 하고, 화면이 합성 데이터임을 표시하게 한다. 이미 있으면 건드리지 않는다.
+            for (long organizationId : new long[]{a, b}) {
+                db.update("INSERT INTO organization_settings(organization_id, synthetic_world) VALUES (?, TRUE) ON CONFLICT (organization_id) DO NOTHING",
+                        organizationId);
+            }
             for (SeedUser user : USERS) {
                 Long id = db.query("SELECT id FROM users WHERE email_normalized=?", (rs, n) -> rs.getLong(1), user.email())
                         .stream().findFirst().orElse(null);

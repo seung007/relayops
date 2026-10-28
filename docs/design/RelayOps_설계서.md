@@ -2432,6 +2432,22 @@ teams·team_members(용량·응대 상태·마지막 배정), saved_views(검증
 | 그대로 둔 것 | 결과 없는 과제 완료 금지, 확정 반복 문제에만 제안, 측정 기간 28~90일, 결과 해석은 전후 비교만. 새 후보 우선순위·자원 배분 정책은 정하지 않음 |
 | 회사 설정 행 | F0 시험 회사처럼 `organization_settings` 행이 없는 회사는 열 기본값(기획 승인 꺼짐, 성숙 30일)으로 보고, 결과의 합성 표시는 F0 시험 회사면 참 |
 
+#### 개선 업무 화면 완주 보강 (2026-10-28, PR #40 후속, `feature/improvement-closure`)
+
+정한 이유: 앞 화면 검증에서 탐지 세션 주소·메시지 번호 찾기·결과 단계·기획자 조건부 승인·대표 담당자 고르기가 비어 API로 대신했음. 기존 서비스와 규칙은 그대로 두고 빠진 연결만 더함.
+
+| 항목 | 구현 |
+|---|---|
+| 탐지 | `POST /api/console/crm/issue-detections` `{asOf, preview}`(팀장, 허용 기능 `ISSUE_DETECT`)가 기존 `IssueService.detect`를 부름. 규칙·기간·원천·중복·지난 저장보다 이른 시각은 미리 보기만, 미래 시각 거절 모두 서비스 그대로 |
+| 연결할 메시지 고르기 | `GET /api/console/conversations/{id}/message-link-candidates`(연결 주소와 같은 역할·범위)가 저장 검사와 같은 조건(같은 회사·고객, 판촉 흐름, ACCEPTED·UNKNOWN, 상담 시작 전)의 메시지를 최근 순 20개로 줌. 화면은 번호를 받지 않고 이 목록에서 고름. 시간으로 미리 고르지 않음 |
+| 기획자 조건부 승인 | `/me` 허용 기능이 회사 설정(`planner_can_approve_improvements`)을 따름: 꺼져 있으면 기획 담당자에게 `PROPOSAL_DECIDE`를 주지 않음(`CapabilityCondition`). 주소 검사는 서비스가 그대로 함. 제안 응답에 `approvalRequestedBy`를 실어 화면이 자기 요청 제안에 결정 버튼을 내지 않음(서버도 거절) |
+| 담당자 고르기 | `GET /api/console/crm/improvement-decision-context`(대표·팀장·기획): 담당 후보는 서비스가 받는 담당 역할 중 세션 화면에서 과제를 진행할 수 있는 팀장·기획 담당자, 기획자 승인 설정, 합성 여부, 성숙 일수. 대표도 담당자를 골라 승인. 보상 예산·한도 초과 예외 승인은 열지 않음 |
+| 결과 단계 재현 | 시계를 옮기지 않고 기존 서비스가 받는 과거 판단 기준 시각을 씀: 합성 회사 화면에서만 탐지·문제 결정·제안 결정·결과 기록에 지난 시각을 고를 수 있음. 미래 시각 거절·28~90일·성숙 기간·결과 없는 완료 금지는 그대로. 실제 회사 화면에는 입력 칸이 없지만 서버는 지금도 과거 시각을 받음(사용자 확인 필요) |
+| 보고서 | `GET /api/console/crm/proposals/{id}/report`(대표·팀장·기획)가 기존 보고서를 줌. 기획 담당자에게는 발췌를 가림 |
+| 합성 회사 설정 행 | F0 시드가 두 시험 회사에 열 기본값의 `organization_settings` 행(`synthetic_world = TRUE`)을 만듦. 행이 없어 탐지 규칙·보고서·취소 요약이 실패하던 것을 막음. 행이 없는 다른 회사의 기본값 처리는 그대로 |
+
+근거: `apps/backend/src/main/java/com/relayops/crm/improvement/ImprovementSessionController.java`, `crm/flow/MessageLinkController.java`, `security/CapabilityCondition.java`, 시험 `ImprovementClosureApiTest`·`ImprovementLineageApiTest`, 화면 `apps/web/app/issues/page.tsx`·`lib/improve.tsx` [코드 확인]
+
 #### 흐름 메시지 → 문의 연결 첫 구현 (2026-10-26, 야간 위임 P3 두 번째 조각)
 
 정한 이유: BA03 "원래 연락과 연결"을 직원이 확인한 참조로 먼저 만든다. 고객 쪽 링크 토큰 연결은 고객 주소(3부 5장)를 여는 단계에서 같은 표에 근거 `MESSAGE_LINK_TOKEN`으로 더한다.

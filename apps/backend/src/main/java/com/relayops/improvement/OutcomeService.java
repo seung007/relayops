@@ -172,11 +172,15 @@ public class OutcomeService {
         v.put("limitations", r.get("limitations"));
         v.put("interpretation", r.get("interpretation"));
         v.put("fixedNote", FIXED_NOTE);
-        // 설정 행이 없는 F0 시험 회사도 합성 데이터로 표시한다(합성 결과를 운영 결과처럼 보이지 않게)
-        v.put("syntheticData", db.queryForObject("""
+        v.put("syntheticData", syntheticOrganization(org));
+        return v;
+    }
+
+    /** 설정 행이 없는 F0 시험 회사도 합성 데이터로 본다(합성 결과를 운영 결과처럼 보이지 않게). */
+    public boolean syntheticOrganization(long org) {
+        return Boolean.TRUE.equals(db.queryForObject("""
                 SELECT COALESCE((SELECT synthetic_world FROM organization_settings WHERE organization_id = o.id), FALSE)
                     OR o.name IN ('F0 시험 회사 A', 'F0 시험 회사 B') FROM organizations o WHERE o.id = ?""", Boolean.class, org));
-        return v;
     }
 
     private Map<String, Object> action(long org, long actionId) {

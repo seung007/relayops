@@ -48,6 +48,8 @@ class ImprovementSessionController {
     static final Set<String> PROPOSAL_DECIDE = Set.of("OWNER", "MANAGER", "PLANNER");
     static final Set<String> ACTION_WRITE = Set.of("MANAGER", "PLANNER");
     static final Set<String> LINEAGE_READ = Set.of("OWNER", "MANAGER", "PLANNER");
+    /** 승인 화면의 판단 재료(담당 후보·기획자 승인 설정·합성 여부)는 결정하거나 과제를 다루는 역할이 읽는다. */
+    static final Set<String> DECISION_CONTEXT = Set.of("OWNER", "MANAGER", "PLANNER");
 
     @Configuration
     @Profile(CrmProfile.WITH_F0)
@@ -76,6 +78,21 @@ class ImprovementSessionController {
             return new OpenedRoute("POST", Pattern.compile("/api/console/crm/improvement-actions/[^/]+/outcome"), "IMPROVEMENT_ACTION_WRITE", ACTION_WRITE);
         }
         @Bean OpenedRoute crmLineageRoute() { return new OpenedRoute("GET", Pattern.compile("/api/console/crm/lineage"), "LINEAGE_READ", LINEAGE_READ); }
+        @Bean OpenedRoute crmIssueDetectionRoute() {
+            return new OpenedRoute("POST", Pattern.compile("/api/console/crm/issue-detections"), "ISSUE_DETECT", ISSUE_DECIDE);
+        }
+        @Bean OpenedRoute crmProposalReportRoute() {
+            return new OpenedRoute("GET", Pattern.compile("/api/console/crm/proposals/[^/]+/report"), "IMPROVEMENT_REPORT_READ", LINEAGE_READ);
+        }
+        @Bean OpenedRoute crmDecisionContextRoute() {
+            return new OpenedRoute("GET", Pattern.compile("/api/console/crm/improvement-decision-context"), "IMPROVEMENT_DECISION_CONTEXT", DECISION_CONTEXT);
+        }
+
+        /** 기획 담당자의 개선 제안 결정은 회사가 켰을 때만 /me에 보인다(서버의 plannerCanApprove 조건과 같음). 주소 검사는 서비스가 한다. */
+        @Bean com.relayops.security.CapabilityCondition plannerDecisionCondition(ImprovementService improvements) {
+            return (capability, role, organizationId) -> !("PROPOSAL_DECIDE".equals(capability) && "PLANNER".equals(role))
+                    || improvements.plannerCanApprove(organizationId);
+        }
     }
 
     private final StaffSessions sessions;
@@ -104,6 +121,49 @@ class ImprovementSessionController {
         if (membership.isEmpty()) return new Staff(0, 0, null, error(request, HttpStatus.FORBIDDEN, "ORGANIZATION_NOT_SELECTED", "회사를 먼저 선택해 주세요."));
         if (!roles.contains(membership.get().role())) return new Staff(0, 0, null, error(request, HttpStatus.FORBIDDEN, "ROLE_FORBIDDEN", "이 역할은 이 작업을 할 수 없습니다."));
         return new Staff(membership.get().organizationId(), current.get().staff().id(), membership.get().role(), null);
+    }
+
+    /** 반복 문제 탐지(기존 IssueService.detect). asOf 필수, preview면 저장하지 않음. 규칙·기간·원천·중복 처리는 서비스 그대로. */
+    @PostMapping("/issue-detections")
+    ResponseEntity<?> detect(@RequestBody(required = false) JsonNode body, HttpServletRequest request) {
+        Staff staff = staff(request, ISSUE_DECIDE);
+        if (staff.denied() != null) return staff.denied();
+        boolean preview = body != null && body.hasNonNull("preview") && body.get("preview").asBoolean();
+        return ResponseEntity.ok(issues.detect(staff.organizationId(), staff.userId(), body == null ? null : text(body, "asOf"), preview));
+    }
+
+    /** 승인된 제안의 보고서(기존 ImprovementService.report). 기획 담당자에게는 원문 발췌를 가린다. */
+    @GetMapping("/proposals/{id}/report")
+    ResponseEntity<?> report(@PathVariable("id") long id, HttpServletRequest request) {
+        Staff staff = staff(request, LINEAGE_READ);
+        if (staff.denied() != null) return staff.denied();
+        return ResponseEntity.ok(improvements.report(staff.organizationId(), staff.userId(), id));
+    }
+
+    /**
+     * 승인 화면의 판단 재료. 담당 후보는 서비스가 받는 담당 역할 중 세션 화면에서 과제를 진행할 수 있는 역할(팀장·기획자)만 고른다.
+     * 합성 회사면 화면이 과거 판단 기준 시각을 입력하게 한다(서버의 미래 asOf 거절·28~90일·성숙 기간은 그대로).
+     */
+    @GetMapping("/improvement-decision-context")
+    ResponseEntity<?> decisionContext(HttpServletRequest request) {
+        Staff staff = staff(request, DECISION_CONTEXT);
+        if (staff.denied() != null) return staff.denied();
+        List<Map<String, Object>> owners = db.query("""
+                SELECT m.user_id, u.display_name, m.role FROM organization_members m JOIN users u ON u.id = m.user_id
+                WHERE m.organization_id = ? AND m.role = ANY (?) ORDER BY m.role, u.display_name, m.user_id""", (rs, n) -> {
+            Map<String, Object> row = new java.util.LinkedHashMap<>();
+            row.put("userId", Long.toString(rs.getLong("user_id")));
+            row.put("displayName", rs.getString("display_name"));
+            row.put("role", rs.getString("role"));
+            return row;
+        }, staff.organizationId(), ImprovementService.OWNER_ROLES.stream().filter(ACTION_WRITE::contains).toArray(String[]::new));
+        Map<String, Object> body = new java.util.LinkedHashMap<>();
+        body.put("ownerCandidates", owners);
+        body.put("plannerCanApprove", improvements.plannerCanApprove(staff.organizationId()));
+        body.put("syntheticData", outcomes.syntheticOrganization(staff.organizationId()));
+        body.put("outcomeMaturationDays", db.queryForList("SELECT outcome_maturation_days FROM organization_settings WHERE organization_id = ?", Integer.class,
+                staff.organizationId()).stream().findFirst().orElse(30));
+        return ResponseEntity.ok(body);
     }
 
     @GetMapping("/issues")

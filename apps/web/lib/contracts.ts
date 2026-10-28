@@ -275,7 +275,7 @@ export type ProposalContent = {
 export type ProposalRevision = ProposalContent & { revisionId: number; number: number; origin: "HUMAN" | "AI"; impactAnalysisId: number | null; createdAt: string };
 export type ProposalView = {
   proposalId: number; issueId: number; status: "DRAFT" | "APPROVED" | "REJECTED"; supersedesProposalId: number | null;
-  approvalRequested: boolean; revisionId: number; revisionCount: number; problem: string; ltvDrivers: string[];
+  approvalRequested: boolean; approvalRequestedBy?: string | null; revisionId: number; revisionCount: number; problem: string; ltvDrivers: string[];
   businessImpactHypothesis: string; metricCode: string; impactAnalysisId: number | null; actionId: number | null;
   revisions?: ProposalRevision[]; decidedAt?: string | null; decisionReason?: string | null;
 };

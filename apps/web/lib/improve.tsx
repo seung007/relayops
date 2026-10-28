@@ -3,8 +3,9 @@
 // 반복 문제 → 개선 제안 → 과제 → 결과 계보와 제안 결정. 반복 문제·승인함 화면이 함께 쓴다.
 // 제안 결정은 서버가 본인 요청 승인·근거 없음·필수 칸 누락을 거절한다. 화면은 받은 거절 이유를 그대로 보인다.
 import { FormEvent, useState } from "react";
-import { crm, type IssueSummary, timelineLabel } from "@/lib/crm-api";
-import { useSession } from "@/lib/session";
+import { crm, type DecisionContext, type IssueSummary, timelineLabel } from "@/lib/crm-api";
+import type { ProposalView } from "@/lib/contracts";
+import { roleLabel, useSession } from "@/lib/session";
 import { InlineProblem, Loading, Problem } from "@/lib/states";
 import { useAction, useLoad } from "@/lib/use-load";
 
@@ -28,6 +29,7 @@ export function issueSubject(issue: IssueSummary): string {
 /** 계보 한 줄과 그 안의 제안 결정. from=ISSUE로 읽는다. */
 export function IssueLineage({ issueId, onChanged }: { issueId: number; onChanged?: () => void }) {
   const lineage = useLoad(() => crm.lineage("ISSUE", String(issueId)), [issueId]);
+  const proposals = useLoad(() => crm.issueProposals(issueId), [issueId]);
   if (lineage.loading && !lineage.data) return <Loading lines={2} />;
   if (lineage.error && !lineage.data) return <Problem error={lineage.error} retry={lineage.reload} />;
   const data = lineage.data!;
@@ -42,8 +44,9 @@ export function IssueLineage({ issueId, onChanged }: { issueId: number; onChange
       </ol>
       {data.masked && <p className="note muted">이 직책에는 상담 번호를 가려서 보여요.</p>}
       <div className="stack" style={{ marginTop: 10 }}>
-        {data.proposals.filter((proposal) => proposal.status === "DRAFT").map((proposal) => (
-          <ProposalDecision key={proposal.proposalId} proposalId={proposal.proposalId} onChanged={async () => { await lineage.reload(); onChanged?.(); }} />
+        {(proposals.data?.items ?? []).filter((proposal) => proposal.status === "DRAFT").map((proposal) => (
+          <ProposalDecision key={proposal.proposalId} proposal={proposal}
+            onChanged={async () => { await Promise.all([lineage.reload(), proposals.reload()]); onChanged?.(); }} />
         ))}
       </div>
     </div>
@@ -51,55 +54,74 @@ export function IssueLineage({ issueId, onChanged }: { issueId: number; onChange
 }
 
 /** 작성 중 제안 하나의 승인 요청·결정. 담당자 목록 주소가 아직 없어 담당자는 결정하는 본인(팀장·기획자)만 고를 수 있다. */
-export function ProposalDecision({ proposalId, onChanged }: { proposalId: number; onChanged: () => Promise<void> }) {
+/** 판단 기준 시각 입력값(브라우저 시각 기준 datetime-local)을 ISO 시각으로. 비우면 지금. */
+export function asOfIso(local: string): string | undefined {
+  return local ? new Date(local).toISOString() : undefined;
+}
+
+/**
+ * 개선 제안 결정. 담당자는 서버가 받는 담당 역할 중 과제를 진행할 수 있는 사람에서 고른다(대표도 담당자를 정해 승인).
+ * 자기가 승인 요청한 제안·회사가 기획자 승인을 끈 경우는 서버처럼 결정 버튼을 내지 않는다. 합성 회사만 과거 판단 기준 시각을 고를 수 있다.
+ */
+export function ProposalDecision({ proposal, onChanged }: { proposal: ProposalView; onChanged: () => Promise<void> }) {
   const { me, can } = useSession();
+  const proposalId = proposal.proposalId;
+  const context = useLoad<DecisionContext>(can("IMPROVEMENT_DECISION_CONTEXT") ? () => crm.decisionContext() : null, []);
   const [reason, setReason] = useState("");
+  const [owner, setOwner] = useState("");
   const [target, setTarget] = useState("PRODUCT");
   const [metric, setMetric] = useState("ISSUE_SOURCES_PER_1000_ORDERS");
   const [days, setDays] = useState("28");
   // 측정 시작 기본값은 한국 날짜로 내일(보낼 때 +09:00 자정으로 바꿈). UTC 날짜로 계산하면 한국 0~9시에 오늘이 되어 서버가 거절한다
   const [from, setFrom] = useState(() => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Seoul" }).format(new Date(Date.now() + 86_400_000)));
+  const [asOf, setAsOf] = useState("");
   const action = useAction();
-  const selfOwner = me?.role === "MANAGER" || me?.role === "PLANNER";
   if (!can("PROPOSAL_DECIDE") && !can("PROPOSAL_REQUEST")) return null;
+  const candidates = context.data?.ownerCandidates ?? [];
+  const chosenOwner = owner || candidates.find((c) => c.userId === me?.user.id)?.userId || "";
+  const mine = proposal.approvalRequestedBy != null && proposal.approvalRequestedBy === me?.user.id;
 
   async function decide(decision: "APPROVED" | "REJECTED") {
     const ok = await action.run(() => crm.decideProposal(proposalId, decision === "REJECTED" ? { decision, reason: reason.trim() } : {
-      decision, reason: reason.trim(), ownerId: me?.user.id, primaryTarget: target, secondaryTargets: [], metricCode: metric,
+      decision, reason: reason.trim(), ownerId: chosenOwner, primaryTarget: target, secondaryTargets: [], metricCode: metric,
       periodDays: Number(days), measureFrom: new Date(`${from}T00:00:00+09:00`).toISOString(),
-    }));
+    }, asOfIso(asOf)));
     if (ok) setReason("");
     await onChanged();
   }
 
   return (
     <article className="approval-item">
-      <header><span className="pill lav">개선 제안</span><b>제안 {proposalId}</b><span className="pill">작성 중</span></header>
+      <header><span className="pill lav">개선 제안</span><b>제안 {proposalId}</b><span className="pill">작성 중</span>
+        {proposal.approvalRequested && <span className="pill butter">승인 요청됨</span>}</header>
       <div className="context-section">
-        {can("PROPOSAL_REQUEST") && (
+        {can("PROPOSAL_REQUEST") && !proposal.approvalRequested && (
           <button className="btn small" disabled={action.busy} onClick={() => void action.run(async () => { await crm.requestProposalApproval(proposalId); await onChanged(); })}>승인 요청</button>
         )}
-        {can("PROPOSAL_DECIDE") && (
-          <div className="inline-panel" style={{ marginTop: 8 }}>
+        {can("PROPOSAL_DECIDE") && mine && <p className="note">내가 승인 요청한 제안이라 다른 사람이 결정해요.</p>}
+        {can("PROPOSAL_DECIDE") && !mine && (
+          <div className="inline-panel" style={{ marginTop: 8 }} aria-label="개선 제안 결정">
             <label className="field grow">결정 사유<input value={reason} onChange={(event) => setReason(event.target.value)} /></label>
-            {selfOwner && (
-              <>
-                <label className="field">주 반영 대상<select value={target} onChange={(event) => setTarget(event.target.value)}>
-                  {Object.entries(targetLabel).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-                </select></label>
-                <label className="field">지표<select value={metric} onChange={(event) => setMetric(event.target.value)}>
-                  {Object.entries(metricLabel).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-                </select></label>
-                <label className="field">기간(일)<input type="number" min={28} max={90} value={days} onChange={(event) => setDays(event.target.value)} /></label>
-                <label className="field">측정 시작<input type="date" value={from} onChange={(event) => setFrom(event.target.value)} /></label>
-                <button className="btn small primary" disabled={action.busy || !reason.trim()} onClick={() => void decide("APPROVED")}>승인(담당: 나)</button>
-              </>
+            <label className="field">과제 담당<select value={chosenOwner} onChange={(event) => setOwner(event.target.value)}>
+              <option value="">담당자 고르기</option>
+              {candidates.map((c) => <option key={c.userId} value={c.userId}>{c.displayName} · {roleLabel[c.role] ?? "직원"}</option>)}
+            </select></label>
+            <label className="field">주 반영 대상<select value={target} onChange={(event) => setTarget(event.target.value)}>
+              {Object.entries(targetLabel).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+            </select></label>
+            <label className="field">지표<select value={metric} onChange={(event) => setMetric(event.target.value)}>
+              {Object.entries(metricLabel).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+            </select></label>
+            <label className="field">기간(일)<input type="number" min={28} max={90} value={days} onChange={(event) => setDays(event.target.value)} /></label>
+            <label className="field">측정 시작<input type="date" value={from} onChange={(event) => setFrom(event.target.value)} /></label>
+            {context.data?.syntheticData && (
+              <label className="field">판단 기준 시각(합성 자료만, 비우면 지금)<input type="datetime-local" value={asOf} onChange={(event) => setAsOf(event.target.value)} /></label>
             )}
+            <button className="btn small primary" disabled={action.busy || !reason.trim() || !chosenOwner} onClick={() => void decide("APPROVED")}>승인</button>
             <button className="btn small" disabled={action.busy || !reason.trim()} onClick={() => void decide("REJECTED")}>기각</button>
-            {!selfOwner && <p className="note" style={{ flexBasis: "100%" }}>승인하려면 과제 담당자를 정해야 해요. 담당자 고르기는 아직 연결 전이라 지금은 팀장·기획자 화면에서 승인해요.</p>}
           </div>
         )}
-        <InlineProblem error={action.error} />
+        <InlineProblem error={action.error ?? context.error} />
       </div>
     </article>
   );

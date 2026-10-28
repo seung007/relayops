@@ -41,12 +41,13 @@ public class AuthController {
     private final PasswordEncoder passwords;
     private final CsrfTokenRepository csrfTokens;
     private final List<OpenedRoute> openedRoutes;
+    private final List<CapabilityCondition> conditions;
     private final String dummyHash;
     private final ClientAddress clientAddress;
 
     public AuthController(StaffDirectory directory, StaffSessions sessions, AuthRecorder recorder,
                           PasswordEncoder passwords, CsrfTokenRepository csrfTokens, ObjectProvider<OpenedRoute> openedRoutes,
-                          ClientAddress clientAddress) {
+                          ClientAddress clientAddress, ObjectProvider<CapabilityCondition> conditions) {
         this.directory = directory;
         this.clientAddress = clientAddress;
         this.sessions = sessions;
@@ -54,6 +55,7 @@ public class AuthController {
         this.passwords = passwords;
         this.csrfTokens = csrfTokens;
         this.openedRoutes = openedRoutes.orderedStream().toList();
+        this.conditions = conditions.orderedStream().toList();
         // 없는 계정에도 같은 계산을 해서 응답 시간으로 계정 존재를 알 수 없게 한다.
         this.dummyHash = passwords.encode("relayops-f0-no-such-account");
     }
@@ -135,7 +137,7 @@ public class AuthController {
         recorder.event("LOGIN_SUCCEEDED", staff.id(), selected == null ? null : memberships.get(0).organizationId(),
                 accountKey, ipKey, null, requestId);
         return ResponseEntity.ok(new LoginResponse(user(staff), memberships.stream().map(AuthController::view).toList(),
-                selected, capabilities(selected == null ? null : selected.role())));
+                selected, capabilities(selected == null ? null : selected.role(), selected == null ? 0 : memberships.get(0).organizationId())));
     }
 
     @PostMapping("/auth/organization")
@@ -152,7 +154,7 @@ public class AuthController {
         sessions.selectOrganization(request, membership.get().organizationId());
         recorder.event("ORGANIZATION_SELECTED", userId, membership.get().organizationId(), null, null, null, RequestIdFilter.current(request));
         return ResponseEntity.ok(new MeResponse(user(current.get().staff()), view(membership.get()), membership.get().role(),
-                capabilities(membership.get().role())));
+                capabilities(membership.get().role(), membership.get().organizationId())));
     }
 
     @GetMapping("/me")
@@ -162,7 +164,7 @@ public class AuthController {
         Optional<StaffDirectory.Membership> membership = current.get().membership();
         return ResponseEntity.ok(new MeResponse(user(current.get().staff()), membership.map(AuthController::view).orElse(null),
                 membership.map(StaffDirectory.Membership::role).orElse(null),
-                capabilities(membership.map(StaffDirectory.Membership::role).orElse(null))));
+                capabilities(membership.map(StaffDirectory.Membership::role).orElse(null), membership.map(StaffDirectory.Membership::organizationId).orElse(0L))));
     }
 
     @PostMapping("/auth/logout")
@@ -191,9 +193,10 @@ public class AuthController {
         return ResponseEntity.status(status).body(ApiErrors.body(request, code, message));
     }
 
-    private List<String> capabilities(String role) {
+    private List<String> capabilities(String role, long organizationId) {
         if (role == null) return List.of();
-        return openedRoutes.stream().filter(route -> route.roles().contains(role)).map(OpenedRoute::capability).distinct().sorted().toList();
+        return openedRoutes.stream().filter(route -> route.roles().contains(role)).map(OpenedRoute::capability).distinct()
+                .filter(capability -> conditions.stream().allMatch(c -> c.allows(capability, role, organizationId))).sorted().toList();
     }
 
     private static UserView user(StaffDirectory.Staff staff) {

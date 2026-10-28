@@ -112,6 +112,7 @@ function ConversationPanel({ id, onChanged }: { id: string; onChanged: () => voi
       {(data.commerce?.cancellations ?? []).filter((c) => c.approvalStatus === "PENDING").map((c) => (
         can("TRANSACTION_APPROVAL_DECIDE") && <ApprovalForm key={c.approvalId} approvalId={c.approvalId} authority={c.requiredAuthority} onDone={reload} />
       ))}
+      {can("CONVERSATION_MESSAGE_LINK") && <MessageLinkForm conversationId={id} />}
       {can("RISK_EVIDENCE_CONFIRM") && <ReinquiryForm currentId={id} />}
     </section>
   );
@@ -207,6 +208,37 @@ function ApprovalForm({ approvalId, authority, onDone }: { approvalId: number; a
         <InlineProblem error={action.error} />
       </div>
     </div>
+  );
+}
+
+/**
+ * 흐름 메시지 → 문의 연결: 이 상담 전에 이 고객에게 보낸 흐름 메시지 중 직원이 원인으로 확인한 것을 고른다(서버가 고른 후보만, 번호 직접 입력 없음).
+ * 시간이 가깝다는 이유로 미리 고르지 않는다. 상담 하나에 연결 하나.
+ */
+function MessageLinkForm({ conversationId }: { conversationId: string }) {
+  const candidates = useLoad(() => crm.messageLinkCandidates(conversationId), [conversationId]);
+  const [picked, setPicked] = useState("");
+  const [reason, setReason] = useState("");
+  const action = useAction();
+  const data = candidates.data;
+  if (candidates.error && !data) return <InlineProblem error={candidates.error} />;
+  if (!data) return null;
+  if (data.linkedMessageAttemptId) return <p className="note">흐름 메시지 {data.linkedMessageAttemptId}번 뒤 문의로 연결돼 있어요.</p>;
+  if (!data.items.length) return <p className="note muted">이 상담 전에 이 고객에게 보낸 흐름 메시지가 없어요.</p>;
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    if (await action.run(() => crm.linkMessage(conversationId, picked, reason.trim()))) { setReason(""); await candidates.reload(); }
+  }
+  return (
+    <form className="inline-panel" onSubmit={submit} aria-label="흐름 메시지 연결">
+      <label className="field grow">이 문의의 원인이 된 흐름 메시지<select required value={picked} onChange={(e) => setPicked(e.target.value)}>
+        <option value="">메시지 고르기</option>
+        {data.items.map((m) => <option key={m.messageAttemptId} value={m.messageAttemptId}>{formatDateTime(m.attemptedAt)} · {m.step}차 · {m.templateKey}{m.status === "UNKNOWN" ? " · 접수 결과 미상" : ""}</option>)}
+      </select></label>
+      <label className="field grow">확인한 이유<input required maxLength={300} value={reason} onChange={(e) => setReason(e.target.value)} /></label>
+      <button className="btn small" disabled={action.busy || !picked || !reason.trim()}>{action.busy ? "잇는 중" : "메시지와 잇기"}</button>
+      <InlineProblem error={action.error} />
+    </form>
   );
 }
 

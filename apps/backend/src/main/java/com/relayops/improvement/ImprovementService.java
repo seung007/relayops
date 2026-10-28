@@ -207,6 +207,9 @@ public class ImprovementService {
         });
     }
 
+    /** 과제 담당자가 될 수 있는 역할(설계서 3부 1장 "개선 과제"). */
+    public static final Set<String> OWNER_ROLES = Set.of("ADMIN", "MANAGER", "CX_MANAGER", "PLANNER");
+
     public record Approval(String decision, String reason, Long ownerId, String primaryTarget, List<String> secondaryTargets,
                            String metricCode, Integer periodDays, String measureFrom, String asOf) {}
 
@@ -243,7 +246,7 @@ public class ImprovementService {
                 Instant measureFrom = OffsetDateTime.parse(a.measureFrom()).toInstant();
                 if (measureFrom.isBefore(asOf)) bad("INVALID_MEASURE_FROM", "측정 시작일은 승인 asOf 이후여야 합니다.");
                 List<String> ownerRole = db.queryForList("SELECT role FROM organization_members WHERE organization_id=? AND user_id=?", String.class, org, a.ownerId());
-                if (ownerRole.isEmpty() || !Set.of("ADMIN", "MANAGER", "CX_MANAGER", "PLANNER").contains(ownerRole.get(0))) {
+                if (ownerRole.isEmpty() || !OWNER_ROLES.contains(ownerRole.get(0))) {
                     bad("INVALID_OWNER", "담당자는 팀장·CS/CX 관리자·기획자 중에서 고릅니다.");
                 }
                 long revision = latestRevision(org, proposalId);
@@ -697,6 +700,8 @@ public class ImprovementService {
         v.put("status", p.get("status"));
         v.put("supersedesProposalId", p.get("supersedes_proposal_id"));
         v.put("approvalRequested", p.get("approval_requested_at") != null);
+        // 화면이 자기 승인 금지를 서버와 같게 보이도록 요청한 사람을 싣는다(서버는 결정 때 다시 막음)
+        v.put("approvalRequestedBy", p.get("approval_requested_by") == null ? null : p.get("approval_requested_by").toString());
         v.put("revisionId", rev.get("id"));
         v.put("revisionCount", db.queryForObject("SELECT count(*) FROM improvement_proposal_revisions WHERE proposal_id=?", Integer.class, proposalId));
         v.put("problem", rev.get("problem"));
@@ -771,7 +776,7 @@ public class ImprovementService {
     }
 
     /** 설정 행이 없는 회사(합성 회사 등)는 열 기본값(꺼짐)으로 본다. */
-    private boolean plannerCanApprove(long org) {
+    public boolean plannerCanApprove(long org) {
         return db.queryForList("SELECT planner_can_approve_improvements FROM organization_settings WHERE organization_id=?", Boolean.class, org)
                 .stream().findFirst().orElse(false);
     }

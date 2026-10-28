@@ -2,7 +2,7 @@
 // 기존 콘솔(lib/api.ts)은 머리글 방식이라 섞지 않는다. 서버가 f0 + crm 설정일 때만 동작하고, 권한 판단은 모두 Java가 한다.
 
 // status: HTTP 상태(서버에 닿지 못하면 0). kind는 화면이 서버 꺼짐·권한 없음·연결 전·아직 없음을 구분하려고 붙인다.
-import type {
+import type { ReportView,
   ActionView, CaseStatus, ConversationDetail, CustomerProfile, CustomerSearchItem, ProposalView, VocObservation, VocObservationPage,
 } from "@/lib/contracts";
 import type { ConversationSummaryView } from "@/lib/session-types";
@@ -206,8 +206,8 @@ export const crm = {
   // 측정 중인 개선 과제의 결과(전후 비교)를 기록한다. 완료는 결과가 있어야 된다
   recordActionOutcome: (actionId: number, body: { asOf: string; externalFactors: string; limitations: string }) =>
     call<{ syntheticData?: boolean }>("POST", `/crm/improvement-actions/${actionId}/outcome`, body),
-  decideIssue: (id: string, decision: "CONFIRMED" | "REJECTED" | "CLOSED", reason: string) =>
-    call<IssueSummary>("POST", `/crm/issues/${encodeURIComponent(id)}/decision`, { decision, reason, decidedAsOf: new Date().toISOString() }),
+  decideIssue: (id: string, decision: "CONFIRMED" | "REJECTED" | "CLOSED", reason: string, decidedAsOf?: string) =>
+    call<IssueSummary>("POST", `/crm/issues/${encodeURIComponent(id)}/decision`, { decision, reason, decidedAsOf: decidedAsOf ?? new Date().toISOString() }),
   startCorrection: (fromDate: string, reason: string, confirmLongRange: boolean) =>
     call<CorrectionBatch>("POST", "/crm/state-corrections", { fromDate, reason, confirmLongRange }),
   resumeCorrection: (id: string) => call<CorrectionBatch>("POST", `/crm/state-corrections/${encodeURIComponent(id)}/resume`),
@@ -263,8 +263,17 @@ export const crm = {
   propose: (issueId: number, body: { problem: string; scope: string; rootCauseHypothesis: string; proposedAction: string; ltvDrivers: string[];
     businessImpactHypothesis: string; metricCode: string }) => call<unknown>("POST", `/crm/issues/${issueId}/proposals`, body),
   requestProposalApproval: (proposalId: number) => call<unknown>("POST", `/crm/proposals/${proposalId}/approval-requests`),
-  decideProposal: (proposalId: number, body: ProposalDecision) =>
-    call<unknown>("POST", `/crm/proposals/${proposalId}/decision`, { ...body, asOf: new Date().toISOString() }),
+  // asOf는 판단 기준 시각. 비우면 지금. 합성 회사 화면만 과거 시각을 고를 수 있다(서버는 미래 시각을 거절)
+  decideProposal: (proposalId: number, body: ProposalDecision, asOf?: string) =>
+    call<unknown>("POST", `/crm/proposals/${proposalId}/decision`, { ...body, asOf: asOf ?? new Date().toISOString() }),
+  // 반복 문제 탐지(기존 탐지 규칙). preview면 저장하지 않음
+  detectIssues: (asOf: string, preview: boolean) => call<IssueDetection>("POST", "/crm/issue-detections", { asOf, preview }),
+  proposalReport: (proposalId: number) => call<ReportView>("GET", `/crm/proposals/${proposalId}/report`),
+  decisionContext: () => call<DecisionContext>("GET", "/crm/improvement-decision-context"),
+  // 이 상담에 이을 수 있는 실제 흐름 메시지(서버가 같은 회사·고객·보낸 시각을 확인해 고른 것)
+  messageLinkCandidates: (conversationId: string) => call<MessageLinkCandidates>("GET", `/conversations/${encodeURIComponent(conversationId)}/message-link-candidates`),
+  linkMessage: (conversationId: string, messageAttemptId: string, reason: string) =>
+    call<unknown>("POST", `/conversations/${encodeURIComponent(conversationId)}/message-link`, { messageAttemptId, reason }),
   // 고정 업무 보기 한 쪽(기본 50건·최대 100건). 담당자는 자기 담당만, 나머지는 회사 전체(설계서 부록 B-3)
   workView: (view: WorkViewName, size = 50, cursor?: string | null) =>
     call<WorkViewPage>("GET", `/crm/work-views/${view}?size=${size}${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`),
@@ -302,6 +311,12 @@ export type Handoff = { id: string; from?: string; to?: string; by?: string; rea
 export const cautionReasonLabel: Record<string, string> = {
   ABUSIVE_LANGUAGE: "폭언·욕설", THREAT: "위협", REPEATED_UNREASONABLE_DEMAND: "반복된 무리한 요구", RETURN_ABUSE: "반품 악용", OTHER_CONDUCT: "기타 응대 곤란 행동",
 };
+
+export type IssueDetection = { asOf: string; preview: boolean; previewReason?: string; runId?: string | number | null; items?: Array<Record<string, unknown>> } & Record<string, unknown>;
+export type DecisionContext = { ownerCandidates: Array<{ userId: string; displayName: string; role: string }>; plannerCanApprove: boolean; syntheticData: boolean;
+  outcomeMaturationDays: number };
+export type MessageLinkCandidates = { conversationId: string; linkedMessageAttemptId?: string | null;
+  items: Array<{ messageAttemptId: string; enrollmentId: string; step: number; templateKey: string; status: string; attemptedAt: string }> };
 
 export type ConversationPageQuery = { queue?: string; type?: string; size?: number; cursor?: string };
 export type ConversationList = { role: string; members: Array<Record<string, unknown>>; conversations: ConversationSummaryView[];

@@ -133,6 +133,8 @@ class ImprovementLineageApiTest {
         assertThat(proposal.status()).as(proposal.body()).isEqualTo(201);
         String proposalId = proposal.json().get("proposalId") != null ? proposal.json().get("proposalId").asText() : proposal.json().get("id").asText();
         assertThat(planner.post(API + "/proposals/" + proposalId + "/approval-requests", Map.of()).status()).isEqualTo(200);
+        JsonNode listed = planner.http().get(API + "/issues/" + issue + "/proposals").json().get("items").get(0);
+        assertThat(listed.get("approvalRequestedBy").asText()).as("화면이 자기 승인 금지를 서버와 같게 보이도록").isEqualTo(Long.toString(userId(db, PLANNER)));
 
         Instant asOf = Instant.now().minus(Duration.ofDays(130));
         Map<String, Object> approve = Map.of("decision", "APPROVED", "reason", "합성 시험 승인", "ownerId", userId(db, PLANNER), "primaryTarget", "SERVICE_PROCESS",
@@ -159,6 +161,12 @@ class ImprovementLineageApiTest {
         assertThat(outcome.json().get("syntheticData").asBoolean()).as("합성 회사 결과는 합성 표시").isTrue();
         assertThat(planner.post(API + "/improvement-actions/" + action + "/status", Map.of("status", "COMPLETED")).status()).isEqualTo(200);
 
+        JsonNode report = as(OWNER).http().get(API + "/proposals/" + proposalId + "/report").json();
+        assertThat(report.get("proposalId").asText()).isEqualTo(proposalId);
+        assertThat(report.get("syntheticData").asBoolean()).as("합성 회사 보고서는 합성 표시").isTrue();
+        assertThat(report.get("decision").get("owner").asText()).isNotBlank();
+        assertThat(as(MARKETER).http().get(API + "/proposals/" + proposalId + "/report").status()).isEqualTo(403);
+        assertThat(as(AGENT).http().get(API + "/proposals/" + proposalId + "/report").status()).isEqualTo(403);
         JsonNode lineage = as(OWNER).http().get(API + "/lineage?from=CONVERSATION&id=" + ids[1]).json();
         System.out.println("[P3-LINEAGE] " + lineage);
         assertThat(lineage.get("inquiries").get(0).get("conversationId").asLong()).isEqualTo(ids[1]);
