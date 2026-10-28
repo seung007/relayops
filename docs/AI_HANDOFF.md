@@ -55,6 +55,7 @@
 2026-10-26 이전 구현·시험 일지는 옛 인수인계와 함께 `docs/archive/옛기준/AI_HANDOFF_2026-10-26까지.md`로 옮겼다(판단 근거 아님). 새 구현 기록은 이 절에 날짜별로 남긴다.
 
 - 2026-10-28 통합 완료 명령 S1(`feature/first-scope-closure`, base `feature/synthetic-demo-release`): V56 흐름 기준 조정·V57 정책 업무·V58 모델 회사 단위 제안 범위, 이동표·내가 낸 요청 주소, 성과·흐름·승인함·설정 화면 카드, 고객 앱 `/` 비회원 문의. 새 시험 13건·Python 115 통과. 설계서 3부 5·6장 표와 부록 B-8 "첫 범위 빠진 연결".
+- 2026-10-28 통합 완료 명령 S3 일부(`perf/list-and-restore`, base S2): V59 큐별 수 빠른 길, 10만 자료 DB 시간 400ms → 120ms대. HTTP 부하 다시 재기·장애·전체 복원·프로세스 강제 종료 시험은 디스크 확보 뒤.
 - 2026-10-28 통합 완료 명령 S2(`feature/run-fencing`, base `feature/first-scope-closure`, 새 `RunFencingTest` 6 통과): `DailyCustomerRuns` 시작 울타리·고객마다 소유 확인·끝 정리 보호·`resume`/`unfinishedBefore`, `GET /api/console/crm/job-runs`·`POST .../{id}/resume`, 예약 실행이 지난 미완료 실행을 먼저 이어 감, 정정 날짜 안 실행권 연장(200명마다)·실패 기록 소유 확인, `F0SyntheticSeed` 비밀번호 동기화, `deploy/rotate-secret.sh`·시험, 개선 주소 지난 판단 시각은 합성 회사만(422).
 
 ### 2026-10-26 직원 로그인 F0 (`f0-auth`)
