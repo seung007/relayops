@@ -16,7 +16,7 @@
 - 배포 스크립트: 마이그레이션 Job 게이트 → 적용 → rollout·입구 확인 → 스키마가 같을 때만 자동 복귀. 보존 중지·재시작, 확인 문구가 있는 제거.
 - 검증 중 고친 결함: 입구가 Service 주소 keep-alive로 한 Pod에만 보냄 → headless 분산. Kubernetes에서 Spring의 자동 forward-headers(native)로 Secure 쿠키가 빠짐 → `server.forward-headers-strategy: none`(회귀시험 추가, 수정 전 실패 확인). 배포 스크립트 이미지 확인 판정 흔들림·복귀 표시 오류.
 - CI: 필수 7번째 작업 "Kubernetes(kind) 통합 점검"(임시 kind에서 같은 스크립트), 릴리스 문턱 목록 갱신.
-- 실측(이 작업 환경 kind, 사용자 PC·실제 Vercel 아님)은 배포 문서 18-5.
+- 실측(이 작업 환경 kind, 사용자 PC·실제 Vercel 아님)은 배포 문서 18-5: K01·K02·K03·K04·K05·K08 통과, K06은 포화 전 구간만 측정, K07은 확장 동작 통과·확장 중 처리량 정체 미해결(원인 미확인).
 
 ### 공개 경로 보강·사용자 PC 실행·시연 DB 인수 (2026-10-29, 브랜치 `deploy/pc-tunnel`, base `deploy/vercel-crm`)
 
