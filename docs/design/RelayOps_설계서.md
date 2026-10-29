@@ -1678,8 +1678,8 @@ flowchart LR
 |---|---|---|---|---|---|
 | 클러스터 | kind v0.27.0, Kubernetes v1.32.2(노드 이미지 digest 고정), 컨트롤 플레인 1 + 워커 2(zone a·b) | — | API 서버 127.0.0.1만 | — | — |
 | Pod 연결·정책 강제 | kindnet(연결) + kube-router v2.5.0 방화벽 기능(NetworkPolicy, iptables·ipset) | 노드마다 1 | — | 허용·차단을 실제 호출로 확인 | — |
-| 제한 API 입구(Caddy) | 클러스터 안 `gateway` | 2(노드 분산) | NodePort 30890 → PC 127.0.0.1:18892 | 입구 비밀값이 맞는 `/api/console/*`·`/api/customer/*`만, headless Service로 준비된 API Pod에 요청마다 분산 | 없음 |
-| Java API | 클러스터 안 `api`, 역할 `api` | 2(HPA 2~3), 노드마다 최대 차이 1 | `api` 8080, 관리 9464 | DB·Python·Zipkin | 없음(세션은 Spring Session JDBC) |
+| 제한 API 입구(Caddy) | 클러스터 안 `gateway` | 2(노드 분산, 같은 판 Pod끼리 셈) | NodePort 30890 → PC 127.0.0.1:18892 | 입구 비밀값이 맞는 `/api/console/*`·`/api/customer/*`만, headless Service로 준비된 API Pod에 요청마다 분산 | 없음 |
+| Java API | 클러스터 안 `api`, 역할 `api` | 2(HPA 2~3), 노드마다 최대 차이 1(같은 판 Pod끼리 셈, 순차 교체 뒤에도 노드마다 나뉨) | `api` 8080, 관리 9464 | DB·Python·Zipkin | 없음(세션은 Spring Session JDBC) |
 | Java 작업자 | 클러스터 안 `worker`, 같은 이미지, 역할 `worker` | 1(경합 시험 때만 2) | 관리 9464만 | DB(실행권 선점)·Python | 없음 |
 | 마이그레이션 | 배포마다 Job 1회(같은 이미지, Flyway만) | — | — | DB | — |
 | Python | 클러스터 안 `ai`, zone b 고정 | 1 | `ai` 8000, 지표 9465 | Java에서만 받음, DB로 나가는 연결 차단 | 정책 색인 PVC(local-path, zone b 노드에 묶임) |

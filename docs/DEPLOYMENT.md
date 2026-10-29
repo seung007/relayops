@@ -542,6 +542,7 @@ EDGE=$(grep ^RELAYOPS_EDGE_SECRET= deploy/k8s/.env | cut -d= -f2) F0_PASSWORD=$(
 - 시연 DB를 복원했으면 시스템 운영 관리자로 정책 색인을 한 번 다시 만든다(17장과 같음).
 - 검증 환경처럼 CAP_SYS_RESOURCE가 없는 Docker에서만 `RELAYOPS_KIND_NO_NEGATIVE_OOM=1 bash deploy/k8s/scripts/cluster-up.sh`(시스템 Pod의 음수 OOM 점수를 0으로 바꾸는 runc 감싸개). Docker Desktop에서는 쓰지 않는다.
 - `registry.k8s.io`가 막힌 곳은 metrics-server 이미지를 같은 이름으로 미리 받아 둔다(검증 환경은 Rancher 미러를 같은 이름으로 태그).
+- `cluster-up.sh` 끝에 "metrics API 준비 안 됨"이 나오면 HPA가 CPU를 읽지 못한다. 검증 환경에서는 처음 만든 클러스터에서 API 서버의 집계 확인이 403으로 계속 실패했고(metrics-server에는 요청이 닿지 않음), 컨트롤 플레인의 API 서버 컨테이너를 한 번 재시작해 해소했다(`docker exec relayops-control-plane sh -c 'crictl stop $(crictl ps -q --name kube-apiserver)'`, kubelet이 다시 띄움). 원인은 확인하지 못함 [미확인].
 
 ### 18-3. 일상 명령
 
