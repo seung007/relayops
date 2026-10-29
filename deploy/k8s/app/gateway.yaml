@@ -12,7 +12,7 @@ spec:
       labels: {app: gateway}
     spec:
       topologySpreadConstraints:
-        - {maxSkew: 1, topologyKey: kubernetes.io/hostname, whenUnsatisfiable: ScheduleAnyway, nodeTaintsPolicy: Honor, labelSelector: {matchLabels: {app: gateway}}}
+        - {maxSkew: 1, topologyKey: kubernetes.io/hostname, whenUnsatisfiable: ScheduleAnyway, nodeTaintsPolicy: Honor, labelSelector: {matchLabels: {app: gateway}}, matchLabelKeys: [pod-template-hash]}
       affinity:
         nodeAffinity:
           requiredDuringSchedulingIgnoredDuringExecution:

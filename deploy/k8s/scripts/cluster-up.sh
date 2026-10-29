@@ -39,5 +39,12 @@ k apply -f "$K8S_DIR/cluster/network-policy-controller.yaml" >/dev/null
 k apply -f "$K8S_DIR/cluster/metrics-server.yaml" >/dev/null
 k -n kube-system rollout status ds/kube-router-firewall --timeout=180s >/dev/null
 k -n kube-system rollout status deploy/metrics-server --timeout=180s >/dev/null
+# metrics-server Pod가 떠도 API 서버의 집계 확인이 실패하면 HPA가 CPU를 읽지 못한다(검증 환경에서 처음 만든 클러스터에서 403이 계속됨, API 서버 재시작 뒤 해소)
+for _ in $(seq 1 40); do
+  [ "$(k get apiservice v1beta1.metrics.k8s.io -o jsonpath='{.status.conditions[?(@.type=="Available")].status}')" = True ] && break; sleep 3
+done
+[ "$(k get apiservice v1beta1.metrics.k8s.io -o jsonpath='{.status.conditions[?(@.type=="Available")].status}')" = True ] \
+  && log "metrics API 준비됨(HPA가 CPU를 읽음)" \
+  || log "주의: metrics API 준비 안 됨 → HPA 자동 확장이 동작하지 않음. 확인: kubectl get apiservice v1beta1.metrics.k8s.io (배포 문서 18-2)"
 k get nodes -o wide
 log "클러스터 준비 끝. 정책 차단 확인: bash deploy/k8s/scripts/verify-network-policy.sh"

@@ -15,7 +15,8 @@ spec:
       terminationGracePeriodSeconds: 40
       topologySpreadConstraints:
         # 비우는 중(cordon)이거나 오염(taint)된 노드는 분산 계산에서 뺀다(빼지 않으면 노드 하나를 비울 때 대체 Pod가 Pending, K04)
-        - {maxSkew: 1, topologyKey: kubernetes.io/hostname, whenUnsatisfiable: DoNotSchedule, nodeTaintsPolicy: Honor, labelSelector: {matchLabels: {app: api}}}
+        # 같은 판(pod-template-hash)끼리만 센다: 순차 교체 중 옛 Pod까지 세면 새 Pod가 한 노드에 몰린다(K04 ②에서 API 2개·입구 2개가 한 노드)
+        - {maxSkew: 1, topologyKey: kubernetes.io/hostname, whenUnsatisfiable: DoNotSchedule, nodeTaintsPolicy: Honor, labelSelector: {matchLabels: {app: api}}, matchLabelKeys: [pod-template-hash]}
       affinity:
         nodeAffinity:
           requiredDuringSchedulingIgnoredDuringExecution:

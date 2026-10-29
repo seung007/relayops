@@ -31,6 +31,8 @@ echo "OK  manifest에 비밀값 없음"
 grep -q "type: NodePort" <<<"$out" && [ "$(grep -c 'type: NodePort' <<<"$out")" = 1 ] || fail "NodePort는 입구 하나만"
 grep -q 'listenAddress: "127.0.0.1"' "$K8S/kind/cluster.yaml" && grep -q 'apiServerAddress: "127.0.0.1"' "$K8S/kind/cluster.yaml" || fail "kind 포트가 127.0.0.1이 아님"
 echo "OK  바깥 포트는 127.0.0.1의 입구 하나, API 서버도 127.0.0.1"
+for f in api gateway; do grep -q "matchLabelKeys: \[pod-template-hash\]" "$K8S/app/$f.yaml" || fail "$f 노드 분산이 같은 판끼리 세지 않음(순차 교체 뒤 한 노드에 몰림)"; done
+echo "OK  api·gateway 노드 분산은 같은 판 Pod끼리"
 grep -q "SPRING_DATASOURCE_HIKARI_CONNECTIONINITSQL.*idle_in_transaction_session_timeout = '120s'" "$K8S/app/worker.yaml" || fail "작업자 DB 세션의 멈춘 트랜잭션 제한(120s) 없음"
 grep -q "idle_in_transaction" "$K8S/app/api.yaml" && fail "API에는 멈춘 트랜잭션 제한을 두지 않음(작업자 전용)"
 echo "OK  작업자 DB 세션만 멈춘 트랜잭션 120s 제한"
