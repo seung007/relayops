@@ -253,3 +253,11 @@
 - 2026-10-29T01:31:28.205Z · changed · `/tmp/claude-0/-home-user-relayops/9a00dfb9-f0c2-5771-8a95-42184dc2186b/scratchpad/handoff-1029/코워크_관측묶음_PC_인계.md`
 - 2026-10-29T05:12:42.125Z · changed · `/tmp/claude-0/-home-user-relayops/9a00dfb9-f0c2-5771-8a95-42184dc2186b/scratchpad/handoff-1029/bundle-final/00_현재상태.md`
 - 2026-10-29T05:12:59.058Z · changed · `/tmp/claude-0/-home-user-relayops/9a00dfb9-f0c2-5771-8a95-42184dc2186b/scratchpad/handoff-1029/bundle-final/README.md`
+- 2026-11-02T02:00:58.358Z · changed · `/tmp/claude-0/-home-user-relayops/9a00dfb9-f0c2-5771-8a95-42184dc2186b/scratchpad/capture-1102/load.mjs`
+- 2026-11-02T02:01:25.929Z · changed · `/tmp/claude-0/-home-user-relayops/9a00dfb9-f0c2-5771-8a95-42184dc2186b/scratchpad/capture-1102/load.mjs`
+- 2026-11-02T02:01:58.206Z · changed · `/tmp/claude-0/-home-user-relayops/9a00dfb9-f0c2-5771-8a95-42184dc2186b/scratchpad/capture-1102/scenario.sh`
+- 2026-11-02T02:03:28.503Z · changed · `/tmp/claude-0/-home-user-relayops/9a00dfb9-f0c2-5771-8a95-42184dc2186b/scratchpad/capture-1102/capture.mjs`
+- 2026-11-02T02:05:25.695Z · changed · `/tmp/claude-0/-home-user-relayops/9a00dfb9-f0c2-5771-8a95-42184dc2186b/scratchpad/capture-1102/scenario.sh`
+- 2026-11-02T02:05:29.021Z · changed · `/tmp/claude-0/-home-user-relayops/9a00dfb9-f0c2-5771-8a95-42184dc2186b/scratchpad/capture-1102/scenario.sh`
+- 2026-11-02T02:15:02.799Z · changed · `/tmp/claude-0/-home-user-relayops/9a00dfb9-f0c2-5771-8a95-42184dc2186b/scratchpad/capture-1102/capture.mjs`
+- 2026-11-02T02:24:11.015Z · changed · `/tmp/claude-0/-home-user-relayops/9a00dfb9-f0c2-5771-8a95-42184dc2186b/scratchpad/capture-1102/CONDITIONS.md`
