@@ -261,3 +261,7 @@
 - 2026-11-02T02:05:29.021Z · changed · `/tmp/claude-0/-home-user-relayops/9a00dfb9-f0c2-5771-8a95-42184dc2186b/scratchpad/capture-1102/scenario.sh`
 - 2026-11-02T02:15:02.799Z · changed · `/tmp/claude-0/-home-user-relayops/9a00dfb9-f0c2-5771-8a95-42184dc2186b/scratchpad/capture-1102/capture.mjs`
 - 2026-11-02T02:24:11.015Z · changed · `/tmp/claude-0/-home-user-relayops/9a00dfb9-f0c2-5771-8a95-42184dc2186b/scratchpad/capture-1102/CONDITIONS.md`
+- 2026-11-02T02:43:29.273Z · changed · `/tmp/claude-0/-home-user-relayops/9a00dfb9-f0c2-5771-8a95-42184dc2186b/scratchpad/capture-1102/lib2.sh`
+- 2026-11-02T02:46:03.948Z · changed · `/tmp/claude-0/-home-user-relayops/9a00dfb9-f0c2-5771-8a95-42184dc2186b/scratchpad/capture-1102/days.sh`
+- 2026-11-02T02:54:05.597Z · changed · `/tmp/claude-0/-home-user-relayops/9a00dfb9-f0c2-5771-8a95-42184dc2186b/scratchpad/capture-1102/crm-metrics-table.sh`
+- 2026-11-02T03:07:40.268Z · changed · `/tmp/claude-0/-home-user-relayops/9a00dfb9-f0c2-5771-8a95-42184dc2186b/scratchpad/capture-1102/CONDITIONS2.md`
