@@ -6,20 +6,20 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-export const DEFINITION = 'RelayOps는 이커머스 팀이 고객과의 관계를 고객 단위로 관리하게 하는 B2B SaaS CRM이다.';
-export const CENTER = '중심은 고객과의 관계다. 고객 서비스(문의 처리)는 그 첫 접점이며 상담·주문·후기·취소와 반품 사유를 고객에게 이어 관계의 변화와 반복 문제를 찾고 고객 경험과 사업 개선으로 연결한다.';
-export const ESSENCE = '회사가 고객 한 명의 기록으로 관계의 변화를 알아채 맞게 움직이고, 그 결과로 다음 기준을 고치게 한다';
-export const PROBLEM = '적은 인원으로 운영하는 이커머스 팀은 주문·메시지·후기·반품·상담 기록이 도구마다 흩어져 있어, 고객 한 명과의 관계가 지금 어떤지 알기 어렵다. 그래서 다시 살 때를 놓치고, 불만이 남은 고객에게도 같은 말을 보낸다. 한 일의 결과도 다음 판단으로 돌아오지 않는다';
+export const DEFINITION = 'RelayOps는 AI 기반 이커머스 고객 문의 분류·응대 자동화 백엔드다.';
+export const CENTER = 'AI에게는 100건 중 95건 이상 맞힐 수 있는 문의만 맡기고, 그 아래는 넘긴 사유와 요약을 붙여 상담사에게 보낸다. AI는 유형, 근거, 요약까지만 내고 자동 답변과 환불은 업무 서버 규칙이 정한다.';
+export const ESSENCE = '상담사가 받는 문의를 줄이되, AI가 틀릴 수 있는 문의는 사유와 요약을 붙여 상담사에게 넘긴다';
+export const PROBLEM = '적은 인원으로 운영하는 이커머스 CS 팀은 문의가 몰리면 모든 문의를 사람이 읽고 분류해야 한다. AI에 다 맡기면 틀린 답이 고객에게 나가고, 넘겨받은 상담사는 같은 내용을 다시 묻게 된다';
 
 export const JUDGE_RULES = [
-  '설계·구현·설명·문서 작업 전에 결과가 이 정의에 맞는지 먼저 판단한다. 중심은 고객과의 관계(CRM)이고 고객 서비스는 그 첫 접점이다. 상담 처리 도구나 자동 응답 도구로 설명하거나 설계하지 않는다.',
+  '설계·구현·설명·문서 작업 전에 결과가 이 정의에 맞는지 먼저 판단한다. AI는 맞힐 수 있는 문의만 맡고, 결정은 업무 서버 규칙과 상담사가 한다.',
   '사용자의 요청이나 의견이 정의와 어긋나면 진행하기 전에 정의 원문을 인용해 어디가 어긋나는지 알리고, 요청을 조정할지 정의 변경을 결정할지 묻는다.',
   '정의는 사용자가 변경을 명시적으로 결정했을 때만 바꾼다. 결정을 ADR로 남기고 docs/DOMAIN.md 1절·AGENTS.md·CLAUDE.md·scripts/product-definition.mjs를 함께 고친다. 하나라도 다르면 docs:check가 실패한다.'
 ];
 
 const LOCKS = [
   { file: 'docs/DOMAIN.md', text: `> **${DEFINITION}**`, name: '제품 정의(DOMAIN 1절)' },
-  { file: 'docs/DOMAIN.md', text: `**중심과 접점** — ${CENTER}`, name: '중심과 접점(DOMAIN 1절)' },
+  { file: 'docs/DOMAIN.md', text: `**중심과 경계** — ${CENTER}`, name: '중심과 경계(DOMAIN 1절)' },
   { file: 'AGENTS.md', text: `> **${DEFINITION}**`, name: '제품 정의 인용(AGENTS.md)' },
   { file: 'CLAUDE.md', text: `> **${DEFINITION}**`, name: '제품 정의 인용(CLAUDE.md)' },
   { file: 'docs/PRODUCT_PLAN.md', text: `| 본질 | ${ESSENCE} |`, name: '본질(PRODUCT_PLAN 1절)' },
@@ -46,7 +46,7 @@ export function definitionBlock(root) {
   const lines = [
     '[고정 정의 — 모든 판단의 기준 (ADR-058)]',
     `제품 정의: ${DEFINITION}`,
-    `중심과 접점: ${CENTER}`,
+    `중심과 경계: ${CENTER}`,
     `본질: ${ESSENCE}`,
     `문제: ${PROBLEM}`,
     '판단 규칙:',
