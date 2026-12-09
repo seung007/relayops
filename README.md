@@ -29,6 +29,8 @@ AI는 유형, 근거, 요약까지만 냅니다. 자동 답변과 환불은 업�
 
 AI 서버를 1개에서 3개로 늘려도 처리량은 분당 1,170에서 1,188로 거의 그대로였습니다. 워커가 AI 응답을 기다리느라 CPU를 쓰지 않아서, CPU 기준 확장으로는 늘지 않았던 겁니다. 워커를 3개로 늘려 풀었습니다.
 
+시험 도구: `tools/observability/k6-cs-burst.js`, `cs-burst-report.sql`
+
 출발값 8.3%를 낸 비교 5가지와 "95% 이상 맞히는 문턱" 규칙은 `apps/ai/app/cstype/train.py`에 있습니다.
 
 ## 구조
@@ -46,7 +48,7 @@ AI 서버를 1개에서 3개로 늘려도 처리량은 분당 1,170에서 1,188�
 
 PostgreSQL과 세 프로세스를 이 순서로 띄웁니다.
 
-​```powershell
+```powershell
 # 1. PostgreSQL
 cd apps/backend
 docker compose up -d postgres
@@ -65,13 +67,13 @@ $env:RELAYOPS_AI_ENABLED='true'
 cd apps/web
 npm install
 npm run dev
-​```
+```
 
 화면은 `http://127.0.0.1:3000`에서 열립니다. 기본 AI는 로컬 규칙이라 키 없이 돌아갑니다. Gemini 연동도 만들어 두었지만 운영 경로에서는 쓰지 않습니다. 써 보려면 Python 프로세스에 `AI_PROVIDER=gemini`와 `GEMINI_API_KEY`를 넣으면 됩니다.
 
 검증:
 
-​```powershell
+```powershell
 cd apps/backend
 .\gradlew.bat test
 
@@ -80,15 +82,15 @@ uv run pytest -q
 
 cd ../web
 npm run build
-​```
+```
 
 ## 6분 몰림 시험 다시 돌리기
 
 평소 1분, 평소의 10배로 3분, 회복 2분 순서로 문의를 넣습니다. 접수 실패율이 0.1%를 넘으면 실패로 봅니다.
 
-​```powershell
+```powershell
 k6 run -e BASE=http://127.0.0.1:18892 -e EDGE=<입구 비밀값> -e ORG=<회사 id> -e RATE=5 tools/observability/k6-cs-burst.js
-​```
+```
 
 끝난 뒤 `tools/observability/cs-burst-report.sql`로 처리되지 않고 남은 할 일 수를 셉니다.
 
