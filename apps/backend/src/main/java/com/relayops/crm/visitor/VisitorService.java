@@ -1,5 +1,6 @@
 package com.relayops.crm.visitor;
 
+import com.relayops.ax.queue.CsAiJobs;
 import com.relayops.crm.state.CrmProfile;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Profile;
@@ -47,12 +48,22 @@ public class VisitorService {
     private final TransactionTemplate transaction;
     private final byte[] secret;
     private final boolean fakeCodeVisible;
+    private final CsAiJobs aiJobs;
+    private final boolean aiQueue;
 
+    /**
+     * aiQueue(relayops.cs.ai-queue.enabled)를 켜면 방문자 문의도 CS 흐름(문의 → AI 상담 → 이관)을 탄다(2026-11-05 결정 기록 "6분 시험", 안 A).
+     * 예전에는 확인 안 된 방문자라 상담을 사람 전용(HUMAN_ONLY)으로만 만들었다. 지금은 AI가 먼저 보고, 주문 확인 전이라 주문 정보가 없으면
+     * 기존 이관 조건이 상담사에게 넘긴다. 방문자 고객 행의 CRM 자동화 제외(automation_excluded)는 그대로 둔다.
+     */
     public VisitorService(JdbcTemplate db, TransactionTemplate transaction,
                           @Value("${relayops.visitor.code-secret:}") String secret,
-                          @Value("${relayops.visitor.fake-code-visible:false}") boolean fakeCodeVisible) {
+                          @Value("${relayops.visitor.fake-code-visible:false}") boolean fakeCodeVisible,
+                          CsAiJobs aiJobs, @Value("${relayops.cs.ai-queue.enabled:false}") boolean aiQueue) {
         this.db = db;
         this.transaction = transaction;
+        this.aiJobs = aiJobs;
+        this.aiQueue = aiQueue;
         byte[] random = new byte[32];
         RANDOM.nextBytes(random);
         this.secret = secret == null || secret.isBlank() ? random : secret.getBytes(StandardCharsets.UTF_8);
@@ -122,10 +133,11 @@ public class VisitorService {
                 session = new Session(id, organizationId, customer);
             }
             long conversation = db.queryForObject("""
-                    INSERT INTO conversations(organization_id, customer_id, subject, automation_mode) VALUES (?, ?, ?, 'HUMAN_ONLY') RETURNING id""",
-                    Long.class, session.organizationId(), session.customerId(), subject);
+                    INSERT INTO conversations(organization_id, customer_id, subject, automation_mode) VALUES (?, ?, ?, ?) RETURNING id""",
+                    Long.class, session.organizationId(), session.customerId(), subject, aiQueue ? "AI_ALLOWED" : "HUMAN_ONLY");
             db.update("INSERT INTO messages(organization_id, conversation_id, sender_type, generated_by, body) VALUES (?, ?, 'CUSTOMER', 'HUMAN', ?)",
                     session.organizationId(), conversation, body);
+            if (aiQueue) aiJobs.enqueue(session.organizationId(), conversation);
             return new Started(conversation, issued, expires, null);
         });
     }
@@ -163,9 +175,13 @@ public class VisitorService {
 
     public boolean reply(Session session, long conversationId, String body) {
         if (!owns(session, conversationId)) return false;
-        db.update("INSERT INTO messages(organization_id, conversation_id, sender_type, generated_by, body) VALUES (?, ?, 'CUSTOMER', 'HUMAN', ?)",
-                session.organizationId(), conversationId, body);
-        db.update("UPDATE conversations SET updated_at = now() WHERE organization_id = ? AND id = ?", session.organizationId(), conversationId);
+        // 메시지와 분석할 일을 한 트랜잭션에: 메시지만 남고 분석이 빠지는 일이 없게
+        transaction.executeWithoutResult(status -> {
+            db.update("INSERT INTO messages(organization_id, conversation_id, sender_type, generated_by, body) VALUES (?, ?, 'CUSTOMER', 'HUMAN', ?)",
+                    session.organizationId(), conversationId, body);
+            db.update("UPDATE conversations SET updated_at = now() WHERE organization_id = ? AND id = ?", session.organizationId(), conversationId);
+            if (aiQueue) aiJobs.enqueue(session.organizationId(), conversationId);
+        });
         return true;
     }
 

@@ -1,5 +1,5 @@
 # Java API: 같은 이미지, 역할 api. 요청만 받고 긴 작업은 실행권을 작업자에게 넘긴다(예약·스캔·기동 보정·시드 없음). 세션은 Spring Session JDBC(공유 DB),
-# sticky 없음. 두 워커 노드에 고르게(최대 차이 1) 놓아 HPA 3개·배포 여유 1개가 들어갈 자리를 남긴다.
+# sticky 없음. 두 워커 노드에 고르게(최대 차이 1) 놓는다. 2개 고정(자동 확장 없음).
 apiVersion: apps/v1
 kind: Deployment
 metadata: {name: api, labels: {app: api}}
@@ -65,16 +65,5 @@ metadata: {name: api}
 spec:
   minAvailable: 1
   selector: {matchLabels: {app: api}}
----
-# API만 자동 확장한다(작업자는 따로 통제). 노드 수·PC 자원은 늘지 않는다. 목표 CPU 70%(요청 250m 기준)는 K06 기준선을 보고 정한 값으로 갱신한다.
-apiVersion: autoscaling/v2
-kind: HorizontalPodAutoscaler
-metadata: {name: api}
-spec:
-  scaleTargetRef: {apiVersion: apps/v1, kind: Deployment, name: api}
-  minReplicas: 2
-  maxReplicas: 3
-  metrics: [{type: Resource, resource: {name: cpu, target: {type: Utilization, averageUtilization: 70}}}]
-  behavior:
-    scaleDown: {stabilizationWindowSeconds: 120, policies: [{type: Pods, value: 1, periodSeconds: 60}]}
-    scaleUp: {stabilizationWindowSeconds: 0, policies: [{type: Pods, value: 1, periodSeconds: 30}]}
+# 업무 서버는 2개로 고정한다(2026-11-05 결정 기록). 오래 걸리는 AI 분석은 대기열 워커(ai-worker)가 맡고, 늘리는 것도 그쪽이다.
+# 예전 API 자동 확장에서는 늘어나는 동안 처리량이 정체됐고 원인을 찾지 못했다(배포 문서 18-5 K07).

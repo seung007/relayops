@@ -7,6 +7,9 @@ data:
   RELAYOPS_DB_URL: jdbc:postgresql://postgres:5432/relayops
   RELAYOPS_DB_USERNAME: relayops
   RELAYOPS_AI_BASE_URL: http://ai:8000
+  # CS 문의 → AI 분석 대기열(V60)을 켠다. 접수는 할 일만 남기고 바로 응답하고 ai-worker가 처리한다(6분 시험, 2026-11-05)
+  RELAYOPS_CS_AI_QUEUE_ENABLED: "true"
+  RELAYOPS_AI_ENABLED: "true"
   RELAYOPS_CRM_SYNTHETIC_ACKNOWLEDGED: "true"
   RELAYOPS_CRM_SYNTHETIC_INTERNAL_AI_HOSTS: ai
   RELAYOPS_VISITOR_FAKE_CODE_VISIBLE: "true"

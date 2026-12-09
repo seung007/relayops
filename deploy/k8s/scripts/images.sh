@@ -14,9 +14,8 @@ docker image inspect docker.io/library/caddy:2-alpine >/dev/null 2>&1 || docker 
 mapfile -t workers < <(nodes | grep -v control-plane)
 import_image "relayops-backend:$TAG" "${workers[@]}"
 import_image docker.io/library/caddy:2-alpine "${workers[@]}"
-# Python은 zone b 노드에만 둔다(색인 PVC가 그 노드에 묶임)
-zone_b=$(k get nodes -l relayops.io/zone=b -o jsonpath='{.items[0].metadata.name}')
-import_image "relayops-ai:$TAG" "$zone_b"
+# Python AI 서버는 PVC를 없애고 자동 확장하므로 어느 워커 노드에든 뜰 수 있다: 모든 워커에 넣는다
+import_image "relayops-ai:$TAG" "${workers[@]}"
 for image in "relayops-backend:$TAG" "relayops-ai:$TAG"; do
   log "$image id $(docker image inspect -f '{{.Id}}' "$image")"
 done

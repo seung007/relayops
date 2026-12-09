@@ -1,0 +1,54 @@
+# 대기열 워커(2026-11-05 결정 기록): 같은 Java 이미지, 역할 ai_worker. CS 문의의 AI 분석 할 일(cs_ai_jobs)만 SKIP LOCKED로 꺼내 처리한다.
+# 예약·스캔은 하지 않아(OnBackgroundRole에서 제외) 여러 개로 늘려도 겹치지 않는다. 늦게 끝난 워커의 쓰기는 실행 번호(claim_no)가 막는다.
+# 요청을 받지 않으므로 업무 포트로 들어오는 길은 NetworkPolicy(java)가 입구만 허용한다. 자동 확장은 처음에는 CPU 기준(대기열 길이 기준은 다음 단계).
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: ai-worker, labels: {app: ai-worker}}
+spec:
+  replicas: 1
+  revisionHistoryLimit: 5
+  strategy: {type: RollingUpdate, rollingUpdate: {maxSurge: 1, maxUnavailable: 0}}
+  selector: {matchLabels: {app: ai-worker}}
+  template:
+    metadata: {labels: {app: ai-worker, relayops.io/role: java, relayops.io/metrics: "9464"}}
+    spec:
+      terminationGracePeriodSeconds: 40
+      affinity:
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms: [{matchExpressions: [{key: relayops.io/zone, operator: In, values: [a, b]}]}]
+      containers:
+        - name: ai-worker
+          image: relayops-backend
+          imagePullPolicy: IfNotPresent
+          ports: [{name: management, containerPort: 9464}]
+          envFrom: [{configMapRef: {name: relayops-config}}]
+          env:
+            - {name: RELAYOPS_RUNTIME_ROLE, value: ai_worker}
+            - {name: RELAYOPS_CS_AI_QUEUE_CONCURRENCY, value: "4"}
+            # AI 서버를 여러 개로 늘렸을 때 연결을 재사용하면 요청이 한 Pod로만 간다(K01에서 확인). AI 호출마다 새 연결을 맺어 Service가 고르게 나눈다
+            - {name: JAVA_TOOL_OPTIONS, value: "-XX:MaxRAMPercentage=65 -Dhttp.keepAlive=false"}
+            - {name: SPRING_DATASOURCE_HIKARI_CONNECTIONINITSQL, value: "SET idle_in_transaction_session_timeout = '120s'"}
+            - {name: RELAYOPS_POD_NAME, valueFrom: {fieldRef: {fieldPath: metadata.name}}}
+            - {name: RELAYOPS_NODE_NAME, valueFrom: {fieldRef: {fieldPath: spec.nodeName}}}
+            - {name: RELAYOPS_DB_PASSWORD, valueFrom: {secretKeyRef: {name: relayops-secrets, key: RELAYOPS_DB_PASSWORD}}}
+            - {name: RELAYOPS_AI_SERVICE_TOKEN, valueFrom: {secretKeyRef: {name: relayops-secrets, key: RELAYOPS_AI_SERVICE_TOKEN}}}
+            - {name: RELAYOPS_VISITOR_CODE_SECRET, valueFrom: {secretKeyRef: {name: relayops-secrets, key: RELAYOPS_VISITOR_CODE_SECRET}}}
+            - {name: RELAYOPS_AUTH_KEY_HASH_SECRET, valueFrom: {secretKeyRef: {name: relayops-secrets, key: RELAYOPS_AUTH_KEY_HASH_SECRET}}}
+            - {name: RELAYOPS_F0_SEED_PASSWORD, valueFrom: {secretKeyRef: {name: relayops-secrets, key: RELAYOPS_F0_SEED_PASSWORD}}}
+          resources: {requests: {cpu: 250m, memory: 640Mi}, limits: {cpu: "1", memory: 1Gi}}
+          startupProbe: {httpGet: {path: /actuator/health/liveness, port: 9464}, periodSeconds: 5, failureThreshold: 36}
+          readinessProbe: {httpGet: {path: /actuator/health/readiness, port: 9464}, periodSeconds: 10}
+          livenessProbe: {httpGet: {path: /actuator/health/liveness, port: 9464}, periodSeconds: 10, failureThreshold: 3}
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata: {name: ai-worker}
+spec:
+  scaleTargetRef: {apiVersion: apps/v1, kind: Deployment, name: ai-worker}
+  minReplicas: 1
+  maxReplicas: 3
+  metrics: [{type: Resource, resource: {name: cpu, target: {type: Utilization, averageUtilization: 60}}}]
+  behavior:
+    scaleDown: {stabilizationWindowSeconds: 60, policies: [{type: Pods, value: 1, periodSeconds: 30}]}
+    scaleUp: {stabilizationWindowSeconds: 0, policies: [{type: Pods, value: 1, periodSeconds: 20}]}

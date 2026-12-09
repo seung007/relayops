@@ -14,8 +14,9 @@ docker exec "$DB_CONTAINER" pg_isready -U relayops -d relayops >/dev/null 2>&1 |
 for node in $(nodes | grep -v control-plane); do
   docker exec "$node" crictl inspecti "docker.io/library/relayops-backend:$TAG" >/dev/null 2>&1 || die "$node에 relayops-backend:$TAG 없음(scripts/images.sh $TAG)"
 done
-zone_b=$(k get nodes -l relayops.io/zone=b -o jsonpath='{.items[0].metadata.name}')
-docker exec "$zone_b" crictl inspecti "docker.io/library/relayops-ai:$AI_TAG" >/dev/null 2>&1 || die "$zone_b에 relayops-ai:$AI_TAG 없음"
+for node in $(nodes | grep -v control-plane); do
+  docker exec "$node" crictl inspecti "docker.io/library/relayops-ai:$AI_TAG" >/dev/null 2>&1 || die "$node에 relayops-ai:$AI_TAG 없음(scripts/images.sh $AI_TAG)"
+done
 
 psql_db() { docker exec "$DB_CONTAINER" psql -U relayops -d relayops -Atc "$1"; }
 schema() { psql_db "SELECT COALESCE(max(version::int), 0) FROM flyway_schema_history WHERE success" 2>/dev/null || echo 0; }
@@ -74,7 +75,7 @@ log "마이그레이션 게이트 통과: 스키마 판 $before → $after"
 # 3) 적용과 rollout 확인
 k apply -f "$manifest" >/dev/null
 ok=1
-for d in ai worker api gateway; do
+for d in ai worker ai-worker api gateway; do
   kn rollout status "deploy/$d" --timeout="$ROLLOUT_TIMEOUT" >/dev/null 2>&1 || { log "rollout 실패: $d"; ok=0; }
 done
 # 4) 입구 확인: 비밀값 없이 404, 있으면 업무 API 401(로그인 전). 입구 Pod 교체 직후의 짧은 끊김을 넘기려 30초까지 다시 본다

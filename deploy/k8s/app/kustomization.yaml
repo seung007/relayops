@@ -10,6 +10,7 @@ resources:
   - ai.yaml
   - api.yaml
   - worker.yaml
+  - ai-worker.yaml
   - gateway.yaml
   - network-policies.yaml
 configMapGenerator:

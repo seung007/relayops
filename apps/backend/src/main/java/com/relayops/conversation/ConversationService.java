@@ -4,7 +4,9 @@ import com.relayops.api.Actor;
 import com.relayops.api.ApiException;
 import com.relayops.audit.AuditOutboxRepository;
 import com.relayops.ax.AiOrchestrationService;
+import com.relayops.ax.queue.CsAiJobs;
 import org.springframework.http.HttpStatus;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -21,13 +23,29 @@ public class ConversationService {
     private final AuditOutboxRepository events;
     private final BusinessTimeService businessTime;
     private final AiOrchestrationService aiOrchestration;
+    private final CsAiJobs aiJobs;
+    private final boolean aiQueue;
 
     public ConversationService(ConversationRepository conversations, AuditOutboxRepository events,
-                               BusinessTimeService businessTime, AiOrchestrationService aiOrchestration) {
+                               BusinessTimeService businessTime, AiOrchestrationService aiOrchestration,
+                               CsAiJobs aiJobs, @Value("${relayops.cs.ai-queue.enabled:false}") boolean aiQueue) {
         this.conversations = conversations;
         this.events = events;
         this.businessTime = businessTime;
         this.aiOrchestration = aiOrchestration;
+        this.aiJobs = aiJobs;
+        this.aiQueue = aiQueue;
+    }
+
+    /**
+     * 대기열을 켜면 분석할 일만 같은 트랜잭션에 남기고 바로 응답한다(대기열 워커가 처리). 끄면 예전처럼 커밋 뒤 같은 요청 안에서 분석한다.
+     */
+    private void requestAnalysis(long organizationId, long conversationId) {
+        if (aiQueue) {
+            aiJobs.enqueue(organizationId, conversationId);
+        } else {
+            aiOrchestration.analyzeLatest(organizationId, conversationId);
+        }
     }
 
     @Transactional
@@ -54,7 +72,7 @@ public class ConversationService {
         Actor actor = new Actor(organizationId, customerId, Actor.ActorType.CUSTOMER, Actor.Role.CUSTOMER);
         events.record(organizationId, id, "CASE_CREATED", actor, "고객 문의 제출",
                 Map.of("status", ConversationStatus.IN_PROGRESS.name(), "relatedConversationId", relatedConversationId == null ? 0 : relatedConversationId));
-        aiOrchestration.analyzeLatest(organizationId, id);
+        requestAnalysis(organizationId, id);
         return customerDetail(organizationId, customerId, id);
     }
 
@@ -186,7 +204,7 @@ public class ConversationService {
             conversations.updateResponsibility(organizationId, conversationId, nextActor,
                     businessTime.firstHumanResponseDueAt(organizationId, Instant.now()));
         }
-        aiOrchestration.analyzeLatest(organizationId, conversationId);
+        requestAnalysis(organizationId, conversationId);
         return customerDetail(organizationId, customerId, conversationId);
     }
 

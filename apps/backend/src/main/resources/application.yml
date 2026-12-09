@@ -61,5 +61,11 @@ relayops:
   ai:
     enabled: ${RELAYOPS_AI_ENABLED:false}
     base-url: ${RELAYOPS_AI_BASE_URL:http://localhost:8000}
+  cs:
+    # CS 문의의 AI 분석 대기열(V60). 켜면 접수는 할 일만 남기고 바로 응답하고, 역할 all·ai_worker가 꺼내 처리한다
+    ai-queue:
+      enabled: ${RELAYOPS_CS_AI_QUEUE_ENABLED:false}
+      concurrency: ${RELAYOPS_CS_AI_QUEUE_CONCURRENCY:4}
+      lease: ${RELAYOPS_CS_AI_QUEUE_LEASE:PT60S}
 
 spring.web.error.include-message: never

@@ -8,5 +8,5 @@ docker start "${ns[@]}" >/dev/null && log "노드 켬: ${ns[*]}"
 require_context
 for _ in $(seq 1 60); do k get nodes >/dev/null 2>&1 && break; sleep 3; done
 k wait --for=condition=Ready node --all --timeout=180s >/dev/null
-for d in ai worker api gateway; do kn rollout status "deploy/$d" --timeout=300s >/dev/null || log "확인 필요: $d"; done
+for d in ai worker ai-worker api gateway; do kn rollout status "deploy/$d" --timeout=300s >/dev/null || log "확인 필요: $d"; done
 kn get pods -o wide

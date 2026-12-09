@@ -1,25 +1,48 @@
 # RelayOps
 
-> **RelayOps는 이커머스 팀이 고객과의 관계를 고객 단위로 관리하게 하는 B2B SaaS CRM이다.**
+AI 기반 고객 문의 분류·응대 자동화 백엔드. 1인 설계와 검증, 구현은 AI 코딩 도구.
 
-주문·메시지·후기·반품·상담 기록을 한 고객의 타임라인으로 잇고, 고객이 지금 어느 단계인지와 관계가 나빠지고 있는지를 계산해, 재구매 안내나 관계 회복 같은 흐름을 움직입니다. 문의 응대는 이 관계 기록의 첫 접점이고, 이미 만든 상담 자동 답변은 보조 기능입니다. 돈과 고객 권리가 걸린 결정은 사람이 승인합니다.
+AI에게는 100건 중 95건 이상 맞힐 수 있는 문의만 맡기고, 그 아래는 넘긴 사유와 요약을 붙여 상담사에게 보냅니다. 분류 시험에서 상담사에게 넘어가는 문의는 91.7%에서 49.3%로 줄었습니다. 줄어든 비율로 치면 46%입니다.
 
-## 문서
+실제 고객사 없이 합성 데이터와 가짜 외부 시스템으로 시험했습니다.
 
-| 문서 | 내용 |
-|---|---|
-| [설계서](docs/design/RelayOps_설계서.md) | 설계 기준 한 파일. 전체 그림, 업무 규칙, 시스템 약속, 화면, AI·머신러닝, 운영, 구현 범위 |
-| [재구매·유지 흐름](docs/design/재구매유지_흐름.md) | 고객 관계 흐름의 9칸 |
-| [결정 장부](research/relayops-expansion/자료실/01_결정사항.md) | 사용자가 정한 결정과 이유 |
-| [문서 지도](docs/README.md) | 나머지 문서 목록 |
+## 문의 한 건이 지나는 5단계
 
-옛 기준 문서(문의 처리 중심이던 시기의 요구사항·계약·용어 사전 등)는 `docs/archive/옛기준/`에 보관했고 판단 근거로 쓰지 않습니다(결정사항 D38).
+| 단계 | 하는 일 | 지금 상태 |
+|---|---|---|
+| 1 접수 | 문의와 할 일을 한 트랜잭션으로 저장하고 바로 응답 | 구현 |
+| 2 AI 상담 | 유형 분류, 정책 근거 검색, 근거 판정. 확신도 0.65 미만이면 넘김 | 구현. 새 분류 모델의 서비스 연결은 설계 |
+| 3 이관 | 넘긴 사유, AI 분석 요약, 영업시간 기준 처리 기한을 붙여 상담사에게 | 구현 |
+| 4 해결 | 환불은 같은 요청 번호로 한 번만 | 발송 쪽 구현. 환불 쪽은 설계 |
+| 5 종결 | 고객 답이 없으면 11시간 뒤 확인, 1시간 더 없으면 닫기 | 설계 |
 
-## 지금 상태
+AI는 유형, 근거, 요약까지만 냅니다. 자동 답변과 환불은 업무 서버 규칙이 정합니다.
 
-설계는 확정됐고 구현 전입니다. 아래 실행 방법은 설계 재정비 전에 만든 코드(상담 → 주문 조회 → 취소 승인 → 상태 반영 → 감사 기록)를 띄우는 방법입니다. 지금 코드의 상태는 설계서 3부 10장에 있습니다.
+## 확인한 것
 
-## 목표 스택 MVP 1 실행
+| 무엇 | 결과 | 조건 |
+|---|---|---|
+| AI가 끝낸 문의 | 8.3% → 50.7%, 맡긴 문의 정답률 96.8% | 합성 문의 6,720건, 시험 1,120건, 한 번 실행, 서비스 연결 전 |
+| 분류기 비교 | 키워드 규칙부터 임베딩 모델까지 9가지 중 multilingual-e5-small + SVM 선택. 한 건 약 6~9ms | 같은 시험 1,120건 |
+| 문의 10배 몰림 | 분석까지 최대 시간 281초 → 47초, 처리량 2.2배, 빠진 할 일 0건 | kind 한 대(CPU 2개, 7GB), 초당 5건 → 50건 3분, 문의 9,899건, 2번 실행 |
+| 워커 이어받기 | 결과를 모르는 요청 1,664건을 같은 번호로 다시 물어 번호당 1건 | 가짜 발송 대행사, 결과 미상 주입 |
+
+AI 서버를 1개에서 3개로 늘려도 처리량은 분당 1,170에서 1,188로 거의 같았습니다. 워커가 AI 응답을 기다리느라 CPU를 쓰지 않아 CPU 기준 확장이 늘지 않은 것이었고, 워커를 3개로 늘려 풀었습니다.
+
+시험 도구: `tools/observability/k6-cs-burst.js`, `cs-burst-report.sql`
+
+## 구조
+
+- Spring Boot 업무 서버 2개 고정. 접수, 판정, 이관
+- 대기열 워커 1~3개. `SELECT ... FOR UPDATE SKIP LOCKED`로 할 일을 꺼내고, 실행권으로 늦게 깨어난 워커의 쓰기를 막음
+- FastAPI AI 서버 1~3개. 분류, 가드레일
+- PostgreSQL. 상담, 메시지, 할 일. 메시지 시스템을 따로 두지 않고 할 일을 DB 표에 둠
+- Next.js 화면 (Vercel)
+- 관측: Prometheus, Alloy, Loki, Zipkin, Grafana
+
+설계만 한 것: 대기 건수 기준 워커 자동 확장(KEDA), 대기 DB, Jenkins 배포, 외부 LLM 요약, 가짜 결제 대행사, 자동 배정
+
+## 실행
 
 세 프로세스와 PostgreSQL을 다음 순서로 실행합니다.
 
@@ -59,81 +82,6 @@ cd ../web
 npm run build
 ```
 
-## 공개 데모: Vercel 화면 + 사용자 PC (2026-10-29 지금 선택)
+## 스택
 
-실제 CRM 두 앱(`apps/web`·`apps/customer`)은 Vercel에 두고, Java·PostgreSQL·Python은 사용자 PC에서 합성 Compose로 돌려 Cloudflare Quick Tunnel로 PC의 제한 입구 하나만 잇는다. 무료 단일 VM은 나중에 고를 수 있는 길로 남긴다.
-
-```powershell
-powershell -ExecutionPolicy Bypass -File .\deploy\pc\preflight.ps1
-powershell -ExecutionPolicy Bypass -File .\deploy\pc\start.ps1    # 직원 18880 · 고객 18881 · 공개 입구 18890(이 PC 안)
-powershell -ExecutionPolicy Bypass -File .\deploy\pc\tunnel.ps1   # 터널 주소 → Vercel 두 앱 RELAYOPS_BACKEND_URL
-powershell -ExecutionPolicy Bypass -File .\deploy\pc\stop.ps1     # 자료는 남음
-```
-
-시연 DB 복원·IntelliJ 실행·Vercel 환경 변수·확인 순서는 `docs/DEPLOYMENT.md` 16·17장. 아래 PC 시연 모드는 옛 머리글 방식 시연이다.
-
-## PC 시연 모드 (Windows Docker Desktop)
-
-검토자에게 사이트를 보여 줄 때 쓴다. PC에 Java·Python(uv)을 깔지 않고 Docker Compose로 전부 띄운다(postgres·ai·backend·web·customer·기본 인증 caddy). 데이터는 합성 세계 v1(시드 20261006)뿐이다.
-
-필요한 것: Docker Desktop(Compose v2.24 이상, 실행 중), Node 22, 선택: cloudflared(외부 주소)
-
-```powershell
-# 저장소 루트에서. 비밀번호는 검토자에게 따로 알려 준다(파일·로그에 남지 않음)
-$env:DEMO_PASSWORD = "검토용-비밀번호"
-npm run demo:up          # 처음에는 이미지 빌드·세계 v1 생성·수집·의견 분석까지 10~20분
-npm run demo:down        # 컨테이너·터널 끄기(데이터는 남음)
-npm run demo:down -- --reset   # 데이터까지 지우고 처음부터
-```
-
-- 끝나면 콘솔(이 PC `http://127.0.0.1:8088`)과 고객 화면(`http://127.0.0.1:8089`) 주소, cloudflared가 있으면 외부 주소 두 개(`https://….trycloudflare.com`), 시연 고객 번호를 출력한다. 기본 인증 사용자는 `demo`.
-- 역할은 콘솔 각 화면 위 "작업자" 목록에서 고른다: 팀장(1)·상담사(2)·CS/CX 관리자(3)·기획자(4).
-- 외부 주소 없이 이 PC에서만: `npm run demo:up -- --no-tunnel`. cloudflared 설치: `winget install Cloudflare.cloudflared`.
-- 상담 분석은 Local Baseline, 고객 의견 분석은 세계 v1 정답 분석기(`world-gold`). 실제 Gemini를 부르지 않는다.
-- 검토자가 볼 화면 순서는 `docs/DEPLOYMENT.md` 11절.
-
-문제 해결
-
-| 증상 | 확인 |
-|---|---|
-| `DEMO_PASSWORD가 없어 시작하지 않습니다` | 같은 PowerShell 창에서 `$env:DEMO_PASSWORD = "…"` 뒤 다시 실행 |
-| `docker compose를 찾지 못했습니다` | Docker Desktop을 켜고 `docker compose version`이 2.24 이상인지 확인 |
-| 8088·8089 포트 사용 중 | `$env:DEMO_CONSOLE_PORT = "9088"; $env:DEMO_CUSTOMER_PORT = "9089"` 뒤 다시 실행 |
-| 이미지 빌드 중 네트워크 오류 | 회사망 프록시면 Docker Desktop 설정의 프록시를 확인하고 다시 실행(이미 받은 단계는 재사용) |
-| 외부 주소가 안 나옴 | `cloudflared --version` 확인. 없으면 위 설치 명령, 있으면 출력된 수동 명령으로 직접 연다 |
-| 화면이 비어 있음 | `docker compose -p relayops-demo logs backend` 확인. 처음부터: `npm run demo:down -- --reset` 뒤 `npm run demo:up` |
-
-## CI/CD와 데모 서버
-
-- CI: PR과 `main` 반영마다 GitHub Actions가 Java·Python·web 검사와 Node 참조 회귀를 병렬로 실행합니다(`.github/workflows/ci.yml`).
-- CD: CI가 통과하면 이미지 3개를 GHCR에 올리고 EC2 1대의 Docker Compose 구성(`deploy/`)으로 배포합니다. 상태 확인에 실패하면 직전 버전으로 자동 되돌립니다.
-- 데모 서버는 기본 인증 뒤의 비공개 환경입니다. 절차는 `docs/DEPLOYMENT.md`, 구성 선택 이유와 측정은 `docs/DECISIONS.md` ADR-050에 있습니다.
-
-## Java 백엔드만 실행
-
-
-IntelliJ에서 `apps/backend`를 Gradle 프로젝트로 열거나 다음 명령으로 실행합니다.
-
-```powershell
-cd apps/backend
-docker compose up -d
-.\gradlew.bat bootRun
-```
-
-Docker Compose 플러그인 대신 독립 실행 파일을 사용한다면 `docker-compose up -d`를 실행합니다. 백엔드 기본 주소는 `http://127.0.0.1:8080`입니다.
-
-PostgreSQL 통합 테스트:
-
-```powershell
-.\gradlew.bat test
-```
-
-## 구현 원칙
-
-- 외부 변경 작업은 멱등키로 중복 실행을 막습니다.
-- 금전 상태 변경 전에 사람 승인을 둡니다.
-- 주문·품목·결제·출고 상태를 한 트랜잭션에서 바꿉니다.
-- 도메인 이벤트를 Outbox에 함께 기록해 후속 처리의 유실을 막습니다.
-- AI 분석은 Local Baseline과 Gemini를 바꿔 쓸 수 있고, 거래 변경은 사람 승인과 제한된 도구를 거칩니다.
-
-다른 회사 제품의 브랜드, 비공개 API, 내부 구조를 복제하지 않습니다. 루트의 `src/`·`public/`·`server.mjs`는 옛 Node 참고 구현이라 판단 근거가 아닙니다.
+Java · Spring Boot · PostgreSQL · Python · FastAPI · Kubernetes(kind) · Next.js

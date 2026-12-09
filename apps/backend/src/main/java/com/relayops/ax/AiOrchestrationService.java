@@ -50,7 +50,7 @@ public class AiOrchestrationService {
         this.snapshots = snapshots;
         this.newTransaction = new TransactionTemplate(transactions);
         this.newTransaction.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
-        this.enabled = aiCalls.permits(enabled);
+        this.enabled = aiCalls.permitsCsAnalysis(enabled);
         this.client = client(baseUrl, Duration.ofSeconds(12));
     }
 
