@@ -31,6 +31,8 @@ AI 서버를 1개에서 3개로 늘려도 처리량은 분당 1,170에서 1,188�
 
 시험 도구: `tools/observability/k6-cs-burst.js`, `cs-burst-report.sql`
 
+분류기 9가지 비교(e5-small + SVM 포함)는 재현 코드를 정리하는 중입니다. 지금 저장소에는 그 이전 단계인 비교 5가지와 "95% 이상 맞히는 문턱" 규칙이 `apps/ai/app/cstype/train.py`에 있고, 8.3%가 이 단계의 결과입니다.
+
 ## 구조
 
 - Spring Boot 업무 서버 2개 고정. 접수, 판정, 이관
