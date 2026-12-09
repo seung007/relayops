@@ -20,6 +20,24 @@ assert "promtail" not in json.dumps(s).lower(), "Promtail(지원 종료) 대신 
 print("compose OK:", len(s), "services")
 PY
 rm -f "$E.json"
+# 수집 대상 9개(배포 문서 14장)가 빠짐·중복·추가 없이 있는지. 대상을 지운 사본으로 검사가 실제로 실패하는지도 본다.
+JOBS_CHECK='
+import sys, yaml
+p = yaml.safe_load(open(sys.argv[1]))
+names = [j["job_name"] for j in p["scrape_configs"]]
+want = ["backend", "ai", "postgres", "node", "prometheus", "loki", "alloy", "zipkin", "grafana"]
+assert sorted(names) == sorted(want) and len(names) == len(set(names)), f"수집 대상 9개가 맞지 않음: 빠짐 {sorted(set(want) - set(names))}, 추가 {sorted(set(names) - set(want))}, 이름 {names}"
+assert all(j["static_configs"] and all(c["targets"] for c in j["static_configs"]) for j in p["scrape_configs"]), "대상 주소가 빈 수집 작업이 있음"
+print("jobs OK:", len(names))
+'
+python3 -c "$JOBS_CHECK" observability/prometheus.yml
+M=$(mktemp); python3 -c "
+import sys, yaml
+p = yaml.safe_load(open('observability/prometheus.yml'))
+p['scrape_configs'] = [j for j in p['scrape_configs'] if j['job_name'] != 'postgres']
+yaml.safe_dump(p, open(sys.argv[1], 'w'))" "$M"
+if python3 -c "$JOBS_CHECK" "$M" >/dev/null 2>&1; then rm -f "$M"; echo "음성 시험 실패: postgres 대상을 지운 설정을 통과시킴"; exit 1; fi
+rm -f "$M"; echo "jobs negative OK: postgres 누락을 잡음"
 python3 - <<'PY'
 import json, glob, yaml
 p = yaml.safe_load(open("observability/prometheus.yml"))
