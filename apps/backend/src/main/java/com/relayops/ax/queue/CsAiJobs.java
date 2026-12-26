@@ -30,7 +30,7 @@ public class CsAiJobs {
     /**
      * 부르는 쪽의 트랜잭션에 함께 들어간다: 상담·메시지가 저장되면 분석할 일도 같이 저장되고, 하나라도 실패하면 둘 다 없다.
      * 아직 시작하지 않은 분석이 있으면 새로 만들지 않는다(연달아 온 메시지는 분석 한 번으로 합침, 분석은 꺼낼 때의 최신 메시지 기준).
-     * 이관됐거나 자동 응답이 막힌 상담, 사람 전용 상담, 닫힌 상담은 AI를 부르지 않는다.
+     * 이관됐거나 자동 응답이 막힌 상담, 사람 전용 상담, 사람 전용 고객사(설계서 2부 10장)의 상담, 닫힌 상담은 AI를 부르지 않는다.
      */
     public boolean enqueue(long organizationId, long conversationId) {
         return db.update("""
@@ -38,6 +38,7 @@ public class CsAiJobs {
                 SELECT c.organization_id, c.id FROM conversations c
                 WHERE c.organization_id = ? AND c.id = ? AND c.handoff_reason IS NULL AND NOT c.auto_reply_blocked
                   AND c.automation_mode = 'AI_ALLOWED' AND c.status <> 'CLOSED'
+                  AND NOT EXISTS (SELECT 1 FROM human_only_tenants h WHERE h.organization_id = c.organization_id)
                 ON CONFLICT (conversation_id) WHERE status = 'READY' DO NOTHING""", organizationId, conversationId) == 1;
     }
 

@@ -4,6 +4,17 @@
 
 ## Unreleased
 
+### 정의 밖 고객사(뛰다가 아메리카노) 사람 전용 연결 (2026-12-26, ADR-063)
+
+- 운영자 결정으로 러닝화 사이트를 정의 밖 예외 고객사로 붙임. 고정 정의 문장·상담 유형 27종·처리 경로 표·다른 고객사·합성 묶음 동작은 그대로(설계서 2부 10장, 3부 6장 표, 6부 3장).
+- V61: 고객사 행과 `human_only_tenants`, 연결 상태·받은 항목(ref 유일)·상담↔문의 번호·보낼 답·보낼 분류·연결 이력(글 내용 없음, 추가만) 표. 이 고객사 상담은 DB 트리거로 늘 `HUMAN_ONLY`.
+- Java `com.relayops.ddaiga`: 가져오기(한 묶음 한 트랜잭션, 커서는 끝에서), 돌려보내기(고정 replyRef·labelRef, 지문이 바뀐 것만, 재시도·멈춤), 자기 스레드 타이머(스프링 예약 기능을 켜지 않음). `DDAIGA_SYNC_URL`이 없으면 빈이 없고, 비밀값이 없거나 시드 비밀번호가 저장소 기본값이면 돌지 않음.
+- 자동 메시지 0건: AI 대기열 SQL·상담 분석·경로 판정·대기 안내·자동 종결 후보·합성 하루 실행·공개 방문자 주소에서 이 고객사를 뺌. 바깥 AI 차단: `AI_PROVIDER`·`VOC_AI_PROVIDER`가 local이 아니면 이 고객사 글의 고객 의견·요약·초안 분석을 건너뜀(`AI_SKIP` 이력).
+- 합성 시작 검사는 사람 전용 고객사를 "다른 회사"로 세지 않음. `CrmSyntheticSchedulerTest`의 하루 실행 기대값을 "사람 전용 고객사 제외"로 고치고 그 고객사 실행 0건 확인을 더함(의도한 동작 변경).
+- 실제 문의 보호: `deploy/pc/reset.ps1`·`deploy/synthetic/local-repro.sh reset`이 실제 문의가 있으면 멈추고 저장소 밖 백업 뒤 두 번째 문구를 받음. 백업 `deploy/pc/backup-db.ps1`(restore-db.ps1의 짝). 지우는 작업은 만들지 않음.
+- 측정 SQL `tools/ddaiga/metrics.sql`(측정 전, 값 없음). 환경 변수 이름만 예시 파일 세 곳과 Compose·IntelliJ 환경에 더함. 켜는 순서는 배포 문서 17-7.
+- 검증(이 작업 환경 Linux, Testcontainers PostgreSQL 17): `DdaigaSyncIntegrationTest` 11건(가짜 사이트 서버)·`DdaigaDisabledByDefaultTest` 통과. 백엔드 전체 639건 중 1건 실패(`RecoveryTaskApiTest`, 손대지 않은 main에서도 같은 실패). `npm run docs:all` 통과(docs:lint 오류 0·경고 49, main과 같음). CI 배포 구성 검사 단계 통과. `local-repro.sh reset` 보호는 임시 DB로 확인. PowerShell 스크립트는 구문 분석만(Windows 미실행), 실제 사이트 연결은 하지 않음.
+
 ### 고정 정의를 포트폴리오 기준으로 변경 (2026-12-10, ADR-062)
 
 - 정의를 "AI 기반 이커머스 고객 문의 분류·응대 자동화 백엔드"로, 중심 줄과 본질·문제 문장을 같은 기준으로 바꿈. 원본·인용처·잠금 사본·핵심 규칙을 함께 고침

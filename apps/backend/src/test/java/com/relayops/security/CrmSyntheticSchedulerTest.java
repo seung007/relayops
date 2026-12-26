@@ -64,8 +64,11 @@ class CrmSyntheticSchedulerTest {
         assertThat(holders.stream().mapToInt(h -> h.getScheduledTasks().size()).sum()).as("합성 설정에서만 예약 3개(하루 실행·정책 색인 발행·제안 범위 분류)").isEqualTo(3);
         customerWithConversation();
         scheduler.tick();
-        int organizations = db.queryForObject("SELECT count(*) FROM organizations", Integer.class);
+        // 사람 전용 고객사(설계서 2부 10장)는 상태·흐름·발송 하루 실행에서 빠진다
+        int organizations = db.queryForObject("""
+                SELECT count(*) FROM organizations o WHERE NOT EXISTS (SELECT 1 FROM human_only_tenants h WHERE h.organization_id = o.id)""", Integer.class);
         assertThat(db.queryForObject("SELECT count(*) FROM job_runs WHERE status = 'SUCCEEDED'", Integer.class)).isEqualTo(organizations * 3);
+        assertThat(db.queryForObject("SELECT count(*) FROM job_runs r JOIN human_only_tenants h ON h.organization_id = r.organization_id", Integer.class)).isZero();
         scheduler.tick();
         assertThat(db.queryForObject("SELECT count(*) FROM job_runs", Integer.class)).as("같은 날 두 번째 예약은 새 실행 없음").isEqualTo(organizations * 3);
         assertThat(db.queryForObject("SELECT count(*) FROM job_attempts", Integer.class)).isEqualTo(organizations * 3);

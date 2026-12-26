@@ -412,7 +412,8 @@ Java·PostgreSQL·Python·제한 입구는 사용자 PC에서 기존 합성 Comp
 | `preflight.ps1` | Docker·Compose·Java 17·포트 18880/18881/18890·디스크·브랜치와 SHA 확인 | 없음 |
 | `start.ps1` | `.env`가 없으면 비밀값을 새로 만듦(있는 값은 그대로) → jar 빌드 → PostgreSQL·Python·Java → DB에서 방문자 회사 번호를 읽어 고객 화면 빌드에 넣음 → 두 화면·입구. `-SkipBuild` 다시 기동, `-IntelliJ` Java는 IntelliJ에서 | `deploy\synthetic\.env`, 컨테이너·볼륨 생성 |
 | `stop.ps1` | 컨테이너만 내림 | DB·정책 색인 볼륨은 남음 |
-| `reset.ps1` | `RESET-RELAYOPS-SYNTHETIC`를 직접 입력해야 `down -v` | `relayops-synthetic` 볼륨만 지움 |
+| `reset.ps1` | `RESET-RELAYOPS-SYNTHETIC`를 직접 입력해야 `down -v`. 뛰다가 아메리카노 실제 문의가 있으면 먼저 멈추고 건수를 보인 뒤 저장소 밖 백업을 만들고(실패하면 중단) `DELETE-REAL-DDAIGA-INQUIRIES`까지 입력해야 진행. 확인하지 못하면 지우지 않음 | `relayops-synthetic` 볼륨만 지움 |
+| `backup-db.ps1` | 실행 중인 DB를 `pg_dump -Fc`로 저장소 밖(`%USERPROFILE%\RelayOps-backups`, `-OutDir`로 바꿈, 저장소 안은 거부)에 남기고 SHA-256과 `.sha256` 파일을 만듦. `restore-db.ps1`의 짝 | 백업 파일 |
 | `restore-db.ps1` | 받은 덤프의 SHA-256 확인 → DB 볼륨이 이미 있으면 멈춤 → 새 빈 DB에 `docker cp`·`pg_restore` | 새 DB 볼륨 |
 | `tunnel.ps1` | cloudflared·기존 `~\.cloudflared\config.yml` 확인(있으면 시작하지 않고 바꾸지 않음) → 입구 응답 확인 → Quick Tunnel 시작 → 발급 주소 출력. `-CopySecret` 입구 비밀값을 클립보드에만 복사, `-Stop` 이 스크립트가 띄운 터널만 끝냄 | 임시 폴더의 pid·기록 파일 |
 | `intellij-env.ps1` | IntelliJ용 `deploy\pc\intellij.env` 생성(저장소에 올리지 않음) | 그 파일 |
@@ -454,7 +455,7 @@ WSL2 메모: 저장소를 WSL 안(`\\wsl$\…`)에 두면 PowerShell 스크립�
 Compose의 Java와 IntelliJ의 Java를 동시에 띄우지 않는다. `compose.pc-intellij.yaml`이 Java 컨테이너를 0개로 두고 DB(`127.0.0.1:55432`)·Python(`127.0.0.1:18000`)을 이 PC 안에만 연다.
 
 1. `stop.ps1`로 컨테이너 Java를 내리고 `start.ps1 -IntelliJ`(DB·Python만 뜸) → `intellij-env.ps1`.
-2. IntelliJ: `apps/backend`를 Gradle 프로젝트로 열고, Run Configuration → Spring Boot(또는 Application), main class `com.relayops.RelayOpsBackendApplication`, JDK 17, Environment variables 칸에서 `deploy\pc\intellij.env` 파일을 불러옴(EnvFile 플러그인이나 IntelliJ의 env 파일 불러오기). 직접 넣는 변수 이름: `SPRING_PROFILES_ACTIVE`, `RELAYOPS_DB_URL`, `RELAYOPS_DB_USERNAME`, `RELAYOPS_DB_PASSWORD`, `RELAYOPS_AI_BASE_URL`, `RELAYOPS_AI_SERVICE_TOKEN`, `RELAYOPS_CRM_SYNTHETIC_ACKNOWLEDGED`, `RELAYOPS_VISITOR_FAKE_CODE_VISIBLE`, `RELAYOPS_VISITOR_CODE_SECRET`, `RELAYOPS_AUTH_KEY_HASH_SECRET`, `RELAYOPS_F0_SEED_PASSWORD`, `RELAYOPS_F0_SEED_PASSWORD_SYNC`, `RELAYOPS_AUTH_TRUSTED_PROXIES`, `MANAGEMENT_SERVER_PORT`, `RELAYOPS_MANAGEMENT_EXPOSE`.
+2. IntelliJ: `apps/backend`를 Gradle 프로젝트로 열고, Run Configuration → Spring Boot(또는 Application), main class `com.relayops.RelayOpsBackendApplication`, JDK 17, Environment variables 칸에서 `deploy\pc\intellij.env` 파일을 불러옴(EnvFile 플러그인이나 IntelliJ의 env 파일 불러오기). 직접 넣는 변수 이름: `SPRING_PROFILES_ACTIVE`, `RELAYOPS_DB_URL`, `RELAYOPS_DB_USERNAME`, `RELAYOPS_DB_PASSWORD`, `RELAYOPS_AI_BASE_URL`, `RELAYOPS_AI_SERVICE_TOKEN`, `RELAYOPS_CRM_SYNTHETIC_ACKNOWLEDGED`, `RELAYOPS_VISITOR_FAKE_CODE_VISIBLE`, `RELAYOPS_VISITOR_CODE_SECRET`, `RELAYOPS_AUTH_KEY_HASH_SECRET`, `RELAYOPS_F0_SEED_PASSWORD`, `RELAYOPS_F0_SEED_PASSWORD_SYNC`, `AI_PROVIDER`, `DDAIGA_SYNC_URL`, `DDAIGA_SYNC_SECRET`, `RELAYOPS_AUTH_TRUSTED_PROXIES`, `MANAGEMENT_SERVER_PORT`, `RELAYOPS_MANAGEMENT_EXPOSE`.
 3. Java가 8080에서 뜬 뒤 `start.ps1 -IntelliJ`를 한 번 더 → 두 화면·입구가 `host.docker.internal:8080`으로 IntelliJ Java를 부름.
 4. 돌아갈 때: IntelliJ Java를 끄고 `stop.ps1` → `start.ps1 -SkipBuild`.
 
@@ -495,6 +496,61 @@ powershell -ExecutionPolicy Bypass -File .\deploy\pc\tunnel.ps1 -CopySecret # �
 | 시연 DB 복원(새 빈 볼륨·새 비밀값) | 체크섬 일치, `pg_restore` 성공, Flyway 59, 표 9개 행 수가 원본과 같음, 옛 비밀번호 401·새 비밀번호 로그인·타임라인 유지·새 쓰기·방문자 201·정책 색인 재생성 8/8, 내렸다 올려도 자료 유지 |
 | PowerShell 스크립트 | **실행하지 못함**(이 환경에 PowerShell 없음). 내용 검토만. 첫 실행 결과를 사용자가 확인 |
 | 실제 Vercel·Quick Tunnel | **확인하지 못함**(코워크 담당) |
+
+### 17-7. 뛰다가 아메리카노 실제 문의 연결 켜기 (2026-12-26, 운영자 결정, 설계서 2부 10장)
+
+러닝화 사이트 "뛰다가 아메리카노"는 정의 밖 고객사라 사람 전용으로만 잇는다. Java가 3분마다 사이트에서 문의를 가져와 사람 전용 상담으로 넣고, 상담사의 공개 답과 분류 기록을 사이트로 돌려보낸다. 이 고객사에는 자동 메시지가 하나도 나가지 않고, AI는 로컬 분류기의 유형 제안만 기록한다. 연결은 PC로 나가는 요청뿐이라 터널·입구는 바꾸지 않는다.
+
+켜는 순서(PowerShell, 저장소 루트):
+
+1. 사이트 쪽: 사이트 서버에 `CONTACT_SYNC_SECRET`을 넣고 다시 배포한다(사이트 저장소 작업, 이 저장소 밖).
+2. 이 PC에서 이 기능이 든 코드를 받고 `start.ps1`을 한 번 돌려 `.env`를 만든다. `.env`의 `RELAYOPS_F0_SEED_PASSWORD`가 저장소 기본값이면 Java가 연결을 시작하지 않는다(`start.ps1`이 만든 무작위 값이면 됨).
+3. `notepad .\deploy\synthetic\.env`로 두 줄을 더한다(명령 기록에 남지 않게 편집기로). 값은 화면·저장소·대화에 붙이지 않는다.
+   - `DDAIGA_SYNC_URL=https://<사이트 주소>` (끝의 `/`는 없어도 됨)
+   - `DDAIGA_SYNC_SECRET=<사이트의 CONTACT_SYNC_SECRET과 같은 값>`
+4. `powershell -ExecutionPolicy Bypass -File .\deploy\pc\start.ps1` (코드가 바뀌었으므로 처음은 빌드 포함). 끝 줄에 "뛰다가 아메리카노 연결: 켜짐"이 보이면 된다.
+5. 실제 문의를 볼 직원 소속을 넣는다(자동으로 넣지 않음). 이 계정 비밀번호를 아는 사람은 실제 문의를 읽을 수 있으므로 공개 시연에 나눠 준 계정이면 쓰지 않는다.
+
+```powershell
+docker exec relayops-synthetic-postgres-1 psql -U relayops -d relayops -c "INSERT INTO organization_members(organization_id, user_id, role) SELECT h.organization_id, u.id, 'MANAGER' FROM human_only_tenants h JOIN users u ON u.email_normalized = '<직원 이메일>' WHERE h.tenant_key = 'ddaiga-americano' ON CONFLICT DO NOTHING"
+```
+
+6. 3~4분 뒤 확인: 직원 화면에서 회사 "뛰다가 아메리카노"를 고르면 가져온 문의가 사람 전용 상담으로 보인다. 연결 이력은 아래로 본다(글 내용 없음).
+
+```powershell
+docker exec relayops-synthetic-postgres-1 psql -U relayops -d relayops -c "SELECT direction, result_code, count(*), max(created_at) FROM ddaiga_sync_log GROUP BY 1, 2 ORDER BY 4 DESC"
+```
+
+7. 측정: `Get-Content .\tools\ddaiga\metrics.sql | docker exec -i relayops-synthetic-postgres-1 psql -U relayops -d relayops` (가져온 문의, 첫 답까지 시간, 유형 제안 분포와 넘김 비율, 돌려보내기 성공률·재시도, 멈춤 뒤 몰려 들어온 문의).
+
+멈춤과 풀기: 사이트가 401을 주면 두 방향, 400·404(가져오기)나 응답 모양이 약속과 다르면 가져오기를 멈추고 Java 기록에 남긴다. 답·분류 하나가 400·404를 받으면 그 항목만 멈춘다. 원인(비밀값·주소·사이트 쪽 오류)을 고친 뒤 사람이 푼다.
+
+```powershell
+docker exec relayops-synthetic-postgres-1 psql -U relayops -d relayops -c "UPDATE ddaiga_sync_state SET inbound_halted_reason = NULL, outbound_halted_reason = NULL, halted_at = NULL"
+docker exec relayops-synthetic-postgres-1 psql -U relayops -d relayops -c "UPDATE ddaiga_outbound_replies SET stopped_reason = NULL, failed_attempts = 0, next_attempt_at = now() WHERE stopped_reason LIKE 'HTTP_%'; UPDATE ddaiga_outbound_labels SET stopped_reason = NULL, failed_attempts = 0, next_attempt_at = now() WHERE stopped_reason LIKE 'HTTP_%'"
+```
+
+끄기: `.env`에서 두 줄을 지우고 `start.ps1 -SkipBuild`. 받은 문의·상담·이력은 그대로 남는다.
+
+실제 문의 보호:
+
+| 항목 | 방법 |
+|---|---|
+| 백업 | `powershell -ExecutionPolicy Bypass -File .\deploy\pc\backup-db.ps1` → 저장소 밖 `%USERPROFILE%\RelayOps-backups\relayops-<시각>.dump`와 SHA-256. 복원은 `restore-db.ps1 -DumpPath <파일> -Sha256 <값>`(새 빈 볼륨에만) |
+| 초기화 | `reset.ps1`과 `local-repro.sh reset`은 실제 문의가 있으면 멈추고, 백업을 먼저 만든 뒤 두 번째 문구를 받아야 지운다 |
+| 지우기 | 이 고객사 자료를 지우는 보관·정리 작업은 만들지 않았다(운영자 결정: 지우지 않음) |
+| 원문 | 문의 원문은 DB의 상담 메시지에만 있다. 연결 이력·Java 기록에는 번호·건수·결과 코드만. 백업 파일을 저장소 폴더에 두지 않는다 |
+| 바깥 AI | 이 묶음의 Python은 `AI_PROVIDER: local` 고정이고 Java도 같은 값을 받는다. 누가 바깥 공급자로 바꾸면 Java가 이 고객사 글의 고객 의견·요약·초안 분석을 건너뛰고 이력에 `AI_SKIP`을 남긴다 |
+
+확인한 것과 못 한 것(2026-12-26, 이 작업 환경 Linux):
+
+| 확인 | 결과 |
+|---|---|
+| Java 통합 시험(가짜 사이트 서버, 실제 PostgreSQL) | `DdaigaSyncIntegrationTest` 통과: 같은 항목 두 번, 순서, 연결 거부·시간 초과·503 뒤 재시도, 401·400·404·응답 모양 틀림 멈춤, 답 고침·지움·종료, 분류 한 번, 자동 메시지 0건, 바깥 AI 설정에서 글이 나가지 않음, 주소 없음·기본 비밀번호면 꺼짐, 자기 스레드 타이머로 돎(스프링 예약 기능 없이), 측정 SQL이 지금 스키마에서 돎. `DdaigaDisabledByDefaultTest`: 주소가 없으면 워커 빈이 없고 받은 문의·이력 0 |
+| Compose·스크립트 구성 | CI "배포 구성 검사" 단계를 이 작업 환경에서 그대로 돌려 통과(합성·운영 Compose 구성, 합성 데모 설정, 관측 구성, 스크립트 문법) |
+| `local-repro.sh reset` 보호 | 지어낸 행 1건을 넣은 임시 DB에서: 멈춤·저장소 밖 백업(`pg_restore --list` 확인)·틀린 두 번째 문구면 볼륨 유지, 저장소 안 백업 위치 거부, 행이 없으면 원래 문구만 받음 |
+| PowerShell 스크립트(`reset.ps1`·`backup-db.ps1`·`start.ps1`·`intellij-env.ps1`) | PowerShell 7 구문 분석 오류 0. **Windows에서 실행하지 못함** |
+| 실제 사이트 연결 | **하지 않음**(운영자 PC에서 위 순서로) |
 
 ## 18. Kubernetes 확장(kind, 2026-10-29, 포트폴리오용 분산 실행 검증)
 

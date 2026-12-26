@@ -61,6 +61,14 @@ relayops:
   ai:
     enabled: ${RELAYOPS_AI_ENABLED:false}
     base-url: ${RELAYOPS_AI_BASE_URL:http://localhost:8000}
+    # Python이 읽는 것과 같은 공급자 값. Java는 이것으로 사람 전용 고객사의 글을 바깥 AI 경로로 보낼지 막을지 판단한다(설계서 2부 10장)
+    provider: ${AI_PROVIDER:local}
+    voc-provider: ${VOC_AI_PROVIDER:}
+  # 정의 밖 사람 전용 고객사(뛰다가 아메리카노) 사이트 연결. 주소와 비밀값이 둘 다 있을 때만 돈다(설계서 2부 10장, 배포 문서 17장)
+  ddaiga:
+    sync-url: ${DDAIGA_SYNC_URL:}
+    sync-secret: ${DDAIGA_SYNC_SECRET:}
+    interval: ${DDAIGA_SYNC_INTERVAL:PT3M}
   cs:
     # CS 문의의 AI 분석 대기열(V60). 켜면 접수는 할 일만 남기고 바로 응답하고, 역할 all·ai_worker가 꺼내 처리한다
     ai-queue:

@@ -123,6 +123,30 @@ case "${1:-up}" in
   down|stop) $DC down ;;
   # 초기화: 이 묶음의 볼륨까지 지운다. 되돌릴 수 없으므로 프로젝트 이름을 직접 입력해야 진행한다
   reset)
+    # 실제 고객사(뛰다가 아메리카노) 문의가 있으면 멈추고, 저장소 밖 백업을 만든 뒤 두 번째 문구까지 받아야 지운다(설계서 2부 10장, 배포 문서 17장)
+    if docker volume ls -q --filter name=relayops-synthetic_synthetic-pgdata | grep -q .; then
+      $DC up -d postgres >/dev/null
+      for _ in $(seq 1 60); do docker exec relayops-synthetic-postgres-1 pg_isready -U relayops -d relayops >/dev/null 2>&1 && break; sleep 2; done
+      real=$(docker exec relayops-synthetic-postgres-1 psql -U relayops -d relayops -Atc \
+        "SELECT CASE WHEN to_regclass('public.ddaiga_inbound_items') IS NULL THEN 0 ELSE (SELECT count(*) FROM ddaiga_inbound_items) END" 2>/dev/null || echo "?")
+      case "$real" in
+        ''|*[!0-9]*) echo "실제 고객사 문의가 있는지 확인하지 못해 지우지 않습니다." >&2; exit 1 ;;
+      esac
+      if [ "$real" -gt 0 ]; then
+        echo "멈춤: 이 DB에 뛰다가 아메리카노 실제 문의가 $real 건 있습니다. 먼저 저장소 밖으로 백업합니다." >&2
+        out="${RELAYOPS_BACKUP_DIR:-$HOME/RelayOps-backups}"
+        case "$(cd "$(dirname "$out")" 2>/dev/null && pwd)/$(basename "$out")/" in "$ROOT"/*) echo "백업은 저장소 밖에만 남깁니다." >&2; exit 1 ;; esac
+        mkdir -p "$out"; file="$out/relayops-$(date +%Y%m%d-%H%M%S).dump"
+        docker exec relayops-synthetic-postgres-1 pg_dump -U relayops -d relayops -Fc -f /tmp/relayops-backup.dump \
+          && docker cp relayops-synthetic-postgres-1:/tmp/relayops-backup.dump "$file" \
+          && [ "$(wc -c < "$file")" -ge 1024 ] || { echo "백업 실패로 초기화를 중단합니다." >&2; exit 1; }
+        docker exec relayops-synthetic-postgres-1 rm -f /tmp/relayops-backup.dump >/dev/null
+        (cd "$out" && sha256sum "$(basename "$file")" > "$(basename "$file").sha256")
+        echo "백업함: $file. 그래도 실제 문의까지 지우려면 DELETE-REAL-DDAIGA-INQUIRIES 을 입력:" >&2
+        read -r real_answer
+        [ "$real_answer" = "DELETE-REAL-DDAIGA-INQUIRIES" ] || { echo "취소(아무것도 지우지 않음)" >&2; exit 1; }
+      fi
+    fi
     echo "relayops-synthetic 묶음의 DB·정책 색인 볼륨을 지웁니다(되돌릴 수 없음). 진행하려면 RESET-RELAYOPS-SYNTHETIC 을 입력:" >&2
     read -r answer
     [ "$answer" = "RESET-RELAYOPS-SYNTHETIC" ] || { echo "취소" >&2; exit 1; }

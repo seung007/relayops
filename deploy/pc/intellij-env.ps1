@@ -16,6 +16,9 @@ $pairs = [ordered]@{
     'RELAYOPS_AUTH_KEY_HASH_SECRET'          = (Read-EnvValue 'RELAYOPS_AUTH_KEY_HASH_SECRET')
     'RELAYOPS_F0_SEED_PASSWORD'              = (Read-EnvValue 'RELAYOPS_F0_SEED_PASSWORD')
     'RELAYOPS_F0_SEED_PASSWORD_SYNC'         = (Read-EnvValue 'RELAYOPS_F0_SEED_PASSWORD_SYNC')
+    'AI_PROVIDER'                            = 'local'
+    'DDAIGA_SYNC_URL'                        = (Read-EnvValue 'DDAIGA_SYNC_URL')
+    'DDAIGA_SYNC_SECRET'                     = (Read-EnvValue 'DDAIGA_SYNC_SECRET')
     # 입구·화면 서버가 Docker 쪽에서 이 PC의 Java로 들어오는 주소. Docker Desktop에서 다르면 Java 기록의 접속 주소를 보고 맞춘다.
     'RELAYOPS_AUTH_TRUSTED_PROXIES'          = '172.28.0.0/16,127.0.0.1'
     'MANAGEMENT_SERVER_PORT'                 = '9464'
