@@ -5,7 +5,7 @@
 //   node tools/ddaiga/e2e/run.mjs --branch main    # 사이트의 다른 브랜치로
 //   node tools/ddaiga/e2e/run.mjs --prebuilt 3     # relayops-*:ddaiga-e2e 이미지를 미리 만들었을 때(숫자는 고객 화면을 만든 회사 번호)
 //   node tools/ddaiga/e2e/run.mjs --keep           # 끝나고 내리지 않는다(내리기: --down)
-//   node tools/ddaiga/e2e/run.mjs --down           # 이 시험이 띄운 묶음과 볼륨만 내린다
+//   node tools/ddaiga/e2e/run.mjs --down           # 이 시험이 띄운 묶음과 볼륨, 작업 폴더만 지운다
 //
 // 필요한 것: Node 20 이상, Docker, Java 17, git, PowerShell(Windows 5.1 이상, 다른 곳은 pwsh 7). 여유 디스크 5GB쯤.
 // 평소 묶음(relayops-synthetic)의 DB 볼륨·.env·이미지는 건드리지 않는다. 포트와 네트워크 주소가 겹치므로 평소 묶음이 떠 있으면 시작하지 않는다.
@@ -25,6 +25,7 @@ const WINDOWS = process.platform === "win32";
 const PROJECT = "relayops-ddaiga-e2e";
 const SITE_PROJECT = "relayops-ddaiga-e2e-site";
 const IMAGE_TAG = "ddaiga-e2e";
+const WORK_PREFIX = "relayops-ddaiga-e2e-";
 const APPS = ["backend", "ai", "web", "customer"];
 const SITE_PORT = 18950;
 const SITE_DB_PORT = 18951;
@@ -265,7 +266,7 @@ async function visitor(siteUrl, action, body) {
 async function main() {
   await preflight();
   const outside = volumesOutside();
-  const work = mkdtempSync(join(tmpdir(), "relayops-ddaiga-e2e-"));
+  const work = mkdtempSync(join(tmpdir(), WORK_PREFIX));
   const siteLog = join(work, "site.log");
   const processes = [];
   let site;
@@ -576,7 +577,8 @@ async function circle({ siteUrl, siteEnv, syncSecret, seedPassword, shell, openS
 
 if (opt.down) {
   down();
-  say("이 시험의 묶음과 볼륨을 내림");
+  for (const f of readdirSync(tmpdir()).filter((f) => f.startsWith(WORK_PREFIX))) rmSync(join(tmpdir(), f), { recursive: true, force: true });
+  say("이 시험의 묶음·볼륨·작업 폴더를 지움");
 } else {
   main().catch((e) => {
     console.error(`멈춤: ${e.message}`);
