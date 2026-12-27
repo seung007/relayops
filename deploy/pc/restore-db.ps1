@@ -2,6 +2,7 @@
 #   .\deploy\pc\restore-db.ps1 -DumpPath 'C:\받은 파일\relayops-demo.dump' -Sha256 881d9f3b...(manifest.json의 값)
 param([Parameter(Mandatory = $true)][string]$DumpPath, [Parameter(Mandatory = $true)][string]$Sha256)
 . "$PSScriptRoot\common.ps1"
+if ($script:Project -ne 'relayops-synthetic') { throw '이 스크립트는 평소 묶음(relayops-synthetic)에만 씁니다. RELAYOPS_PC_PROJECT 를 비우고 다시 실행하세요.' }
 $full = (Resolve-Path -LiteralPath $DumpPath).Path
 $actual = (Get-FileHash -LiteralPath $full -Algorithm SHA256).Hash
 if ($actual -ine $Sha256) { throw "SHA-256 불일치(받은 파일 $actual). 파일을 다시 받으세요." }

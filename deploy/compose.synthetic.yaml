@@ -23,7 +23,7 @@ services:
 
   ai:
     build: ../apps/ai
-    image: relayops-ai:synthetic-local
+    image: relayops-ai:${RELAYOPS_IMAGE_TAG:-synthetic-local}
     environment:
       AI_PROVIDER: local
       RELAYOPS_POLICY_INDEX_PATH: /data/policy-index.db
@@ -44,7 +44,7 @@ services:
 
   backend:
     build: ../apps/backend
-    image: relayops-backend:synthetic-local
+    image: relayops-backend:${RELAYOPS_IMAGE_TAG:-synthetic-local}
     depends_on:
       postgres:
         condition: service_healthy
@@ -96,7 +96,7 @@ services:
       context: ../apps/web
       args:
         RELAYOPS_BACKEND_URL: http://backend:8080
-    image: relayops-web:synthetic-local
+    image: relayops-web:${RELAYOPS_IMAGE_TAG:-synthetic-local}
     depends_on:
       backend:
         condition: service_healthy
@@ -112,7 +112,7 @@ services:
       args:
         RELAYOPS_BACKEND_URL: http://backend:8080
         NEXT_PUBLIC_VISITOR_ORGANIZATION_ID: ${VISITOR_ORGANIZATION_ID:-}
-    image: relayops-customer:synthetic-local
+    image: relayops-customer:${RELAYOPS_IMAGE_TAG:-synthetic-local}
     depends_on:
       backend:
         condition: service_healthy

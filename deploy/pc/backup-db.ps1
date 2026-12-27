@@ -5,6 +5,7 @@
 # 끝에 SHA-256을 찍고 같은 이름 .sha256 파일을 남긴다. 복원은 restore-db.ps1 -DumpPath <파일> -Sha256 <값>(새 빈 볼륨에만).
 param([string]$OutDir = (Join-Path $HOME 'RelayOps-backups'))
 . "$PSScriptRoot\common.ps1"
+if ($script:Project -ne 'relayops-synthetic') { throw '이 스크립트는 평소 묶음(relayops-synthetic)에만 씁니다. RELAYOPS_PC_PROJECT 를 비우고 다시 실행하세요.' }
 
 function Invoke-RelayOpsBackup([string]$Directory) {
     $repo = [System.IO.Path]::GetFullPath($script:Root).TrimEnd('\') + '\'

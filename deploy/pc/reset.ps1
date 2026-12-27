@@ -2,6 +2,7 @@
 # 실제 고객사(뛰다가 아메리카노) 문의가 DB에 있으면 먼저 멈추고 건수를 보인 뒤, 저장소 밖으로 백업을 만들고(실패하면 중단)
 # 따로 정한 두 번째 문구까지 입력해야 지운다(설계서 2부 10장 "실제 문의 보호", 배포 문서 17장). 확인하지 못하면 지우지 않는다.
 . "$PSScriptRoot\common.ps1"
+if ($script:Project -ne 'relayops-synthetic') { throw '이 스크립트는 평소 묶음(relayops-synthetic)에만 씁니다. RELAYOPS_PC_PROJECT 를 비우고 다시 실행하세요.' }
 . "$PSScriptRoot\backup-db.ps1"
 
 $volume = @(& docker volume ls -q --filter 'name=relayops-synthetic_synthetic-pgdata')

@@ -1,0 +1,41 @@
+# 맞물림 시험(tools/ddaiga/e2e/run.mjs)만 쓰는 사이트 쪽 임시 DB: PostgreSQL + PostgREST + 주소 앞머리(/rest/v1)를 떼는 입구.
+# Supabase 자리를 대신한다. 이 컴퓨터 안(127.0.0.1)에서만 열고, 값은 run.mjs가 돌 때마다 새로 만든다.
+name: relayops-ddaiga-e2e-site
+
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_PASSWORD: ${SITE_DB_PASSWORD:?}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      # 사이트의 알림 SQL이 pg_net 확장을 켠다. 이름만 있는 빈 확장이라 바깥으로 아무것도 보내지 않는다
+      - ./pg_net.control:/usr/local/share/postgresql/extension/pg_net.control:ro
+      - ./pg_net--0.1.sql:/usr/local/share/postgresql/extension/pg_net--0.1.sql:ro
+    healthcheck:
+      # 처음 만들 때 잠깐 뜨는 준비용 서버는 소켓만 받으므로 TCP로 본다
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres"]
+      interval: 2s
+      timeout: 3s
+      retries: 60
+
+  rest:
+    image: postgrest/postgrest:v12.2.3
+    depends_on:
+      db: {condition: service_healthy}
+    environment:
+      PGRST_DB_URI: postgres://authenticator:${SITE_DB_PASSWORD:?}@db:5432/postgres
+      PGRST_DB_SCHEMAS: public
+      PGRST_DB_ANON_ROLE: anon
+      PGRST_JWT_SECRET: ${SITE_JWT_SECRET:?}
+
+  gateway:
+    image: caddy:2-alpine
+    depends_on: [rest]
+    ports:
+      - "127.0.0.1:${SITE_DB_PORT:?}:8000"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+
+volumes:
+  pgdata:

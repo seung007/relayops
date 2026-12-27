@@ -2,9 +2,13 @@
 # Windows PowerShell 5.1·PowerShell 7 모두. 비밀값은 deploy\synthetic\.env에만 두고 화면에 찍지 않는다.
 $ErrorActionPreference = 'Stop'
 $script:Root = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
-$script:EnvFile = Join-Path $script:Root 'deploy\synthetic\.env'
+# 평소 묶음과 섞이지 않게 따로 이름 붙여 돌릴 때만 두 값을 준다(맞물림 시험 tools/ddaiga/e2e). 없으면 평소 묶음 그대로다.
+$script:Project = if ($env:RELAYOPS_PC_PROJECT) { $env:RELAYOPS_PC_PROJECT } else { 'relayops-synthetic' }
+$script:EnvFile = if ($env:RELAYOPS_PC_ENV_FILE) { $env:RELAYOPS_PC_ENV_FILE } else { Join-Path $script:Root 'deploy\synthetic\.env' }
+if ($env:RELAYOPS_PC_PROJECT -and -not $env:RELAYOPS_PC_ENV_FILE) { throw 'RELAYOPS_PC_PROJECT 를 쓰면 RELAYOPS_PC_ENV_FILE 도 따로 줘야 합니다(평소 .env 를 바꾸지 않게).' }
 $script:ComposeFile = Join-Path $script:Root 'deploy\compose.synthetic.yaml'
 $script:IntelliJCompose = Join-Path $script:Root 'deploy\compose.pc-intellij.yaml'
+$script:DdaigaCompose = Join-Path $script:Root 'deploy\compose.ddaiga.yaml'
 
 function New-Hex([int]$bytes) {
     $b = New-Object byte[] $bytes
@@ -52,12 +56,15 @@ function Initialize-EnvFile {
     }
 }
 
-function Invoke-Compose {
-    param([switch]$IntelliJ, [Parameter(ValueFromRemainingArguments = $true)][string[]]$Rest)
+# 단순 함수로 둔다. [Parameter()]를 붙이면 PowerShell 공통 매개변수가 생겨 docker에 갈 -d를 -Debug로, -v를 -Verbose로 삼킨다
+# (up이 앞에서 멈춰 서고 down이 볼륨을 남김. 시험: deploy/tests/pc-compose-args-test.ps1).
+function Invoke-Compose([switch]$IntelliJ) {
     $files = @('-f', $script:ComposeFile)
     if ($IntelliJ) { $files += @('-f', $script:IntelliJCompose) }
-    & docker compose @files --env-file $script:EnvFile @Rest
-    if ($LASTEXITCODE -ne 0) { throw "docker compose $($Rest -join ' ') 실패(종료 코드 $LASTEXITCODE)" }
+    # 뛰다가 아메리카노 연결을 켠 때만 Java에 바깥으로 나가는 네트워크를 더한다. IntelliJ로 돌리는 Java는 컨테이너가 아니라 필요 없다
+    elseif ((Read-EnvValue 'DDAIGA_SYNC_URL') -and (Read-EnvValue 'DDAIGA_SYNC_SECRET')) { $files += @('-f', $script:DdaigaCompose) }
+    & docker compose -p $script:Project @files --env-file $script:EnvFile @args
+    if ($LASTEXITCODE -ne 0) { throw "docker compose $($args -join ' ') 실패(종료 코드 $LASTEXITCODE)" }
 }
 
 function Wait-Healthy([string]$container, [int]$seconds = 300) {
@@ -72,7 +79,7 @@ function Wait-Healthy([string]$container, [int]$seconds = 300) {
 }
 
 function Get-VisitorOrganizationId {
-    $id = & docker exec relayops-synthetic-postgres-1 psql -U relayops -d relayops -Atc "SELECT id FROM organizations WHERE name = 'F0 시험 회사 A'" 2>$null
+    $id = & docker exec "$($script:Project)-postgres-1" psql -U relayops -d relayops -Atc "SELECT id FROM organizations WHERE name = 'F0 시험 회사 A'" 2>$null
     if ($LASTEXITCODE -ne 0) { return $null }
     return ($id | Out-String).Trim()
 }

@@ -156,6 +156,8 @@ jobs:
           bash deploy/tests/synthetic-demo-config-test.sh
           # 비파괴 비밀값 교체: 바꾼 키만 달라지고 .env·DB 볼륨을 지우지 않음(가짜 docker)
           bash deploy/tests/rotate-secret-test.sh </dev/null
+          # PC 스크립트가 docker에 -d·-v를 그대로 넘기고, 연결 값이 다 있을 때만 바깥 네트워크 파일을 붙임(가짜 docker)
+          pwsh -NoProfile -File deploy/tests/pc-compose-args-test.ps1
           d=sha256:$(printf '0%.0s' $(seq 64))
           SHA=$(git rev-parse HEAD) IMAGE_BASE=ghcr.io/example BACKEND=$d AI=$d WEB=$d CUSTOMER=$d python3 deploy/release-record.py | python3 -c \
             "import json,sys; r=json.load(sys.stdin); assert all('@sha256:' in v for v in r['images'].values()) and r['database']['schemaVersion'] > 0 and r['platforms'] == ['linux/amd64']"

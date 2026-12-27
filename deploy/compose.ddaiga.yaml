@@ -1,0 +1,12 @@
+# 정의 밖 사람 전용 고객사(뛰다가 아메리카노) 연결을 켠 때만 compose.synthetic.yaml에 더하는 파일(설계서 2부 10장, 배포 문서 17-7).
+# 합성 묶음의 Java는 바깥이 막힌 내부 네트워크(app·data)에만 있어 사이트에 닿을 수 없다. 여기서 Java 하나에만 바깥으로 나가는 네트워크를 더한다.
+# Python·DB·두 화면은 그대로다(Python은 계속 바깥 연결 없음). 바깥에서 들어오는 포트는 열지 않는다.
+# deploy/pc/common.ps1과 deploy/synthetic/local-repro.sh가 .env에 DDAIGA_SYNC_URL·DDAIGA_SYNC_SECRET이 둘 다 있을 때만 스스로 붙인다.
+services:
+  backend:
+    environment:
+      DDAIGA_SYNC_INTERVAL: ${DDAIGA_SYNC_INTERVAL:-PT3M}
+    networks: [ddaiga-out]
+
+networks:
+  ddaiga-out:

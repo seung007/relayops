@@ -10,7 +10,10 @@ set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(cd "$HERE/../.." && pwd)"
 ENV="$HERE/.env"
-DC="docker compose -f $ROOT/deploy/compose.synthetic.yaml --env-file $ENV"
+# 뛰다가 아메리카노 연결 값 두 개가 다 있을 때만 Java에 바깥으로 나가는 네트워크를 더한다(deploy/compose.ddaiga.yaml)
+DDAIGA=""
+if grep -qs '^DDAIGA_SYNC_URL=.' "$ENV" && grep -qs '^DDAIGA_SYNC_SECRET=.' "$ENV"; then DDAIGA="-f $ROOT/deploy/compose.ddaiga.yaml"; fi
+DC="docker compose -f $ROOT/deploy/compose.synthetic.yaml $DDAIGA --env-file $ENV"
 STAFF=http://127.0.0.1:18880
 CUSTOMER=http://127.0.0.1:18881
 # 합성 시드 직원 공통 비밀번호: .env에 새 값이 있으면 그 값, 없으면 검증 전용 기본값(application-f0.yml)

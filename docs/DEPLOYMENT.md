@@ -508,7 +508,7 @@ powershell -ExecutionPolicy Bypass -File .\deploy\pc\tunnel.ps1 -CopySecret # �
 3. `notepad .\deploy\synthetic\.env`로 두 줄을 더한다(명령 기록에 남지 않게 편집기로). 값은 화면·저장소·대화에 붙이지 않는다.
    - `DDAIGA_SYNC_URL=https://<사이트 주소>` (끝의 `/`는 없어도 됨)
    - `DDAIGA_SYNC_SECRET=<사이트의 CONTACT_SYNC_SECRET과 같은 값>`
-4. `powershell -ExecutionPolicy Bypass -File .\deploy\pc\start.ps1` (코드가 바뀌었으므로 처음은 빌드 포함). 끝 줄에 "뛰다가 아메리카노 연결: 켜짐"이 보이면 된다.
+4. `powershell -ExecutionPolicy Bypass -File .\deploy\pc\start.ps1` (코드가 바뀌었으므로 처음은 빌드 포함). 끝 줄에 "뛰다가 아메리카노 연결: 켜짐"이 보이면 된다. 두 값이 다 있으면 스크립트가 `deploy/compose.ddaiga.yaml`을 스스로 더해 Java 하나에만 바깥으로 나가는 길을 붙인다. `docker compose`를 손으로 부르면 이 파일이 빠져 가져오기가 계속 `RETRY_TRANSPORT`가 되므로 스크립트로 띄운다.
 5. 실제 문의를 볼 직원 소속을 넣는다(자동으로 넣지 않음). 이 계정 비밀번호를 아는 사람은 실제 문의를 읽을 수 있으므로 공개 시연에 나눠 준 계정이면 쓰지 않는다.
 
 ```powershell
@@ -551,6 +551,20 @@ docker exec relayops-synthetic-postgres-1 psql -U relayops -d relayops -c "UPDAT
 | `local-repro.sh reset` 보호 | 지어낸 행 1건을 넣은 임시 DB에서: 멈춤·저장소 밖 백업(`pg_restore --list` 확인)·틀린 두 번째 문구면 볼륨 유지, 저장소 안 백업 위치 거부, 행이 없으면 원래 문구만 받음 |
 | PowerShell 스크립트(`reset.ps1`·`backup-db.ps1`·`start.ps1`·`intellij-env.ps1`) | PowerShell 7 구문 분석 오류 0. **Windows에서 실행하지 못함** |
 | 실제 사이트 연결 | **하지 않음**(운영자 PC에서 위 순서로) |
+
+사이트 코드와 맞물려 돌리기(2026-12-28 더함): 사이트의 실제 코드와 이 묶음을 한 컴퓨터에서 이어 한 바퀴 돌린다. 실제 Supabase·Vercel 값과 실제 문의는 쓰지 않는다. CI에는 넣지 않는다.
+
+```powershell
+node tools/ddaiga/e2e/run.mjs
+```
+
+평소 묶음과 따로 이름 붙인 묶음(`relayops-ddaiga-e2e`)·볼륨·이미지·환경 파일로 돌고 끝나면 그것만 지운다. 포트와 네트워크 주소가 겹쳐서 평소 묶음이 떠 있으면 시작하지 않으니 `stop.ps1`로 먼저 내린다(자료는 남음). 선택은 파일 맨 위 주석에 있다.
+
+| 확인(2026-12-28, 이 작업 환경 Linux, PowerShell 7) | 결과 |
+|---|---|
+| 맞물려 한 바퀴 | 사이트 `94c85d0`과 16걸음 통과. 그중 답 고치기·지우기는 직원 주소가 403이라 DB에 같은 변경을 넣어 사이트까지 가는 길만 봄 |
+| `start.ps1 -SkipBuild` | 실제 Docker에서 끝까지 돎. 이미지 빌드 부분(`gradlew.bat`)과 Windows PowerShell 5.1은 **실행하지 못함** |
+| 이때 찾아 고친 것 | ① PC 묶음의 Java가 바깥에 닿지 못함 ② `http` 주소의 사이트가 Java의 요청을 끊음(HTTP/2 업그레이드 머리글) ③ PC 스크립트가 `up -d`의 `-d`와 `down -v`의 `-v`를 삼킴(앞에서 멈춰 섬, 볼륨이 남음) |
 
 ## 18. Kubernetes 확장(kind, 2026-10-29, 포트폴리오용 분산 실행 검증)
 

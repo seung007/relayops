@@ -22,7 +22,7 @@ if ($IntelliJ) {
     Invoke-Compose -IntelliJ up -d @build web customer caddy
 } else {
     Invoke-Compose up -d @build postgres ai backend
-    Wait-Healthy 'relayops-synthetic-backend-1' 600
+    Wait-Healthy "$($script:Project)-backend-1" 600
     $org = Get-VisitorOrganizationId
     if (-not $org) { throw '합성 회사 A 번호를 DB에서 읽지 못함' }
     $prev = Read-EnvValue 'VISITOR_ORGANIZATION_ID'
