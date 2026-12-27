@@ -156,7 +156,7 @@ class DdaigaSyncIntegrationTest {
                 .isEqualTo(DdaigaInbound.DEFAULT_SUBJECT);
         assertThat(db.queryForList("SELECT body FROM messages WHERE conversation_id = ? ORDER BY id", String.class, conversation))
                 .containsExactly("평소 260을 신는데 이 모델도 260이면 될까요?", "발볼이 넓은 편이라 한 번 더 여쭤요.");
-        assertThat(db.queryForObject("SELECT inbound_cursor FROM ddaiga_sync_state WHERE organization_id = ?", String.class, org)).isEqualTo("c4");
+        assertThat(db.queryForObject("SELECT inbound_cursor FROM ddaiga_sync_state WHERE organization_id = ?", String.class, org)).isEqualTo(FakeSite.cursor(4));
 
         // 커서를 처음으로 되돌려 같은 항목을 모두 다시 받아도 새 행이 생기지 않는다
         int messages = countMessages();
@@ -216,7 +216,7 @@ class DdaigaSyncIntegrationTest {
 
         unhalt();
         SITE.rawNext = "{\"items\":[{\"ref\":\"not-a-uuid\",\"kind\":\"inquiry\",\"inquiryRef\":\"" + UUID.randomUUID()
-                + "\",\"body\":\"지어낸 글\",\"createdAt\":\"2026-12-26T00:00:00Z\"}],\"nextCursor\":\"c9\"}";
+                + "\",\"body\":\"지어낸 글\",\"createdAt\":\"2026-12-26T00:00:00Z\"}],\"nextCursor\":\"" + FakeSite.cursor(9) + "\"}";
         int before = countMessages();
         assertThat(inbound.runOnce().code()).isEqualTo("HALT_INVALID_RESPONSE");
         assertThat(countMessages()).isEqualTo(before);
@@ -293,7 +293,44 @@ class DdaigaSyncIntegrationTest {
         assertThat(outbound.runOnce().sent()).isEqualTo(1);
         assertThat(SITE.lastReplyPost.path("replyRef").asText()).isEqualTo(replyRef(second)); // 마지막 공개 답에 closed
         assertThat(SITE.lastReplyPost.path("status").asText()).isEqualTo("closed");
+        assertThat(SITE.statusOf(inquiry)).isEqualTo("closed");
         assertThat(outbound.runOnce().sent()).isZero();
+    }
+
+    /** 문의의 상태는 가장 늦은 답(고친 시각, 없으면 쓴 시각)의 것이다. 앞의 답을 나중에 고쳤으면 그 답을 closed로 다시 보내야 사이트가 끝난 줄 안다. */
+    @Test
+    void closingSendsClosedOnTheLatestReplyByTimeSoTheSiteCloses() {
+        UUID inquiry = UUID.randomUUID();
+        SITE.publish(item("inquiry", inquiry, "끈 길이 문의", "이 신발 끈이 몇 센티인가요?"));
+        inbound.runOnce();
+        long conversation = conversationOf(inquiry);
+        long first = agentReply(conversation, "끈은 120센티예요.");
+        long second = agentReply(conversation, "여분 끈도 들어 있어요.");
+        assertThat(outbound.runOnce().sent()).isEqualTo(2);
+        assertThat(SITE.statusOf(inquiry)).isEqualTo("answered");
+
+        conversations.editMessage(org, manager, first, "끈은 122센티예요."); // 앞의 답이 가장 늦은 답이 된다
+        assertThat(outbound.runOnce().sent()).isEqualTo(1);
+        close(conversation);
+        assertThat(outbound.runOnce().sent()).isEqualTo(1);
+        assertThat(SITE.lastReplyPost.path("replyRef").asText()).isEqualTo(replyRef(first));
+        assertThat(SITE.lastReplyPost.path("status").asText()).isEqualTo("closed");
+        assertThat(SITE.statusOf(inquiry)).isEqualTo("closed");
+        assertThat(SITE.replies.get(replyRef(second)).path("status").asText()).isEqualTo("answered");
+        assertThat(outbound.runOnce().sent()).isZero();
+    }
+
+    /** 공개 답 없이 끝난 상담은 보내지 않는다. 직원은 최종 답 없이 해결로 바꿀 수 없으므로 남는 길은 고객 대기에서 기한이 지나 끝내는 것뿐이다. */
+    @Test
+    void closingWithoutAPublicReplySendsNothing() {
+        UUID inquiry = UUID.randomUUID();
+        SITE.publish(item("inquiry", inquiry, null, "잘못 보낸 글이에요."));
+        inbound.runOnce();
+        conversations.transition(org, manager, conversationOf(inquiry), ConversationStatus.SNOOZED, "추가 정보 대기", "방문자 글 대기", Instant.now().plusSeconds(3600), null);
+        conversations.transition(org, manager, conversationOf(inquiry), ConversationStatus.CLOSED, "정보 대기 만료", null, null, ResolutionOutcome.ABANDONED_NO_RESPONSE);
+        assertThat(outbound.runOnce().sent()).isZero();
+        assertThat(SITE.replyPosts.get()).isZero();
+        assertThat(SITE.statusOf(inquiry)).isEqualTo("received");
     }
 
     @Test
@@ -379,6 +416,62 @@ class DdaigaSyncIntegrationTest {
         assertThat(SITE.labelPosts.get()).isEqualTo(posts); // 한 번만
         // 경로 판정·자동 처리는 그대로 막혀 있다(제안은 기록일 뿐)
         assertThat(db.queryForObject("SELECT count(*) FROM ax_analysis_runs WHERE conversation_id = ?", Integer.class, conversation)).isZero();
+    }
+
+    /** 점수가 없는 제안은 confidence를 빼고 보내고, 사이트는 받는다. */
+    @Test
+    void suggestionWithoutScoresIsSentWithoutConfidence() {
+        UUID inquiry = UUID.randomUUID();
+        SITE.publish(item("inquiry", inquiry, "배송 문의", "언제쯤 받을 수 있나요?"));
+        inbound.runOnce();
+        long conversation = conversationOf(inquiry);
+        TypeSuggestions.Outcome outcome = suggestions.suggest(org, conversation, request -> new TypeSuggestions.Reply(
+                request.requestId(), "UNKNOWN", List.of(), true, "NO_SCORE", MODEL,
+                TypeSuggestions.inputHash(request.sourceId(), request.sourceRevision(), request.inputCutoff(), request.texts()), 3.0));
+        assertThat(outcome.result()).isEqualTo(TypeSuggestions.Result.STORED);
+
+        DdaigaOutbound.Result sent = outbound.runOnce();
+        assertThat(sent.sent()).isEqualTo(1);
+        assertThat(sent.stopped()).isZero();
+        JsonNode ai = SITE.labels.values().iterator().next();
+        assertThat(ai.has("confidence")).isFalse();
+        assertThat(ai.path("rejected").asBoolean()).isTrue();
+        assertThat(ai.path("modelVersion").asText()).isEqualTo(MODEL);
+    }
+
+    // ── 약속 ─────────────────────────────────────────────────────────
+
+    /** 가짜 사이트가 약속만큼 엄한지 본다. 같은 표를 `tools/ddaiga/e2e`가 실제 사이트에 그대로 돌린다. */
+    @Test
+    void fakeSiteAnswersTheSharedContractCases() throws Exception {
+        UUID inquiry = UUID.randomUUID();
+        UUID other = UUID.randomUUID();
+        SITE.publish(item("inquiry", inquiry, "첫 문의", "지어낸 첫 문의예요."));
+        SITE.publish(item("inquiry", other, "둘째 문의", "지어낸 둘째 문의예요."));
+        JsonNode cases = JSON.readTree(getClass().getResourceAsStream("/ddaiga/contract-cases.json"));
+        java.net.http.HttpClient http = java.net.http.HttpClient.newHttpClient();
+        for (JsonNode pull : cases.path("pulls")) {
+            var request = java.net.http.HttpRequest.newBuilder(java.net.URI.create(SITE.url() + "/api/contact/sync?" + pull.path("query").asText()))
+                    .header("Authorization", "Bearer test-sync-secret-not-real").GET().build();
+            assertThat(http.send(request, java.net.http.HttpResponse.BodyHandlers.discarding()).statusCode())
+                    .as(pull.path("name").asText()).isEqualTo(pull.path("expect").asInt());
+        }
+        Map<String, String> values = new java.util.HashMap<>(Map.of("$INQUIRY", inquiry.toString(), "$OTHER", other.toString(),
+                "$LONG", "가".repeat(4000), "$TOO_LONG", "가".repeat(4001), "$REF200", "r".repeat(200), "$REF201", "r".repeat(201)));
+        for (JsonNode post : cases.path("posts")) {
+            com.fasterxml.jackson.databind.node.ObjectNode body = post.path("body").deepCopy();
+            body.properties().forEach(field -> {
+                String text = field.getValue().asText();
+                if (text.startsWith("$")) body.put(field.getKey(), values.computeIfAbsent(text, name -> UUID.randomUUID().toString()));
+            });
+            var request = java.net.http.HttpRequest.newBuilder(java.net.URI.create(SITE.url() + "/api/contact/sync/" + post.path("path").asText()))
+                    .header("Authorization", "Bearer test-sync-secret-not-real")
+                    .POST(java.net.http.HttpRequest.BodyPublishers.ofString(body.toString())).build();
+            String name = post.path("name").asText();
+            assertThat(http.send(request, java.net.http.HttpResponse.BodyHandlers.discarding()).statusCode()).as(name).isEqualTo(post.path("expect").asInt());
+            if (post.has("siteStatus")) assertThat(SITE.statusOf(inquiry)).as(name).isEqualTo(post.path("siteStatus").asText());
+        }
+        assertThat(SITE.labels.keySet()).hasSize(4); // 같은 labelRef는 한 줄
     }
 
     // ── 자동 메시지 0건 ──────────────────────────────────────────────
@@ -547,6 +640,11 @@ class DdaigaSyncIntegrationTest {
         return db.queryForObject("SELECT max(id) FROM messages WHERE conversation_id = ? AND sender_type = 'AGENT' AND NOT is_internal", Long.class, conversation);
     }
 
+    void close(long conversation) {
+        conversations.transition(org, manager, conversation, ConversationStatus.RESOLVED, "답변 완료", null, null, null);
+        conversations.transition(org, manager, conversation, ConversationStatus.CLOSED, "종료", null, null, ResolutionOutcome.CONFIRMED_RESOLVED);
+    }
+
     String replyRef(long messageId) {
         return db.queryForObject("SELECT reply_ref::text FROM ddaiga_outbound_replies WHERE message_id = ?", String.class, messageId);
     }
@@ -573,7 +671,7 @@ class DdaigaSyncIntegrationTest {
 
     static Map<String, Object> item(String kind, UUID inquiryRef, String subject, String body) {
         Map<String, Object> item = new LinkedHashMap<>();
-        item.put("ref", UUID.randomUUID().toString());
+        item.put("ref", (kind.equals("inquiry") ? inquiryRef : UUID.randomUUID()).toString()); // inquiry의 inquiryRef는 ref와 같다
         item.put("kind", kind);
         item.put("inquiryRef", inquiryRef.toString());
         if (subject != null) item.put("subject", subject);
@@ -582,13 +680,14 @@ class DdaigaSyncIntegrationTest {
         return item;
     }
 
-    /** 두 서버 사이 약속대로 움직이는 가짜 사이트. 실제 사이트 코드가 아니다. */
+    /** 두 서버 사이 약속대로 움직이는 가짜 사이트. 실제 사이트 코드가 아니며, 거절하는 모양은 실제 사이트와 같게 둔다(contract-cases.json). */
     static final class FakeSite {
         final HttpServer server;
         final List<Map<String, Object>> items = Collections.synchronizedList(new ArrayList<>());
         final Set<String> inquiries = ConcurrentHashMap.newKeySet();
         final Map<String, JsonNode> replies = new ConcurrentHashMap<>();
         final Map<String, JsonNode> labels = new ConcurrentHashMap<>();
+        final Map<String, Status> statuses = new ConcurrentHashMap<>();
         final List<String> aiRequests = Collections.synchronizedList(new ArrayList<>());
         final Deque<Integer> forced = new java.util.concurrent.ConcurrentLinkedDeque<>();
         final AtomicInteger dropConnections = new AtomicInteger();
@@ -598,6 +697,19 @@ class DdaigaSyncIntegrationTest {
         volatile String rawNext;
         volatile JsonNode lastReplyPost;
         volatile String lastAuthorization;
+
+        record Status(String status, Instant at) {}
+
+        /** 커서는 뜻을 풀지 않는 글자다. 주소에서 인코딩해야만 살아남는 글자(+ &)를 일부러 섞는다. */
+        static String cursor(int position) {
+            return "c+&" + position;
+        }
+
+        /** 사이트가 방문자에게 보이는 문의 상태. 답이 없으면 received. */
+        String statusOf(UUID inquiry) {
+            Status status = statuses.get(inquiry.toString());
+            return status == null ? "received" : status.status();
+        }
 
         private FakeSite(HttpServer server) {
             this.server = server;
@@ -625,6 +737,9 @@ class DdaigaSyncIntegrationTest {
             inquiries.clear();
             replies.clear();
             labels.clear();
+            statuses.clear();
+            replyPosts.set(0);
+            labelPosts.set(0);
             aiRequests.clear();
             forced.clear();
             dropConnections.set(0);
@@ -697,13 +812,15 @@ class DdaigaSyncIntegrationTest {
                     query.put(kv[0], kv.length > 1 ? java.net.URLDecoder.decode(kv[1], StandardCharsets.UTF_8) : "");
                 }
             }
-            int limit = Integer.parseInt(query.getOrDefault("limit", "20"));
-            if (limit < 1 || limit > 50) {
+            String limitText = query.getOrDefault("limit", "20");
+            int limit = limitText.matches("\\d{1,2}") ? Integer.parseInt(limitText) : 0;
+            String after = query.get("after");
+            boolean cursorOk = after == null || after.matches("c\\+&\\d+");
+            if (limit < 1 || limit > 50 || !cursorOk) {
                 respond(exchange, 400, "{}");
                 return;
             }
-            String after = query.get("after");
-            int start = after == null ? 0 : Integer.parseInt(after.substring(1));
+            int start = after == null ? 0 : Integer.parseInt(after.substring(3));
             List<Map<String, Object>> page = new ArrayList<>();
             List<Map<String, Object>> snapshot;
             synchronized (items) {
@@ -712,7 +829,7 @@ class DdaigaSyncIntegrationTest {
             for (int i = start; i < snapshot.size() && page.size() < limit; i++) page.add(snapshot.get(i));
             Map<String, Object> body = new LinkedHashMap<>();
             body.put("items", page);
-            body.put("nextCursor", page.isEmpty() ? after : "c" + (start + page.size()));
+            body.put("nextCursor", page.isEmpty() ? after : cursor(start + page.size()));
             respond(exchange, 200, JSON.writeValueAsString(body));
         }
 
@@ -720,21 +837,36 @@ class DdaigaSyncIntegrationTest {
             replyPosts.incrementAndGet();
             JsonNode body = read(exchange);
             lastReplyPost = body;
-            if (!body.path("replyRef").isTextual() || !body.path("body").isTextual() || body.path("body").asText().length() > 4000) {
+            if (!replyShape(body)) {
                 respond(exchange, 400, "{}");
                 return;
             }
-            if (!inquiries.contains(body.path("inquiryRef").asText())) {
+            String inquiry = body.path("inquiryRef").asText();
+            if (!inquiries.contains(inquiry)) {
                 respond(exchange, 404, "{}");
                 return;
             }
-            replies.merge(body.path("replyRef").asText(), body, (old, now) -> newer(now, old) ? now : old);
+            JsonNode old = replies.get(body.path("replyRef").asText());
+            if (old != null && !old.path("inquiryRef").asText().equals(inquiry)) {
+                respond(exchange, 400, "{}"); // 같은 replyRef가 다른 문의로
+                return;
+            }
+            if (old == null || newer(body, old)) replies.put(body.path("replyRef").asText(), body);
+            // 문의의 상태는 가장 늦은 답의 것, 시각이 같으면 closed가 이긴다
+            Instant at = time(body.hasNonNull("editedAt") ? body.path("editedAt") : body.path("createdAt"));
+            String status = body.path("status").asText();
+            statuses.merge(inquiry, new Status(status, at), (now, next) -> next.at().isAfter(now.at())
+                    || next.at().equals(now.at()) && next.status().equals("closed") ? next : now);
             respond(exchange, 200, "{\"ok\":true}");
         }
 
         void label(HttpExchange exchange) throws IOException {
             labelPosts.incrementAndGet();
             JsonNode body = read(exchange);
+            if (!labelShape(body)) {
+                respond(exchange, 400, "{}");
+                return;
+            }
             if (!inquiries.contains(body.path("inquiryRef").asText())) {
                 respond(exchange, 404, "{}");
                 return;
@@ -743,11 +875,49 @@ class DdaigaSyncIntegrationTest {
             respond(exchange, 200, "{\"ok\":true}");
         }
 
+        static boolean replyShape(JsonNode b) {
+            boolean deleted = b.path("deleted").asBoolean(false);
+            if (b.hasNonNull("deleted") && !b.path("deleted").isBoolean()) return false;
+            String text = b.path("body").asText("");
+            if (!b.path("body").isTextual() && !(deleted && !b.hasNonNull("body"))) return false;
+            if (text.codePointCount(0, text.length()) > 4000 || !deleted && text.isBlank()) return false;
+            if (b.hasNonNull("editedAt") ? time(b.path("editedAt")) == null : deleted) return false;
+            return ref(b.path("replyRef")) && uuid(b.path("inquiryRef")) && time(b.path("createdAt")) != null
+                    && Set.of("answered", "closed").contains(b.path("status").asText());
+        }
+
+        static boolean labelShape(JsonNode b) {
+            if (!ref(b.path("labelRef")) || !uuid(b.path("inquiryRef")) || time(b.path("createdAt")) == null) return false;
+            if (!b.path("type").asText().matches("[A-D][1-9]|E[1-6]|UNKNOWN")) return false;
+            if (b.path("source").asText().equals("human")) return !b.hasNonNull("confidence") && !b.hasNonNull("rejected") && !b.hasNonNull("modelVersion");
+            if (!b.path("source").asText().equals("ai")) return false;
+            if (b.hasNonNull("confidence")) {
+                double confidence = b.path("confidence").isNumber() ? b.path("confidence").asDouble() : -1;
+                if (confidence < 0 || confidence > 1) return false;
+            }
+            return b.path("rejected").isBoolean() && b.path("modelVersion").isTextual() && !b.path("modelVersion").asText().isBlank();
+        }
+
+        static boolean ref(JsonNode v) {
+            return v.isTextual() && !v.asText().isBlank() && v.asText().length() <= 200;
+        }
+
+        static boolean uuid(JsonNode v) {
+            return v.asText().matches("(?i)[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}");
+        }
+
+        static Instant time(JsonNode v) {
+            try {
+                return OffsetDateTime.parse(v.asText()).toInstant();
+            } catch (java.time.format.DateTimeParseException e) {
+                return null;
+            }
+        }
+
+        /** 같은 replyRef의 내용은 editedAt이 더 새로울 때만 바뀐다. */
         static boolean newer(JsonNode now, JsonNode old) {
-            if (!now.path("editedAt").isTextual()) return !old.path("editedAt").isTextual() && !now.path("status").asText().equals(old.path("status").asText());
-            if (!old.path("editedAt").isTextual()) return true;
-            return OffsetDateTime.parse(now.path("editedAt").asText()).isAfter(OffsetDateTime.parse(old.path("editedAt").asText()))
-                    || !now.path("status").asText().equals(old.path("status").asText());
+            if (!now.hasNonNull("editedAt")) return false;
+            return !old.hasNonNull("editedAt") || time(now.path("editedAt")).isAfter(time(old.path("editedAt")));
         }
 
         static JsonNode read(HttpExchange exchange) throws IOException {

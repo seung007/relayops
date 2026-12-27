@@ -92,11 +92,13 @@ public class DdaigaOutbound {
     }
 
     private String sendReplies(long org, int[] counts) {
-        // 상태: 닫힌 상담의 마지막 공개 답만 closed, 나머지는 answered. 고친 시각 = 고친 시각과 지운 시각 중 늦은 것
+        // 상태: 닫힌 상담의 가장 늦은 공개 답만 closed, 나머지는 answered. 고친 시각 = 고친 시각과 지운 시각 중 늦은 것.
+        // 사이트는 가장 늦은 답(고친 시각, 없으면 쓴 시각)의 상태를 문의 상태로 쓴다. 번호가 아니라 그 시각으로 골라야 앞의 답을 나중에 고친 상담도 끝난다
         List<Map<String, Object>> due = db.queryForList("""
                 WITH pub AS (
                     SELECT m.id, m.body, m.created_at, greatest(m.edited_at, m.deleted_at) AS edited_at, m.deleted_at IS NOT NULL AS deleted,
-                           CASE WHEN c.status = 'CLOSED' AND m.id = max(m.id) OVER (PARTITION BY m.conversation_id) THEN 'closed' ELSE 'answered' END AS status
+                           CASE WHEN c.status = 'CLOSED' AND m.id = first_value(m.id) OVER (PARTITION BY m.conversation_id
+                                     ORDER BY coalesce(greatest(m.edited_at, m.deleted_at), m.created_at) DESC, m.id DESC) THEN 'closed' ELSE 'answered' END AS status
                     FROM messages m JOIN conversations c ON c.id = m.conversation_id AND c.organization_id = m.organization_id
                     WHERE m.organization_id = ? AND m.sender_type = 'AGENT' AND m.generated_by = 'HUMAN' AND NOT m.is_internal AND m.sender_id IS NOT NULL
                       AND m.conversation_id IN (SELECT conversation_id FROM ddaiga_conversations WHERE organization_id = ?)
