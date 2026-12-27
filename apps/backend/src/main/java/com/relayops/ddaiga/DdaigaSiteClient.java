@@ -34,7 +34,8 @@ public class DdaigaSiteClient {
         this.secret = secret == null ? "" : secret.strip();
         this.timeout = timeout;
         // 리다이렉트를 따라가지 않는다(비밀값 머리글이 다른 주소로 가지 않게). 3xx는 그 항목을 멈추는 응답으로 다룬다.
-        this.http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).followRedirects(HttpClient.Redirect.NEVER).build();
+        // HTTP/1.1로 고정한다. 기본값(HTTP/2)은 http 주소에서 업그레이드 머리글을 붙이는데 사이트의 Next 서버는 그 요청의 연결을 끊는다.
+        this.http = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1).connectTimeout(Duration.ofSeconds(5)).followRedirects(HttpClient.Redirect.NEVER).build();
     }
 
     /** 주소와 비밀값이 둘 다 있을 때만 연결을 켠다. */

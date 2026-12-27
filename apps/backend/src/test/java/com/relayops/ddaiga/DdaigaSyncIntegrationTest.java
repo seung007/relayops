@@ -449,7 +449,7 @@ class DdaigaSyncIntegrationTest {
         SITE.publish(item("inquiry", inquiry, "첫 문의", "지어낸 첫 문의예요."));
         SITE.publish(item("inquiry", other, "둘째 문의", "지어낸 둘째 문의예요."));
         JsonNode cases = JSON.readTree(getClass().getResourceAsStream("/ddaiga/contract-cases.json"));
-        java.net.http.HttpClient http = java.net.http.HttpClient.newHttpClient();
+        java.net.http.HttpClient http = java.net.http.HttpClient.newBuilder().version(java.net.http.HttpClient.Version.HTTP_1_1).build();
         for (JsonNode pull : cases.path("pulls")) {
             var request = java.net.http.HttpRequest.newBuilder(java.net.URI.create(SITE.url() + "/api/contact/sync?" + pull.path("query").asText()))
                     .header("Authorization", "Bearer test-sync-secret-not-real").GET().build();
@@ -762,6 +762,10 @@ class DdaigaSyncIntegrationTest {
         }
 
         void handle(HttpExchange exchange) throws IOException {
+            if (exchange.getRequestHeaders().containsKey("Upgrade")) {
+                exchange.close(); // 실제 사이트(Next 서버)는 http 주소에서 HTTP/2로 올리자는 요청에 답하지 않고 연결을 끊는다
+                return;
+            }
             String path = exchange.getRequestURI().getPath();
             if (path.startsWith("/ai/")) {
                 aiRequests.add(path);
