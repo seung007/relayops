@@ -1,12 +1,18 @@
 package com.relayops.security;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.relayops.crm.recovery.RecoveryGroups;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
+import org.springframework.context.annotation.Bean;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
 import org.testcontainers.containers.PostgreSQLContainer;
@@ -14,9 +20,11 @@ import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
 import java.sql.Timestamp;
+import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.LocalTime;
 import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.List;
@@ -42,6 +50,33 @@ class RecoveryTaskApiTest {
     static final PostgreSQLContainer<?> POSTGRES = new PostgreSQLContainer<>("postgres:17-alpine");
     static final ZoneId SEOUL = ZoneId.of("Asia/Seoul");
 
+    /** 업무 시계. 시험이 시각을 정하지 않으면 실제 시각 그대로라, 이 클래스의 다른 시험은 전과 같다. */
+    static final class MovableClock extends Clock {
+        static volatile Instant fixed;
+        private final ZoneId zone;
+
+        MovableClock(ZoneId zone) {
+            this.zone = zone;
+        }
+
+        @Override public ZoneId getZone() { return zone; }
+
+        @Override public Clock withZone(ZoneId other) { return new MovableClock(other); }
+
+        @Override public Instant instant() {
+            Instant at = fixed;
+            return at == null ? Instant.now() : at;
+        }
+    }
+
+    @TestConfiguration
+    static class BusinessTime {
+        @Bean
+        Clock crmClock() {
+            return new MovableClock(SEOUL);
+        }
+    }
+
     @LocalServerPort int port;
     @Autowired JdbcTemplate db;
     long orgA;
@@ -52,6 +87,11 @@ class RecoveryTaskApiTest {
         db.update("DELETE FROM login_attempts");
         orgA = Long.parseLong(organizationId(db, F0SyntheticSeed.ORGANIZATION_A));
         today = LocalDate.now(SEOUL);
+    }
+
+    @AfterEach
+    void backToRealTime() {
+        MovableClock.fixed = null;
     }
 
     record Session(HttpProbe http, String token) {}
@@ -131,9 +171,24 @@ class RecoveryTaskApiTest {
                 Integer.class)).isPositive();
     }
 
-    @Test
-    void followUpResolutionsMakeTheEntryReadyWithAFixedFortyEightHourWindow() {
+    /** 그 구간 시작일에 원하는 군으로 배정되는 새 합성 고객. */
+    long customerIn(String group, LocalDate episodeStart) {
+        int percent = db.queryForObject("SELECT recovery_control_percent FROM organization_settings WHERE organization_id = ?", Integer.class, orgA);
         long c = customer();
+        while (RecoveryGroups.isControl(orgA, c, episodeStart, percent) != "CONTROL".equals(group)) c = customer();
+        return c;
+    }
+
+    /**
+     * 돌리는 날짜와 시각에 기대지 않게 업무 시계와 배정 군을 고정한다. 동의 사건이 없으므로 메시지 검사 결과는 두 군 모두 SKIPPED다.
+     * 확인 작업의 조건은 두 군이 같다(설계서 2부 4장): 발송군은 준비되자마자, 대조군은 첫 허용 시각(10시 이상 18시 미만)에 판정해 작업이 1개 생긴다.
+     */
+    @ParameterizedTest(name = "{0} {1}")
+    @CsvSource({"TREATMENT, 11:00, 1", "TREATMENT, 20:00, 1", "CONTROL, 11:00, 1", "CONTROL, 20:00, 0"})
+    void followUpResolutionsMakeTheEntryReadyWithAFixedFortyEightHourWindow(String group, LocalTime at, int tasksNow) {
+        today = LocalDate.of(2026, 3, 10);
+        MovableClock.fixed = today.atTime(at).atZone(SEOUL).toInstant();
+        long c = customerIn(group, today.minusDays(3));
         long first = failedConversation(c, 5);
         long second = failedConversation(c, 3);
         for (long basis : new long[]{first, second}) {
@@ -141,13 +196,18 @@ class RecoveryTaskApiTest {
                     INSERT INTO conversations(organization_id, customer_id, related_conversation_id, subject, status) VALUES (?, ?, ?, '후속 처리', 'RESOLVED')""",
                     orgA, c, basis);
         }
-        JsonNode entry = evaluate(as(MANAGER), c).get("entry");
+        Session manager = as(MANAGER);
+        JsonNode entry = evaluate(manager, c).get("entry");
+        assertThat(entry.get("episodeStart").asText()).isEqualTo(today.minusDays(3).toString());
+        assertThat(entry.get("experimentGroup").asText()).isEqualTo(group);
         assertThat(entry.get("autoStepStatus").asText()).isEqualTo("READY");
-        // 동의 사건이 없으므로 발송군이면 SKIPPED → 확인 작업 1개, 대조군이면 메시지 없음(작업 없음)
-        boolean treatment = "TREATMENT".equals(entry.get("experimentGroup").asText());
-        assertThat(entry.get("messageStatus").asText()).isEqualTo(treatment ? "SKIPPED" : "NOT_APPLICABLE_CONTROL");
-        assertThat(tasks(c, "RECOVERY_CHECK")).isEqualTo(treatment ? 1 : 0);
-        assertThat(entry.get("autoStepStatus").asText()).isEqualTo("READY");
+        assertThat(entry.get("messageStatus").asText()).isEqualTo("TREATMENT".equals(group) ? "SKIPPED" : "NOT_APPLICABLE_CONTROL");
+        assertThat(tasks(c, "RECOVERY_CHECK")).isEqualTo(tasksNow);
+        // 다음 날 첫 허용 시각이 지나면 두 군 모두 확인 작업이 정확히 1개다(이미 있으면 늘지 않음)
+        MovableClock.fixed = today.plusDays(1).atTime(10, 0).atZone(SEOUL).toInstant();
+        assertThat(evaluate(manager, c).get("createdTaskIds")).hasSize(1 - tasksNow);
+        assertThat(tasks(c, "RECOVERY_CHECK")).isEqualTo(1);
+        assertThat(db.queryForObject("SELECT count(*) FROM crm_message_attempts WHERE customer_id = ? AND status = 'ACCEPTED'", Integer.class, c)).isZero();
         assertThat(Duration.between(Instant.parse(entry.get("sendBasisAt").asText()), Instant.parse(entry.get("sendExpiresAt").asText())))
                 .isEqualTo(Duration.ofHours(48));
     }
