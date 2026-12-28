@@ -11,7 +11,8 @@
 - 고침 2, HTTP 판: Java 기본 클라이언트가 `http` 주소에 HTTP/2 업그레이드 머리글을 붙이고, 사이트의 Next 서버가 그 연결을 끊음. HTTP/1.1로 고정. 가짜 사이트 서버도 같은 요청을 끊게 해서, 고치기 전 코드에서 15건이 실패하는 것을 확인.
 - 고침 3, PC 스크립트: `Invoke-Compose`가 PowerShell 공통 매개변수 때문에 `-d`를 `-Debug`, `-v`를 `-Verbose`로 삼켜 `start.ps1`이 첫 `up`에서 멈춰 서고 `reset.ps1`이 볼륨을 남겼음. 단순 함수로 바꾸고 `deploy/tests/pc-compose-args-test.ps1`을 CI 배포 구성 검사에 더함.
 - 스크립트에 `RELAYOPS_PC_PROJECT`·`RELAYOPS_PC_ENV_FILE`, Compose 이미지에 `RELAYOPS_IMAGE_TAG`를 더함. 값을 주지 않으면 평소와 같음. `reset.ps1`·`backup-db.ps1`·`restore-db.ps1`은 평소 묶음에서만 돎.
-- 남은 것: 상담사가 답을 고치거나 지우는 주소는 직원 설정에서 403. 여는 것은 운영자 결정 대기. Windows에서의 실행은 아직 안 함.
+- 상담사가 답을 고치거나 지우는 주소는 직원 설정에서 403이고, 운영자가 지금처럼 닫아 두기로 정함(2026-12-28). 코드 변경 없음.
+- 남은 것: Windows에서의 실행은 아직 안 함.
 
 ### 뛰다가 아메리카노 약속 전체를 사이트와 같은 글로 맞추고 종료 상태 결함을 고침 (2026-12-28)
 
