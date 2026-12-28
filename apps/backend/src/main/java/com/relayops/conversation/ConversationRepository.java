@@ -127,12 +127,18 @@ public class ConversationRepository {
                 .list();
     }
 
+    /** 사람 전용 고객사(V61 human_only_tenants, 설계서 2부 10장)인가. */
+    public boolean humanOnlyTenant(long organizationId) {
+        return Boolean.TRUE.equals(jdbc.sql("SELECT EXISTS (SELECT 1 FROM human_only_tenants WHERE organization_id = :organizationId)")
+                .param("organizationId", organizationId).query(Boolean.class).single());
+    }
+
     /** FR-121 후보: 해결 확인 유예가 지났거나, 고객 정보 대기의 안내 시점·기한이 된 Case */
     public List<long[]> graceClosureCandidates() {
         return jdbc.sql("""
                         SELECT c.organization_id, c.id FROM conversations c
                         JOIN organization_settings s ON s.organization_id = c.organization_id
-                        WHERE (c.status = 'SNOOZED' AND c.snooze_until IS NOT NULL
+                        WHERE ((c.status = 'SNOOZED' AND c.snooze_until IS NOT NULL
                                AND (c.snooze_until <= CURRENT_TIMESTAMP
                                     OR (c.snooze_reminded_at IS NULL
                                         AND c.snooze_until - INTERVAL '24 hours' <= CURRENT_TIMESTAMP)))
@@ -140,7 +146,9 @@ public class ConversationRepository {
                                SELECT max(h.created_at) FROM conversation_status_history h
                                WHERE h.organization_id = c.organization_id AND h.conversation_id = c.id
                                  AND h.to_status = 'RESOLVED'
-                           ) <= CURRENT_TIMESTAMP - make_interval(hours => s.resolution_grace_hours))
+                           ) <= CURRENT_TIMESTAMP - make_interval(hours => s.resolution_grace_hours)))
+                        -- 사람 전용 고객사(설계서 2부 10장)는 안내 글·자동 종결 대상이 아니다. 후보에서 빼 다른 회사 차례를 막지 않게 한다
+                        AND NOT EXISTS (SELECT 1 FROM human_only_tenants t WHERE t.organization_id = c.organization_id)
                         ORDER BY c.id LIMIT 100
                         """)
                 .query((rs, rowNum) -> new long[]{rs.getLong("organization_id"), rs.getLong("id")})

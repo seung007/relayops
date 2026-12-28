@@ -3,6 +3,7 @@ package com.relayops.ax;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.relayops.ddaiga.HumanOnlyTenants;
 import com.relayops.api.Actor;
 import com.relayops.api.ApiException;
 import com.relayops.audit.AuditOutboxRepository;
@@ -63,11 +64,14 @@ public class AxRoutingService {
     private final ContextSnapshotService snapshots;
     private final CsGuidanceBranch guidance;
 
+    private final HumanOnlyTenants humanOnly;
+
     public AxRoutingService(JdbcTemplate db, ObjectMapper json, ConversationRepository conversations,
                             AuditOutboxRepository events, CancellationService cancellations,
                             BusinessTimeService businessTime, CsRouteMap routeMap,
-                            ContextSnapshotService snapshots, CsGuidanceBranch guidance) {
+                            ContextSnapshotService snapshots, CsGuidanceBranch guidance, HumanOnlyTenants humanOnly) {
         this.db = db;
+        this.humanOnly = humanOnly;
         this.json = json;
         this.conversations = conversations;
         this.events = events;
@@ -100,6 +104,10 @@ public class AxRoutingService {
 
     @Transactional
     public Decision route(long organizationId, long conversationId, JsonNode request) {
+        // 사람 전용 고객사(설계서 2부 10장)는 경로 판정을 하지 않는다. 자동 답변·재질문·안내 글이 이 길로 생기지 않게 입구에서 막는다
+        if (humanOnly.isHumanOnly(organizationId)) {
+            throw new ApiException(HttpStatus.CONFLICT, "HUMAN_ONLY_TENANT", "이 고객사의 상담은 사람만 응대합니다. 경로 판정을 하지 않습니다.");
+        }
         Conversation conversation = lockConversation(organizationId, conversationId);
         String suppliedRunId = text(request.path("analysis"), "runId");
         if (blank(suppliedRunId)) suppliedRunId = text(request, "runId"); // 실패 전달은 분석 본문 없이 실행 ID만 온다

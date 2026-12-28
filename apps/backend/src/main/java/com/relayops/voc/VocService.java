@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.relayops.ddaiga.LocalAiGuard;
 import com.relayops.api.Actor;
 import com.relayops.api.ApiException;
 import com.relayops.cdp.CdpService;
@@ -96,11 +97,13 @@ public class VocService {
     private final VocAxes axes;
     private final CdpService cdp;
     private final SafetyFlagRecorder safetyFlags;
+    private final LocalAiGuard localAi;
 
     public VocService(JdbcTemplate db, ObjectMapper json, VocTaxonomy taxonomy, VocAnalyzer analyzer,
                       PlatformTransactionManager transactions, PersonalMasker masker, VocAxes axes, CdpService cdp,
-                      SafetyFlagRecorder safetyFlags) {
+                      SafetyFlagRecorder safetyFlags, LocalAiGuard localAi) {
         this.db = db;
+        this.localAi = localAi;
         this.cdp = cdp;
         this.safetyFlags = safetyFlags;
         this.masker = masker;
@@ -116,6 +119,7 @@ public class VocService {
     /** 아직 수집하지 않은 종료 Case를 Case id 순으로 골라 고객 메시지를 이어 붙인 글을 원천 1건으로 남긴다. */
     public CollectResult collect(long org, long actorId, Integer limit) {
         requireManager(member(org, actorId));
+        localAi.requireLocal(org, "VOC_COLLECT"); // 사람 전용 고객사 + 바깥 AI 설정이면 원천을 만들지 않는다(설계서 2부 10장)
         int size = bound(limit, 1, 500, 200);
         List<Map<String, Object>> cases = db.queryForList("""
                 SELECT c.id, c.customer_id FROM conversations c
@@ -194,6 +198,7 @@ public class VocService {
     /** 실행 기록이 한 번도 없는 원천만 오래된 순으로 분석한다. 실패한 원천은 단건으로만 다시 돌린다. */
     public ExtractBatchResult extractBatch(long org, long actorId, Integer limit) {
         requireManager(member(org, actorId));
+        localAi.requireLocal(org, "VOC_EXTRACT");
         int size = bound(limit, 1, 10, 3);
         ReentrantLock lock = lockFor(org);
         if (!lock.tryLock()) throw conflict("VOC_EXTRACTION_RUNNING", "다른 의견 분석이 실행 중입니다.");
@@ -222,6 +227,7 @@ public class VocService {
 
     public RunView extractSource(long org, long actorId, long sourceId) {
         requireManager(member(org, actorId));
+        localAi.requireLocal(org, "VOC_EXTRACT");
         sourceRow(org, sourceId);
         ReentrantLock lock = lockFor(org);
         if (!lock.tryLock()) throw conflict("VOC_EXTRACTION_RUNNING", "다른 의견 분석이 실행 중입니다.");
@@ -236,6 +242,7 @@ public class VocService {
     }
 
     private RunView extract(long org, long sourceId) {
+        localAi.requireLocal(org, "VOC_EXTRACT"); // 다른 호출 경로가 생겨도 글이 바깥 AI로 나가지 않게 보내기 직전에도 막는다
         Map<String, Object> source = sourceRow(org, sourceId);
         String text = (String) source.get("original_text");
         Map<String, Object> request = new LinkedHashMap<>();

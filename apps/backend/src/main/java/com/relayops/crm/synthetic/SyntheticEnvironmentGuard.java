@@ -15,7 +15,7 @@ import java.util.Set;
 import java.util.function.Function;
 
 /**
- * 합성 설정이 실제 회사 DB나 원격 AI 서버에 붙어 뜨지 않게 시작할 때 막는다. 명시 확인 값, 합성·시연 회사만 있는 DB,
+ * 합성 설정이 실제 회사 DB나 원격 AI 서버에 붙어 뜨지 않게 시작할 때 막는다. 명시 확인 값, 합성·시연 회사만 있는 DB(사람 전용 고객사는 제외하고 셈),
  * 내부 Python 주소 세 가지가 모두 맞아야 한다. Python 주소는 loopback이거나, 컨테이너 묶음 안 이름을 명시 허용 목록
  * (`relayops.crm.synthetic.internal-ai-hosts`)에 적고 그 이름이 사설·loopback 주소로만 풀리며 서비스 토큰(16자 이상)이 있을 때만 허용한다.
  */
@@ -26,7 +26,11 @@ public class SyntheticEnvironmentGuard {
     static final Set<String> LOOPBACK = Set.of("localhost", "127.0.0.1", "::1", "[::1]");
 
     public SyntheticEnvironmentGuard(JdbcTemplate db, Environment environment) {
-        check(db.queryForList("SELECT name FROM organizations", String.class), environment.getProperty("relayops.crm.synthetic.acknowledged"),
+        // 사람 전용 고객사(human_only_tenants, 설계서 2부 10장)는 합성 실행·발송에서 빠지므로 "다른 회사"로 세지 않는다
+        check(db.queryForList("""
+                        SELECT o.name FROM organizations o
+                        WHERE NOT EXISTS (SELECT 1 FROM human_only_tenants h WHERE h.organization_id = o.id)""", String.class),
+                environment.getProperty("relayops.crm.synthetic.acknowledged"),
                 environment.getProperty("relayops.ai.base-url", "http://localhost:8000"),
                 environment.getProperty("relayops.crm.synthetic.internal-ai-hosts", ""), environment.getProperty("relayops.ai.service-token", ""),
                 SyntheticEnvironmentGuard::resolve);

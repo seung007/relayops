@@ -1,0 +1,8 @@
+:8000 {
+	handle_path /rest/v1/* {
+		reverse_proxy rest:3000
+	}
+	handle {
+		respond 404
+	}
+}

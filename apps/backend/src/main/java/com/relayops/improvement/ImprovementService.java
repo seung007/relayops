@@ -2,6 +2,7 @@ package com.relayops.improvement;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.relayops.ddaiga.LocalAiGuard;
 import com.relayops.api.Actor;
 import com.relayops.api.ApiException;
 import com.relayops.cdp.CdpService;
@@ -40,8 +41,12 @@ public class ImprovementService {
     private final DraftAnalyzer drafts;
     private final EvidenceService evidenceItems;
 
-    public ImprovementService(JdbcTemplate db, TransactionTemplate tx, CdpService cdp, ObjectMapper json, VocService voc, DraftAnalyzer drafts, EvidenceService evidenceItems) {
+    private final LocalAiGuard localAi;
+
+    public ImprovementService(JdbcTemplate db, TransactionTemplate tx, CdpService cdp, ObjectMapper json, VocService voc, DraftAnalyzer drafts, EvidenceService evidenceItems,
+                              LocalAiGuard localAi) {
         this.db = db;
+        this.localAi = localAi;
         this.tx = tx;
         this.cdp = cdp;
         this.json = json;
@@ -404,6 +409,7 @@ public class ImprovementService {
     public Map<String, Object> draft(long org, long actorId, long issueId) {
         Actor actor = member(org, actorId);
         if (actor.role() == Actor.Role.AGENT) deny("상담사는 개선 제안 초안을 만들 수 없습니다.");
+        localAi.requireLocal(org, "IMPROVEMENT_DRAFT"); // 사람 전용 고객사 + 바깥 AI 설정이면 초안을 부르지 않는다(설계서 2부 10장)
         Map<String, Object> issue = issueRow(org, issueId);
         if (!"CONFIRMED".equals(issue.get("status"))) conflict("ISSUE_NOT_CONFIRMED", "확정된 Issue에만 제안을 만들 수 있습니다.");
         if (validEvidence(org, issueId) == 0) conflict("ISSUE_HAS_NO_EVIDENCE", "현재 유효 근거가 없어 제안을 만들 수 없습니다.");

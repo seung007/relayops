@@ -3,6 +3,7 @@ package com.relayops.summary;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.relayops.ddaiga.LocalAiGuard;
 import com.relayops.api.Actor;
 import com.relayops.api.ApiException;
 import com.relayops.cdp.CdpService;
@@ -47,10 +48,12 @@ public class CustomerSummaryService {
     private final VocService voc;
     private final SummaryAnalyzer analyzer;
     private final TransactionTemplate tx;
+    private final LocalAiGuard localAi;
 
     public CustomerSummaryService(JdbcTemplate db, ObjectMapper json, CdpService cdp, VocService voc, SummaryAnalyzer analyzer,
-                                  PlatformTransactionManager transactions) {
+                                  PlatformTransactionManager transactions, LocalAiGuard localAi) {
         this.db = db;
+        this.localAi = localAi;
         this.json = json;
         this.cdp = cdp;
         this.voc = voc;
@@ -115,6 +118,7 @@ public class CustomerSummaryService {
     /** 요약 만들기. 인용 검사를 통과하지 못하면 실패 실행으로 남기고 화면은 직전 성공 요약을 보인다(AC-VOC-34). */
     public Map<String, Object> run(long org, long actorId, long customerId, String asOfText) {
         requireReader(org, actorId);
+        localAi.requireLocal(org, "CUSTOMER_SUMMARY"); // 사람 전용 고객사 + 바깥 AI 설정이면 요약을 만들지 않는다(설계서 2부 10장)
         long canonical = requireCustomer(org, customerId);
         Instant asOf = parse(asOfText);
         if (asOf.isAfter(Instant.now())) {

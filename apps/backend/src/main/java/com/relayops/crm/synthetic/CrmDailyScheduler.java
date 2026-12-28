@@ -43,7 +43,10 @@ public class CrmDailyScheduler {
     @Scheduled(cron = "${relayops.crm.synthetic.scheduler-cron:0 10 0 * * *}", zone = "Asia/Seoul")
     public void tick() {
         for (Long organization : db.queryForList("SELECT id FROM organizations ORDER BY id", Long.class)) {
-            for (DailyCustomerRuns.Job job : jobs) {
+            // 사람 전용 고객사(설계서 2부 10장)는 상태·흐름·발송 하루 실행에서 빼고 그림자 유형 제안만 남긴다
+            boolean humanOnly = Boolean.TRUE.equals(db.queryForObject(
+                    "SELECT EXISTS (SELECT 1 FROM human_only_tenants WHERE organization_id = ?)", Boolean.class, organization));
+            for (DailyCustomerRuns.Job job : humanOnly ? List.<DailyCustomerRuns.Job>of() : jobs) {
                 // 자정을 넘겨 끊긴 지난 실행은 그 실행의 기준일·입력 경계로 먼저 끝낸다(오늘 실행과 섞지 않음)
                 try {
                     for (Long earlier : runs.unfinishedBefore(job.key(), organization, runs.today(organization))) {

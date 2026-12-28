@@ -330,6 +330,8 @@ public class ConversationService {
      */
     @Transactional
     public String closeIfExpired(long organizationId, long conversationId, Instant now) {
+        // 사람 전용 고객사(설계서 2부 10장)에는 시스템 안내 글도 자동 종결도 없다. 후보 SQL에서도 빼지만 여기서 한 번 더 막는다
+        if (conversations.humanOnlyTenant(organizationId)) return "NONE";
         Conversation current = lock(organizationId, conversationId);
         Actor system = new Actor(organizationId, null, Actor.ActorType.SYSTEM, Actor.Role.SYSTEM);
         if (current.status() == ConversationStatus.RESOLVED) {

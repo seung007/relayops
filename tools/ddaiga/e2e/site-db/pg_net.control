@@ -1,0 +1,3 @@
+comment = 'empty stand-in for the e2e test, sends nothing'
+default_version = '0.1'
+relocatable = false

@@ -118,7 +118,10 @@ public class VisitorService {
                 session = existing.get();
                 if (organizationId != null && organizationId != session.organizationId()) return new Started(0, null, null, "ORGANIZATION_MISMATCH");
             } else {
-                if (organizationId == null || !Boolean.TRUE.equals(db.queryForObject("SELECT EXISTS (SELECT 1 FROM organizations WHERE id = ?)",
+                // 사람 전용 고객사(설계서 2부 10장)는 사이트 연결로만 문의를 받는다. 공개 방문자 경로로 그 회사에 상담을 만들 수 없다
+                if (organizationId == null || !Boolean.TRUE.equals(db.queryForObject("""
+                        SELECT EXISTS (SELECT 1 FROM organizations o WHERE o.id = ?
+                                       AND NOT EXISTS (SELECT 1 FROM human_only_tenants h WHERE h.organization_id = o.id))""",
                         Boolean.class, organizationId))) {
                     return new Started(0, null, null, "ORGANIZATION_NOT_FOUND");
                 }

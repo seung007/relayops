@@ -58,6 +58,9 @@ services:
       RELAYOPS_DB_USERNAME: relayops
       RELAYOPS_DB_PASSWORD: ${RELAYOPS_DB_PASSWORD:?RELAYOPS_DB_PASSWORD 필요}
       RELAYOPS_AI_ENABLED: "true"
+      # Python(ai)과 같은 공급자 값을 Java에도 준다. 사람 전용 고객사의 글을 바깥 AI 경로로 보내지 않게 막는 판단에 쓴다(설계서 2부 10장)
+      AI_PROVIDER: ${AI_PROVIDER:-local}
+      VOC_AI_PROVIDER: ${VOC_AI_PROVIDER:-}
       RELAYOPS_AI_BASE_URL: http://ai:8000
       # 원천 이메일·전화·이름 해시 키(설계 v6 D4). 데모 서버는 필수, 바꾸면 이전 해시와 맞지 않는다
       RELAYOPS_IDENTITY_HASH_KEY: ${RELAYOPS_IDENTITY_HASH_KEY:?RELAYOPS_IDENTITY_HASH_KEY 필요}

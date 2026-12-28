@@ -3,6 +3,7 @@ package com.relayops.ax;
 import com.relayops.security.AiCallGate;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.relayops.ddaiga.HumanOnlyTenants;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
@@ -38,13 +39,15 @@ public class AiOrchestrationService {
     private final TransactionTemplate newTransaction;
     private final RestClient client;
     private final boolean enabled;
+    private final HumanOnlyTenants humanOnly;
 
     public AiOrchestrationService(JdbcTemplate db, ObjectMapper json, AxRoutingService routing,
                                   ContextSnapshotService snapshots, PlatformTransactionManager transactions,
                                   @Value("${relayops.ai.base-url:http://localhost:8000}") String baseUrl,
                                   @Value("${relayops.ai.enabled:false}") boolean enabled,
-                                  AiCallGate aiCalls) {
+                                  AiCallGate aiCalls, HumanOnlyTenants humanOnly) {
         this.db = db;
+        this.humanOnly = humanOnly;
         this.json = json;
         this.routing = routing;
         this.snapshots = snapshots;
@@ -83,6 +86,10 @@ public class AiOrchestrationService {
      */
     public AxRoutingService.Decision analyzeLatest(long organizationId, long conversationId) {
         if (!enabled) {
+            return null;
+        }
+        // 사람 전용 고객사(설계서 2부 10장)의 글은 상담 분석·경로 판정으로 보내지 않는다(자동 답변·재질문이 생기지 않게)
+        if (humanOnly.isHumanOnly(organizationId)) {
             return null;
         }
         if (TransactionSynchronizationManager.isSynchronizationActive()) {
