@@ -234,3 +234,5 @@
 - 2026-12-29T17:28:38.203Z · changed · `docs/design/RelayOps_설계서.md`
 - 2026-12-29T17:28:39.384Z · changed · `docs/PRODUCT_PLAN.md`
 - 2026-12-29T17:28:40.612Z · changed · `docs/CHANGELOG.md`
+- 2026-12-29T17:34:49.457Z · changed · `docs/DOMAIN.md`
+- 2026-12-29T17:34:50.563Z · changed · `docs/CHANGELOG.md`
