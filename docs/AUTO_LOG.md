@@ -230,3 +230,7 @@
 - 2026-12-29T16:58:20.100Z · changed · `apps/web/app/welcome/page.tsx`
 - 2026-12-29T16:58:21.212Z · changed · `docs/CHANGELOG.md`
 - 2026-12-29T16:58:50.569Z · changed · `docs/AI_HANDOFF.md`
+- 2026-12-29T17:28:36.945Z · changed · `docs/design/RelayOps_설계서.md`
+- 2026-12-29T17:28:38.203Z · changed · `docs/design/RelayOps_설계서.md`
+- 2026-12-29T17:28:39.384Z · changed · `docs/PRODUCT_PLAN.md`
+- 2026-12-29T17:28:40.612Z · changed · `docs/CHANGELOG.md`
