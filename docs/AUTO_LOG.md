@@ -221,3 +221,12 @@
 - 2026-10-28T01:47:40.584Z · changed · `apps/web/lib/caution.tsx`
 - 2026-10-28T01:57:31.385Z · changed · `docs/design/RelayOps_설계서.md`
 - 2026-10-28T02:06:41.689Z · changed · `/tmp/claude-0/-home-user-relayops/9a00dfb9-f0c2-5771-8a95-42184dc2186b/scratchpad/wt-n3/apps/backend/src/test/java/com/relayops/security/AsyncRunApiTest.java`
+- 2026-12-29T16:58:13.227Z · changed · `AGENTS.md`
+- 2026-12-29T16:58:14.391Z · changed · `docs/DOMAIN.md`
+- 2026-12-29T16:58:15.539Z · changed · `docs/DOMAIN.md`
+- 2026-12-29T16:58:16.634Z · changed · `apps/web/app/layout.tsx`
+- 2026-12-29T16:58:17.891Z · changed · `apps/web/app/login/page.tsx`
+- 2026-12-29T16:58:19.090Z · changed · `apps/web/app/welcome/page.tsx`
+- 2026-12-29T16:58:20.100Z · changed · `apps/web/app/welcome/page.tsx`
+- 2026-12-29T16:58:21.212Z · changed · `docs/CHANGELOG.md`
+- 2026-12-29T16:58:50.569Z · changed · `docs/AI_HANDOFF.md`

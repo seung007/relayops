@@ -1,4 +1,5 @@
 // 웹 첫 화면(메인 홈 확정안, 2026-10-27 사용자 확정): 제목·부제 B·도입 문의·소개서 받기.
+// 제목·부제 문구는 ADR-062의 고정 정의에 맞춰 바꿨다. 화면 구성은 확정안 그대로다.
 // 기능을 넣지 않는다. 도입 문의·소개서 받기는 받을 곳이 정해지지 않아 이 판에서는 안내만 한다.
 import Link from "next/link";
 
@@ -11,8 +12,8 @@ export default function WelcomePage() {
       <a className="lp-btn small" href="#contact" aria-describedby="contact-note">도입 문의</a>
     </nav>
     <main className="lp-hero">
-      <h1>이커머스 고객 관계 CRM<br />RelayOps</h1>
-      <p>고객 한 명의 상담과 주문, 후기를 한곳에 모아 그 사람과의 관계를 처음부터 끝까지 관리합니다.</p>
+      <h1>이커머스 고객 문의 분류·응대 자동화<br />RelayOps</h1>
+      <p>AI가 맞힐 수 있는 문의는 AI 단계에서 끝내고, 나머지는 넘긴 사유와 요약을 붙여 상담사에게 넘겨 처음부터 다시 묻지 않게 합니다.</p>
       <div className="lp-cta" id="contact">
         <a className="lp-btn" href="#contact">도입 문의</a>
         <a className="lp-btn ghost" href="#contact">소개서 받기</a>
