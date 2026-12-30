@@ -11,7 +11,8 @@
 - 지침: `AGENTS.md`, `CLAUDE.md`, `apps/backend/AGENTS.md`, `apps/ai/AGENTS.md`, `.claude/rules/00-core.md`, `.claude/rules/design-decisions.md`, `.claude/agents/crm-adversary.md`, `docs/WORK_METHOD.md`(2단계, 3장 요청서), 설계서 0-1·1부 6장. 중심은 문의 한 건이 5단계를 지나는 길이고, 고객 상태에서 출발하는 9칸 규칙은 CRM 흐름을 고칠 때만 씀. 안전 규칙은 그대로임
 - 저장 검문: 9칸으로 쓴 글은 어느 문서에서든 검사해 문의에서 출발하면 막고 있었음(5단계로 쓴 글은 원래 통과). 9칸 검사를 CRM 흐름 파일에만 걸고 시험 1개를 더함. 결정 기록·근거 경로·본문 번호 검사는 그대로임
 - `npm run rules:build`로 Cowork mod 사본을 다시 만듦. mod 재설치는 사용자가 함
-- 제품 코드, 결정 장부, 설계서의 CRM 장은 바꾸지 않음
+- 설계서의 적용 범위(사용자 결정 2026-12-30): 1부 2장의 CRM 중심 판정 규칙은 CRM 흐름을 고칠 때만 씀. 1부 6장 끝 줄에 문의 5단계에 필요한 수정과 새 분류 모델의 서비스 연결을 더함. 7부 1장과 `CLAUDE.md` 2절에 지금 표는 CRM 흐름의 순서이고 상담 유형 분류 모델을 먼저 한다고 적음
+- 제품 코드, 결정 장부는 바꾸지 않음. 설계서의 CRM 표와 설명은 지우지 않음
 - 검증: `npm run docs:all` 통과(docs:check 통과, docs:lint 오류 0·경고 49, 고치기 전과 같은 건수), 루트 `node --test` 63개 통과. 제품 코드를 바꾸지 않아 Java·Python·Next.js 시험은 돌리지 않음
 
 ### 이전 정의를 지금 정의로 적은 곳에 대체 표시 (2026-12-30, ADR-062 후속)

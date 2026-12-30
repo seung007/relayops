@@ -1445,7 +1445,7 @@ Codex가 낸 세부 설계 v1은 기존 사용자 결정(미해결 고객 사과
 
 - 날짜: 2026-12-30
 - 상태: 제안(이 변경을 머지하면 채택). ADR-062의 후속이며 정의 문장은 바꾸지 않는다. ADR-063은 다른 열린 PR이 쓰는 번호라 건너뛴다.
-- 바꾸는 것: `README.md`, `AGENTS.md`, `CLAUDE.md`, `apps/backend/AGENTS.md`, `apps/ai/AGENTS.md`, `.claude/rules/00-core.md`, `.claude/rules/design-decisions.md`, `.claude/agents/crm-adversary.md`, `docs/WORK_METHOD.md` 2단계·3장, `docs/design/RelayOps_설계서.md` 0-1·1부 6장·부록 G, `scripts/rules-check.mjs`, `scripts/rules-lib.mjs`, `test/rules-lib.test.mjs`, Cowork mod 사본
+- 바꾸는 것: `README.md`, `AGENTS.md`, `CLAUDE.md`, `apps/backend/AGENTS.md`, `apps/ai/AGENTS.md`, `.claude/rules/00-core.md`, `.claude/rules/design-decisions.md`, `.claude/agents/crm-adversary.md`, `docs/WORK_METHOD.md` 2단계·3장, `docs/design/RelayOps_설계서.md` 0-1·1부 2장·1부 6장·7부 1장·부록 G, `scripts/rules-check.mjs`, `scripts/rules-lib.mjs`, `test/rules-lib.test.mjs`, Cowork mod 사본
 
 ### 배경
 
@@ -1453,17 +1453,18 @@ ADR-062로 정의가 문의 분류·응대 자동화로 바뀌었는데, 지침�
 
 ### 근거
 
-- 사용자 결정(2026-12-10): 고정 정의 변경(ADR-062). 사용자 결정(2026-12-30): 설계서의 CRM 내용은 두고, 옛 정의를 지금 정의처럼 적은 곳만 고침
+- 사용자 결정(2026-12-10): 고정 정의 변경(ADR-062). 사용자 결정(2026-12-30): 설계서의 CRM 내용은 두고, 옛 정의를 지금 정의처럼 적은 곳만 고침. 처음에 남긴 충돌 세 곳도 적용 범위만 바로잡음
 - 원문 확인: `apps/backend/src/main/resources/db/migration/V1__case_ledger.sql` 23행(기본 0.700), `apps/backend/src/main/java/com/relayops/ax/AxRoutingService.java` 228행(AI 확신도와 비교), `apps/ai/app/cstype/train.py` 35행(분류 시험의 0.95)
 - 미확인: README의 e5-small + SVM 비교에서 쓴 문턱. 재현 코드가 저장소에 없다
 
 ### 결정
 
 1. 중심은 문의 한 건이 접수, AI 상담, 이관, 해결, 종결을 지나는 길이다. 상담 자동 답변은 그 길의 AI 상담 단계이며 지금 정의의 중심이다.
-2. D12와 D13은 이전 정의 때의 결정이다. 결정 장부의 줄은 고치지 않는다. CRM 흐름은 이전 설계 범위로 남기고, 고객 상태에서 출발하는 9칸 규칙은 CRM 흐름을 고칠 때만 쓴다.
+2. D12, D13, D37은 이전 정의 때의 결정이다. 결정 장부의 줄은 고치지 않는다. CRM 흐름은 이전 설계 범위로 남기고, 고객 상태에서 출발하는 9칸 규칙은 CRM 흐름을 고칠 때만 쓴다.
 3. 저장 검문의 9칸 검사는 CRM 흐름 파일(`docs/design/재구매유지_흐름.md`)에만 건다. 결정 기록·근거 경로·본문 번호 검사는 그대로다.
 4. README의 확신도 기준은 코드의 회사 설정값(`organization_settings.min_automation_confidence`, 기본 0.700)으로 적고, 분류 시험의 문턱(받아들인 답의 95% 이상이 맞는 가장 낮은 값)과 구분한다.
 5. 안전 규칙은 그대로다. AI 확신도만으로 자동 답변하지 않고, 새 CRM 기능을 상담 자동 답변 경로에 덧붙이지 않는다.
+6. 구현 순서는 상담 유형 분류 모델이 먼저다. 설계서 7부 1장의 표는 CRM 흐름의 순서로 남긴다.
 
 ### 바꾼 줄
 
@@ -1487,15 +1488,21 @@ ADR-062로 정의가 문의 분류·응대 자동화로 바뀌었는데, 지침�
 - 설계서의 CRM 장과 결정 장부의 옛 결정 줄까지 고침: 사용자가 CRM 내용을 남기기로 했다.
 - 9칸 검사를 없앰: CRM 흐름 파일을 고칠 때는 여전히 필요하다.
 
-### 남은 충돌 (이번에 고치지 않음, 사용자 결정 대기)
+### 남은 충돌
 
-- 설계서 1부 6장 끝 줄: 상담 자동 답변은 결함 수정과 공용 핵심만 고칠 수 있다고 적혀 있다. 중심 기능이라는 말과 어긋난다.
-- 설계서 7부 1장(D37)과 `CLAUDE.md` 2절의 구현 순서: CRM 흐름이 앞에 있다.
-- 설계서 1부 2장: CRM 중심 판정 규칙 3개를 모든 기능에 건다고 적혀 있다.
+없음. 처음에 남겨 둔 세 곳은 사용자 결정(2026-12-30)으로 이 변경에서 고쳤다.
+
+| 위치 | 앞 | 뒤 |
+|---|---|---|
+| 설계서 1부 2장 | CRM 중심 판정 규칙 3개를 모든 기능에 건다 | CRM 흐름을 고칠 때만 쓴다 |
+| 설계서 1부 6장 끝 줄 | 상담 자동 답변은 결함 수정과 공용 핵심만 고칠 수 있다 | 문의 접수, AI 상담, 이관, 해결, 종결에 필요한 수정과 새 분류 모델의 서비스 연결도 할 수 있다. 새 CRM 기능을 덧붙이지 않는다는 문장과 안전선은 그대로다 |
+| 설계서 7부 1장, `CLAUDE.md` 2절 | 7부 1장 표의 순서대로 구현한다 | 표는 이전 정의 때 정한 CRM 흐름의 순서(D37)이고, 지금 정의에서는 상담 유형 분류 모델을 먼저 한다 |
+
+설계서 5부 3장의 쓰임 한계(그림자 실행과 담당자 제안까지만, 처리 경로·권한·자동 발송은 모델 출력으로 바뀌지 않음)는 이번에 바꾸지 않았다. 모델 출력을 처리 경로에 쓰려면 따로 정한다.
 
 ### 다시 열 조건
 
-위 남은 충돌을 정할 때. 또 CRM 흐름 9칸을 다른 파일에도 쓰기로 하면 `scripts/rules-check.mjs`의 `FLOW_DOCS`에 그 파일을 더한다.
+CRM 흐름 9칸을 다른 파일에도 쓰기로 하면 `scripts/rules-check.mjs`의 `FLOW_DOCS`에 그 파일을 더한다.
 
 ### 영향
 
