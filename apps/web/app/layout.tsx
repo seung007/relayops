@@ -4,7 +4,7 @@ import { Shell } from "@/lib/shell";
 
 export const metadata: Metadata = {
   title: "RelayOps",
-  description: "이커머스 팀이 고객과의 관계를 고객 단위로 관리하는 CRM",
+  description: "AI 기반 이커머스 고객 문의 분류·응대 자동화 백엔드",
 };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {

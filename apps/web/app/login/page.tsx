@@ -70,7 +70,7 @@ export default function LoginPage() {
       <div className="login-card">
         <img className="login-hero" src="/brand/hero_mascot.webp" alt="택배 상자와 하트 말풍선을 든 RelayOps 마스코트" />
         <h1>RelayOps</h1>
-        <p>이커머스 고객 관계 CRM</p>
+        <p>AI 기반 이커머스 고객 문의 분류·응대 자동화</p>
         <div className="login-go">
           {pickCompany ? (
             <section className="login-form" aria-labelledby="pick-company">
