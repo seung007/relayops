@@ -235,17 +235,17 @@ export function findBodyIds(text) {
 }
 
 /**
- * 저장 직전 검사 묶음. 흐름·결정 기록은 어디서든, 내부 번호는 읽는 사람용 문서(readerDoc)에서만 본다.
+ * 저장 직전 검사 묶음. 결정 기록은 어디서든, 9칸 흐름은 flowDoc이 false가 아닐 때, 내부 번호는 읽는 사람용 문서(readerDoc)에서만 본다.
  * @param {string} text
- * @param {{ designRule?: { body: string }, exists?: (p: string) => boolean, readerDoc?: boolean }} [options]
+ * @param {{ designRule?: { body: string }, exists?: (p: string) => boolean, readerDoc?: boolean, flowDoc?: boolean }} [options]
  * @returns {string[]}
  */
-export function checkText(text, { designRule, exists, readerDoc = false } = {}) {
+export function checkText(text, { designRule, exists, readerDoc = false, flowDoc = true } = {}) {
   const stateWords = designRule ? listLine(designRule.body, '고객 상태 단어') : [];
   const forbiddenStarts = designRule ? listLine(designRule.body, '금지 시작 문구') : [];
   // 코드 블록 안(형식 예시)은 검사하지 않는다. 줄 수는 그대로 둬서 행 번호가 맞게 한다.
   const body = text.replace(/\r\n/g, '\n').replace(/```[\s\S]*?```/g, (m) => m.replace(/[^\n]/g, ''));
-  const errors = [...checkFlows(body, { stateWords, forbiddenStarts }), ...checkRecords(body, { exists })];
+  const errors = [...(flowDoc ? checkFlows(body, { stateWords, forbiddenStarts }) : []), ...checkRecords(body, { exists })];
   if (readerDoc) for (const { line, ids } of findBodyIds(text)) errors.push(`${line}행: 본문에 내부 번호 ${ids.join(', ')} — 쉬운 말로 쓰고 번호는 괄호에만`);
   return errors;
 }

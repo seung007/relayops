@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { archiveDenyReason, asksArchive, checkFlows, checkRecords, checkText, excludeArchiveFromGrep, extractFlows, feedbackGuide, feedbackSignals, findBodyIds, isWriteCommand, matchRules, parseRule, pastMistakeRows, pathMatches } from '../scripts/rules-lib.mjs';
-import { promptContext } from '../scripts/rules-check.mjs';
+import { checkFile, promptContext } from '../scripts/rules-check.mjs';
 
 const rule = parseRule(`---
 name: design-decisions
@@ -66,6 +66,17 @@ test('9칸: 표 형식도 읽음, 코드 블록 예시는 건너뜀', () => {
   const table = good.split('\n').filter(Boolean).map((l) => l.replace(/^- (.) ([^:]+): /, '| $1 $2 | ') + ' |').join('\n');
   assert.deepEqual(checkFlows(table, opts), []);
   assert.deepEqual(checkText('```\n- ① 고객 상태: …\n```', { designRule: rule }), []);
+});
+
+test('저장 검문: 9칸 검사는 CRM 흐름 파일에만, 결정 기록 검사는 다른 문서에도', () => {
+  const inquiry = good.replace('첫 구매 후 30일, 재구매 없음', '문의가 오면 답한다');
+  assert.ok(checkFile('docs/design/재구매유지_흐름.md', inquiry, [rule]).some((e) => e.includes('사건')));
+  assert.deepEqual(checkFile('docs/design/재구매유지_흐름.md', good, [rule]), []);
+  for (const p of ['docs/design/RelayOps_설계서.md', 'docs/DECISIONS.md']) {
+    assert.deepEqual(checkFile(p, inquiry, [rule]), []);
+    assert.deepEqual(checkFile(p, '- ① 접수: 문의가 오면 할 일과 함께 저장\n- ② AI 상담: 유형 분류', [rule]), []);
+    assert.ok(checkFile(p, record({ 예외: null }), [rule]).some((e) => e.includes("'예외' 칸이 없음")));
+  }
 });
 
 const record = (over = {}) => {
