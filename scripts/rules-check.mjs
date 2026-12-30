@@ -1,7 +1,7 @@
 // 규칙 체계 실행기 (ADR-059). 규칙은 .claude/rules/*.md 한 곳에 두고, 이 파일은 신호와 검사만 맡는다.
 //   prompt     UserPromptSubmit 훅: 요청 글의 단어로 주제 규칙과 WORK_METHOD 1장 관련 줄을 주입, 교정 신호 등급과 절차를 주입,
 //              앞 요청의 교정이 실수 기록에 아직 없으면 알림
-//   pre-write  PreToolUse 훅(Write|Edit): 저장할 내용의 9칸 흐름·결정 기록·근거 경로·내부 번호 검사, 실패하면 막음
+//   pre-write  PreToolUse 훅(Write|Edit): 저장할 내용의 결정 기록·근거 경로·내부 번호 검사, 9칸 흐름 검사는 CRM 흐름 파일에만(ADR-064). 실패하면 막음
 //   pre-read   PreToolUse 훅(Read|Grep|Glob|Bash): 보관 폴더(docs/archive/)·옛 산출물·루트의 옛 Node 구현 읽기를 막음. 요청 글에 "옛 기록" 같은 말이 있으면 통과
 //   file <경로…>        같은 검사를 파일에 (Cowork에서 device 셸로 실행)
 //   conflicts <단어…>   결정 장부에서 같은 대상을 다룬 줄 찾기(보내기 전 검사 ⑤)
@@ -19,6 +19,7 @@ const MOD_DIR = join(root, 'tools', 'cowork-mod', 'relayops-rules');
 const STATE = join(root, 'data', 'runtime', 'rules-state.json');
 const REINJECT_TURNS = 15; // 같은 규칙 전문을 다시 넣는 간격(요청 수). 압축 뒤에는 바로 다시 넣는다.
 const READER_DOCS = ['**/보고서/**', '**/조사보고서/**'];
+const FLOW_DOCS = ['docs/design/재구매유지_흐름.md']; // 9칸 흐름 검사를 거는 CRM 흐름 파일(ADR-064)
 const SKIP = ['.claude/**', 'node_modules/**', 'tools/**'];
 
 const read = (p) => readFileSync(p, 'utf8');
@@ -115,7 +116,7 @@ function existsFrom(base) {
 export function checkFile(path, content, rules) {
   const { abs, rel } = toRepoPath(path);
   if (!/\.(md|qmd)$/.test(rel) || pathMatches(rel, SKIP)) return [];
-  return checkText(content, { designRule: designRule(rules), exists: existsFrom(dirname(abs)), readerDoc: pathMatches(rel, READER_DOCS) });
+  return checkText(content, { designRule: designRule(rules), exists: existsFrom(dirname(abs)), readerDoc: pathMatches(rel, READER_DOCS), flowDoc: pathMatches(rel, FLOW_DOCS) });
 }
 
 function afterEdit(input) {

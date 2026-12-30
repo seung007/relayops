@@ -37,7 +37,7 @@ com.relayops
 ├── commerce          주문·결제·출고 Mock, Tool Adapter, 재시도·대사
 ├── policy            정책 원본·버전·시행일, Python 인덱싱 동기화
 ├── legal             법정 기한 판정 — 자동화의 안전선
-├── ax                상담 자동 답변(보조 기능) 게이트, 경로 판정, Python 클라이언트
+├── ax                상담 자동 답변 게이트, 경로 판정, Python 클라이언트
 ├── approval          승인 요청·결정·만료
 ├── audit             Audit·Outbox
 └── api               console / customer 컨트롤러
@@ -50,7 +50,7 @@ com.relayops
 3. 외부 시스템 성공 확인 전 고객에게 완료라고 알리지 않는다.
 4. `CLOSED` Case는 다시 열지 않는다. 새 문의는 관련 새 Case로 만든다.
 5. **법정 기한은 Java가 계산한다.** AI 응답으로 기한을 판정하지 않는다.
-6. **상담 자동 답변(보조 기능)은 Java가 자동 발송 조건을 다시 검사한 뒤에만 나간다.** Python 제안을 그대로 믿지 않는다. 현재 조건은 `src/main/resources/config/cs-route-map.yaml`과 `ax` 패키지 코드가 사실이다. 새 CRM 기능을 이 경로에 덧붙이지 않는다(설계서 1부 6장).
+6. **상담 자동 답변은 Java가 자동 발송 조건을 다시 검사한 뒤에만 나간다.** Python 제안을 그대로 믿지 않는다. 현재 조건은 `src/main/resources/config/cs-route-map.yaml`과 `ax` 패키지 코드가 사실이다. 새 CRM 기능을 이 경로에 덧붙이지 않는다(설계서 1부 6장).
 7. Python 장애 시 거래 변경과 AI 해결 답변을 중단하고 실패·이관 이력을 남긴다. 자동 분석이 끝나도 미해결 Case의 후속 처리 책임은 유지한다.
 8. 승인·거절·실행·실패는 Audit과 Outbox에 남긴다.
 
